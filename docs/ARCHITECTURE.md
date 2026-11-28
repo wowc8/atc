@@ -104,6 +104,10 @@ QueryClientProvider → AppProvider (WebSocket state) → Router
 
 ## Real-Time Communication
 
+Terminal history uses full retained tmux backfill, provider-owned Codex inline
+mode, and bounded cursor replay across reconnects. See
+[terminal retention and limitations](design_logs/017-terminal-history.md).
+
 Single WebSocket endpoint at `/ws` with channel-based pub/sub.
 
 ### Channels

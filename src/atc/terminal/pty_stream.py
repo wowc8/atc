@@ -7,12 +7,16 @@ PtyStreamPool    — manages readers for all active sessions, lifecycle hooks.
 from __future__ import annotations
 
 import asyncio
+import codecs
 import contextlib
 import logging
 import os
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+
+from atc.terminal.control import send_instruction_async, send_keys_async
+from atc.terminal.history import TerminalHistory
 
 
 def _tmux_binary() -> str:
@@ -25,7 +29,6 @@ def _tmux_binary() -> str:
             return candidate
     return "tmux"
 
-from atc.terminal.control import send_instruction_async, send_keys_async
 
 if TYPE_CHECKING:
     from atc.core.events import EventBus
@@ -67,6 +70,8 @@ class PtyStreamReader:
         self._task: asyncio.Task[None] | None = None
         self._running = False
         self._callbacks: list[Any] = []
+        self.history = TerminalHistory()
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
 
     @property
     def session_id(self) -> str:
@@ -189,6 +194,7 @@ class PtyStreamReader:
         await self._event_bus.publish("pty_output", {
             "session_id": self._session_id,
             "data": chunk,
+            "text": self._decoder.decode(chunk),
         })
 
     @staticmethod
@@ -203,7 +209,7 @@ class PtyStreamReader:
         if proc.returncode != 0:
             msg = stderr.decode(errors="replace").strip()
             raise RuntimeError(f"tmux {args[0]} failed: {msg}")
-        return stdout.decode(errors="replace").strip()
+        return stdout.decode(errors="replace")
 
 
 class PtyStreamPool:
@@ -329,7 +335,7 @@ class PtyStreamPool:
             return False
 
     async def capture_pane(self, session_id: str) -> str:
-        """Capture the current visible content of a session's tmux pane.
+        """Capture all retained history and the screen of a session's tmux pane.
 
         Uses ``-e`` to preserve ANSI escape sequences (colors) and ``-J``
         to join wrapped lines so xterm.js can re-wrap them at its actual
@@ -340,5 +346,5 @@ class PtyStreamPool:
             raise ValueError(f"No active reader for session {session_id}")
 
         return await PtyStreamReader._run_tmux(
-            "capture-pane", "-t", reader._tmux_pane, "-p", "-e", "-J"
+            "capture-pane", "-t", reader._tmux_pane, "-p", "-e", "-J", "-S", "-"
         )

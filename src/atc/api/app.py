@@ -82,14 +82,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await pty_pool.start()
     app.state.pty_pool = pty_pool
 
-    # Forward pty_output events to WebSocket clients
-    async def _on_pty_output(data: dict[str, Any]) -> None:
-        session_id = data.get("session_id", "")
-        raw = data.get("data", b"")
-        text = raw.decode("utf-8", errors="replace") if isinstance(raw, bytes) else str(raw)
-        await ws_hub.broadcast(f"terminal:{session_id}", text)
+    from atc.api.ws.terminal import TerminalTransport
 
-    event_bus.subscribe("pty_output", _on_pty_output)
+    terminal_transport = TerminalTransport(pty_pool, ws_hub)
+    event_bus.subscribe("pty_output", terminal_transport.output)
 
     # Forward terminal input from WebSocket clients to PTY
     async def _on_ws_input(channel: str, data: str) -> None:
@@ -112,21 +108,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     ws_hub.on_resize(_on_ws_resize)
 
-    # Send initial terminal content when a client subscribes to a terminal channel.
-    # This captures the current tmux pane content so the terminal isn't blank on load.
-    async def _on_terminal_subscribe(ws: Any, channel: str) -> None:
-        session_id = channel.removeprefix("terminal:")
-        if not session_id:
-            return
-        try:
-            content = await pty_pool.capture_pane(session_id)
-            if content and content.strip():
-                await ws_hub.send_to(ws, channel, content)
-        except (ValueError, RuntimeError):
-            # No PTY reader or capture failed — skip silently
-            pass
-
-    ws_hub.on_subscribe(_on_terminal_subscribe)
+    ws_hub.on_subscribe(terminal_transport.subscribe)
 
     # Auto-start PTY readers when sessions are created with a tmux pane
     async def _on_session_created(data: dict[str, Any]) -> None:

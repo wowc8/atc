@@ -70,7 +70,11 @@ class CodexRuntime(ProviderRuntime):
 
     async def start_role(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         await ensure_tmux_session(self.tmux_session)
+        # Alternate-screen TUIs have no terminal scrollback. Inline mode keeps
+        # printed requests/responses in tmux history for every ATC role.
         command = build_path_env_prefix() + self.codex_command
+        if "--no-alt-screen" not in self.codex_command.split():
+            command += " --no-alt-screen"
         pane_id = await spawn_window_pane(
             self.tmux_session,
             command,
