@@ -1,7 +1,7 @@
 /**
  * Comprehensive QA test suite for all features shipped today:
  * - Grid/Row/Board view toggle with drag-to-reorder (#85)
- * - Section 15 resolutions: rolling budget, Tower slowdown, token usage attribution (#84)
+ * - Token usage attribution and removal of ATC budget controls
  * - Backup service (#83)
  * - Memory system (#82)
  * - QA loop controller (#81)
@@ -71,7 +71,7 @@ test("3: Usage page — charts render, no placeholder text", async ({ page }) =>
   await expect(page.locator("text=Token Usage Overview")).toBeVisible();
   await expect(page.locator("text=Token Usage")).toBeVisible();
   await expect(page.locator("text=CPU / RAM")).toBeVisible();
-  await expect(page.locator("text=Budget Utilization")).toBeVisible();
+  await expect(page.locator("text=Budget Utilization")).toHaveCount(0);
 
   // No placeholder text
   expect(await page.locator("text=Token chart placeholder").count()).toBe(0);
@@ -475,55 +475,14 @@ test("19: Projects reorder API works", async ({ page }) => {
 });
 
 // ---------------------------------------------------------------------------
-// Test 20: API — Budget CRUD
+// Test 20: API — no budget controls
 // ---------------------------------------------------------------------------
-test("20: Projects budget CRUD works", async ({ page }) => {
-  // Get or create test project
-  const listRes = await fetch(`${API_URL}/api/projects`);
-  const projects = (await listRes.json()) as Array<{
-    id: string;
-    name: string;
-    status: string;
-  }>;
-  let projectId = projects.find((p) => p.status === "active")?.id;
-
-  if (!projectId) {
-    const created = (await (
-      await fetch(`${API_URL}/api/projects`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: "QA Budget Test" }),
-      })
-    ).json()) as { id: string };
-    projectId = created.id;
+test("20: Removed budget routes return 404", async () => {
+  for (const [method, suffix] of [["GET", ""], ["PUT", ""], ["POST", "/reset"]]) {
+    const response = await fetch(`${API_URL}/api/projects/legacy/budget${suffix}`, { method });
+    expect(response.status).toBe(404);
   }
-
-  // GET budget
-  const getRes = await fetch(`${API_URL}/api/projects/${projectId}/budget`);
-  expect(getRes.ok).toBe(true);
-  const budget = (await getRes.json()) as Record<string, unknown>;
-  expect(budget).toHaveProperty("project_id");
-  expect(budget).toHaveProperty("current_status");
-
-  // PUT budget
-  const putRes = await fetch(
-    `${API_URL}/api/projects/${projectId}/budget`,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ daily_token_limit: 10000 }),
-    }
-  );
-  expect(putRes.ok).toBe(true);
-  const updated = (await putRes.json()) as Record<string, unknown>;
-  expect(updated.daily_token_limit).toBe(10000);
-
-  // POST budget reset
-  const resetRes = await fetch(
-    `${API_URL}/api/projects/${projectId}/budget/reset`,
-    { method: "POST" }
-  );
-  expect(resetRes.ok).toBe(true);
-  const reset = (await resetRes.json()) as Record<string, unknown>;
-  expect(reset.status).toBe("reset");
+  const response = await fetch(`${API_URL}/api/usage/summary`);
+  expect(response.ok).toBe(true);
+  expect(await response.json()).toHaveProperty("today_tokens");
 });

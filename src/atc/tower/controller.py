@@ -106,8 +106,6 @@ class TowerController:
         self._max_output_lines = 200
         self._leader_blocker_cycles: dict[str, dict[str, Any]] = {}
 
-        # Budget constraint flag — set when budget_warning fires, cleared on budget_ok
-        self._budget_constrained = False
 
         # Concurrent session limit — counts active leader + ace sessions
         if max_concurrent_aces is None:
@@ -124,9 +122,6 @@ class TowerController:
         self._event_bus.subscribe("session_created", self._on_session_created)
         self._event_bus.subscribe("leader_project_completed", self._on_leader_project_completed)
 
-        # Subscribe to budget events for proactive slowdown
-        self._event_bus.subscribe("budget_warning", self._on_budget_warning)
-        self._event_bus.subscribe("budget_ok", self._on_budget_ok)
 
     @property
     def state(self) -> TowerState:
@@ -292,9 +287,6 @@ class TowerController:
         if self._state not in allowed:
             raise TowerBusyError(self._state, project_id)
 
-        if self._budget_constrained:
-            logger.warning("Skipping new Ace spawn — budget constrained (project %s)", project_id)
-            raise BudgetConstrainedError(project_id)
 
         if self._active_ace_count >= self._max_concurrent_aces:
             logger.warning(
@@ -1173,18 +1165,6 @@ class TowerController:
                 self._max_concurrent_aces,
             )
 
-    async def _on_budget_warning(self, data: dict[str, Any]) -> None:
-        """Handle budget_warning event — pause new Ace spawns."""
-        project_id = data.get("project_id", "unknown")
-        self._budget_constrained = True
-        logger.warning(
-            "Budget at warn threshold for project %s — pausing new Ace spawns", project_id
-        )
-
-    async def _on_budget_ok(self, data: dict[str, Any]) -> None:
-        """Handle budget_ok event — resume new Ace spawns."""
-        self._budget_constrained = False
-        logger.info("Budget back below threshold — resuming Ace spawns")
 
     async def _on_session_status_changed(self, data: dict[str, Any]) -> None:
         """Monitor Leader session status changes for error detection and counter updates."""
@@ -1257,11 +1237,3 @@ class TowerBusyError(Exception):
         if detail:
             msg = f"{msg}: {detail}"
         super().__init__(msg)
-
-
-class BudgetConstrainedError(Exception):
-    """Raised when a new Ace spawn is blocked due to budget warning threshold."""
-
-    def __init__(self, project_id: str) -> None:
-        self.project_id = project_id
-        super().__init__(f"Budget constrained — new Ace spawns paused for project {project_id}")

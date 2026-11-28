@@ -58,7 +58,7 @@ class TokenUsageIncrement:
     raw_usage: dict[str, Any] | None = None
 
     def effective_total_tokens(self) -> int:
-        """Return canonical total for aggregate displays/budgets."""
+        """Return canonical total for aggregate usage displays."""
         if self.total_tokens > 0:
             return self.total_tokens
         return self.input_tokens + self.output_tokens + self.reasoning_output_tokens

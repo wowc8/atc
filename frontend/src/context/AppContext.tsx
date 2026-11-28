@@ -16,7 +16,6 @@ import type {
   FailureLog,
   Task,
   TaskGraph,
-  Budget,
   UsageSummary,
   GitHubSummary,
   TowerStatus,
@@ -39,7 +38,6 @@ export const initialState: AppState = {
   sessions: [],
   tasks: {},
   taskGraphs: {},
-  budgets: {},
   brainStatus: { status: "idle", message: "", active_projects: 0 },
   towerDetail: {
     state: "idle",
@@ -77,7 +75,6 @@ type Action =
   | { type: "SET_SESSIONS"; payload: Session[] }
   | { type: "SET_TASKS"; payload: Record<string, Task[]> }
   | { type: "SET_TASK_GRAPHS"; payload: Record<string, TaskGraph[]> }
-  | { type: "SET_BUDGETS"; payload: Record<string, Budget> }
   | { type: "SET_BRAIN_STATUS"; payload: TowerStatus }
   | { type: "SET_TOWER_DETAIL"; payload: Partial<TowerDetail> }
   | { type: "SET_NOTIFICATIONS"; payload: Notification[] }
@@ -115,8 +112,6 @@ export function reducer(state: AppState, action: Action): AppState {
       return { ...state, tasks: action.payload };
     case "SET_TASK_GRAPHS":
       return { ...state, taskGraphs: action.payload };
-    case "SET_BUDGETS":
-      return { ...state, budgets: action.payload };
     case "SET_BRAIN_STATUS":
       return { ...state, brainStatus: action.payload };
     case "SET_TOWER_DETAIL":

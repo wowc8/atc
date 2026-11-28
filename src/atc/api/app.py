@@ -506,13 +506,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await github_tracker.start()
     app.state.github_tracker = github_tracker
 
-    # 12. Start budget enforcer
-    from atc.tracking.budget import BudgetEnforcer
-
-    budget_enforcer = BudgetEnforcer(db, event_bus, ws_hub=ws_hub)
-    await budget_enforcer.start()
-    app.state.budget_enforcer = budget_enforcer
-
     # 13. Start memory consolidation cron
     from atc.memory.cron import MemoryCron
 
@@ -587,7 +580,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logger.info("ATC shutting down")
     await backup_service.stop_auto_backup()
     await memory_cron.stop()
-    await budget_enforcer.stop()
     await github_tracker.stop()
     await codex_usage_sync.stop()
     await token_tracker.stop()

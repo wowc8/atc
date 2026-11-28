@@ -10,9 +10,6 @@ ATCError (base)
 │   ├── SessionNotFoundError
 │   ├── SessionStaleError
 │   └── CreationFailedError
-├── BudgetError
-│   ├── LimitExceededError
-│   └── NoBudgetSetError
 └── GitHubError
     ├── RateLimitedError
     └── AuthFailedError
@@ -90,32 +87,6 @@ class CreationFailedError(AgentError):
 
     code = "creation_failed"
     status_code = 500
-
-
-# ---------------------------------------------------------------------------
-# Budget errors
-# ---------------------------------------------------------------------------
-
-
-class BudgetError(ATCError):
-    """Base for budget-related errors."""
-
-    code = "budget_error"
-    status_code = 402
-
-
-class LimitExceededError(BudgetError):
-    """The budget limit has been exceeded."""
-
-    code = "budget_limit_exceeded"
-    status_code = 402
-
-
-class NoBudgetSetError(BudgetError):
-    """No budget has been configured for this project."""
-
-    code = "no_budget_set"
-    status_code = 404
 
 
 # ---------------------------------------------------------------------------

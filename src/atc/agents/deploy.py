@@ -755,7 +755,7 @@ def _build_tower_instructions_md(spec: TowerDeploySpec) -> str:
         "",
         "You JUST DO IT. Your job is to run autonomously in the background.",
         "Only interrupt the user when you need a decision that only they can make",
-        "(e.g. ambiguous requirements, budget approval, conflicting priorities).",
+        "(e.g. ambiguous requirements, resource approval, conflicting priorities).",
         "",
         "## Startup Verification and Event-Driven Handoff",
         "",

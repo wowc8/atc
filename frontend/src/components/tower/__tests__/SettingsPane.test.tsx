@@ -88,7 +88,6 @@ function setMockState(overrides: Partial<AppState> = {}) {
     leaders: {},
     tasks: {},
     taskGraphs: {},
-    budgets: {},
     notifications: [],
     towerDetail: {
       state: "idle",

@@ -219,7 +219,7 @@ cancel_session
 
 See `docs/mcp.md` for example request/response envelopes and usage notes.
 
-## Usage & Budget
+## Usage
 
 ```
 GET    /api/usage/tokens                      → token usage history (query: project_id, period)
@@ -227,10 +227,6 @@ GET    /api/usage/tokens                      → token history
 GET    /api/usage/resources                   → resource samples
 GET    /api/usage/github                      → GitHub API usage
 GET    /api/usage/summary                     → aggregate summary
-
-GET    /api/projects/{id}/budget              → budget config + current status
-PUT    /api/projects/{id}/budget              → update budget limits
-POST   /api/projects/{id}/budget/reset        → reset monthly accumulator
 ```
 
 ## GitHub
@@ -276,7 +272,6 @@ Connect to `ws://127.0.0.1:8420/ws` and subscribe to channels:
 | `tower` | Server → Client | Tower status, goal updates |
 | `manager:{project_id}` | Server → Client | Leader status, task graph |
 | `usage` | Server → Client | AI token usage events |
-| `budget:{project_id}` | Server → Client | Budget status changes |
 | `resources` | Server → Client | CPU/RAM/disk samples |
 | `github:{project_id}` | Server → Client | PR status, CI results |
 | `terminal:{session_id}` | Server → Client | Binary PTY frames |

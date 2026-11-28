@@ -9,11 +9,8 @@ from fastapi.testclient import TestClient
 from atc.core.errors import (
     ATCError,
     AuthFailedError,
-    BudgetError,
     CreationFailedError,
     GitHubError,
-    LimitExceededError,
-    NoBudgetSetError,
     RateLimitedError,
     SessionNotFoundError,
     SessionStaleError,
@@ -48,18 +45,6 @@ class TestErrorHierarchy:
         err = CreationFailedError()
         assert err.code == "creation_failed"
         assert err.status_code == 500
-
-    def test_budget_limit_exceeded(self) -> None:
-        err = LimitExceededError("over budget")
-        assert err.code == "budget_limit_exceeded"
-        assert err.status_code == 402
-        assert isinstance(err, BudgetError)
-        assert isinstance(err, ATCError)
-
-    def test_no_budget_set(self) -> None:
-        err = NoBudgetSetError()
-        assert err.code == "no_budget_set"
-        assert err.status_code == 404
 
     def test_rate_limited_with_retry_after(self) -> None:
         err = RateLimitedError("slow down", retry_after=60)
@@ -112,10 +97,6 @@ def app_with_handler() -> FastAPI:
     async def auth_failed() -> None:
         raise AuthFailedError("bad token")
 
-    @app.get("/budget")
-    async def budget() -> None:
-        raise LimitExceededError("over $100 limit")
-
     return app
 
 
@@ -147,9 +128,3 @@ class TestExceptionHandler:
         resp = client.get("/auth-failed")
         assert resp.status_code == 401
         assert resp.json()["error"]["code"] == "github_auth_failed"
-
-    def test_budget_returns_402(self, app_with_handler: FastAPI) -> None:
-        client = TestClient(app_with_handler)
-        resp = client.get("/budget")
-        assert resp.status_code == 402
-        assert resp.json()["error"]["code"] == "budget_limit_exceeded"

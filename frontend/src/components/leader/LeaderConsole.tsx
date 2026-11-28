@@ -5,7 +5,6 @@ import { useAppContext } from "../../context/AppContext";
 import StatusBadge from "../common/StatusBadge";
 import ConfirmPopover from "../common/ConfirmPopover";
 import GitHubPanel from "../dashboard/GitHubPanel";
-import BudgetPanel from "./BudgetPanel";
 import type { DeliveryStatusResponse, Leader, LeaderRuntimeHealth, Project } from "../../types";
 import "./LeaderConsole.css";
 
@@ -16,11 +15,10 @@ interface LeaderConsoleProps {
   onRefresh: () => Promise<void> | void;
 }
 
-type Tab = "github" | "budget";
+type Tab = "github";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "github", label: "GitHub" },
-  { id: "budget", label: "Budget" },
 ];
 
 export default function LeaderConsole({
@@ -316,9 +314,6 @@ export default function LeaderConsole({
       <div className="leader-console__tab-content">
         {activeTab === "github" && (
           <GitHubPanel projectId={projectId} />
-        )}
-        {activeTab === "budget" && (
-          <BudgetPanel projectId={projectId} />
         )}
       </div>
     </div>

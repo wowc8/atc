@@ -12,7 +12,7 @@ ATC is a hierarchical AI orchestration platform with a four-tier chain of comman
 User → Tower → Leader → Ace
 ```
 
-- **Tower** (singleton): receives goals, spawns Leaders, enforces budgets, monitors aggregate resources
+- **Tower** (singleton): receives goals, spawns Leaders, monitors aggregate resources and concurrency
 - **Leader** (one per project): owns context, decomposes goals into task graphs, spawns and manages Aces
 - **Ace** (many per project): task-scoped Claude Code session, executes work, reports via hooks
 
@@ -64,7 +64,7 @@ Design rule:
 | `core/` | Event bus, orchestrator, state manager, failure logger |
 | `session/` | Session state machine, ace lifecycle, reconnect, SSH tunnels |
 | `terminal/` | PTY streaming (tmux pipe-pane → FIFO → WS), output parser, monitor |
-| `tracking/` | Provider-neutral token usage recorder, provider usage trackers, system resources (psutil), GitHub PR/CI, budget enforcer |
+| `tracking/` | Provider-neutral token usage recorder, provider usage trackers, system resources (psutil), GitHub PR/CI |
 | `rws/` | Remote Ace Server daemon for remote hosts |
 | `agents/` | Shared agent deployment SOT — writes config files to /tmp |
 | `providers/` | Provider-owned runtime adapters, provider-specific helpers, token collectors, and provider-native helper subagent mechanics |
@@ -99,7 +99,7 @@ QueryClientProvider → AppProvider (WebSocket state) → Router
 
 - **TowerBar**: always-visible top bar with status, token usage, notifications
 - **Left Panel**: project list + ace list
-- **Right Panel**: Leader console with tabs (tasks, context, GitHub, budget)
+- **Right Panel**: Leader console with GitHub; task and context panels remain on the project page
 - **Bottom Panel**: ace terminal tabs with keep-alive off-screen pattern
 
 ## Real-Time Communication
@@ -118,7 +118,6 @@ Single WebSocket endpoint at `/ws` with channel-based pub/sub.
 | `tower` | Tower status, goal updates |
 | `manager:{project_id}` | Leader status, task graph updates |
 | `usage` | AI token usage events |
-| `budget:{project_id}` | Budget status changes |
 | `resources` | CPU/RAM/disk samples |
 | `github:{project_id}` | PR status, CI results |
 | `terminal:{session_id}` | Binary PTY frames |
@@ -132,6 +131,12 @@ Core tables: `projects`, `leaders`, `sessions`, `tasks`, `project_budgets`,
 
 See `src/atc/state/migrations/versions/` for the canonical schema.
 
+`project_budgets` is legacy inert storage retained for database and backup
+compatibility. No limits/statuses are enforced or exposed in the UI/API. Historical
+notifications and usage data are preserved; migrations are unchanged. Token
+tracking, session counters, usage aggregation, `/api/usage/*`, and the `/usage`
+page remain active. Provider context/output token limits are unrelated and remain.
+
 ## Startup Sequence
 
 1. Run DB migrations
@@ -141,8 +146,7 @@ See `src/atc/state/migrations/versions/` for the canonical schema.
 5. Start Tower controller
 6. Start resource monitor
 7. Start GitHub tracker
-8. Start budget enforcer
-9. Start provider usage sync services such as Codex JSONL token sync when enabled
-10. Reconnect active sessions from last shutdown
+8. Start provider usage sync services such as Codex JSONL token sync when enabled
+9. Reconnect active sessions from last shutdown
 
 Shutdown runs in reverse order, draining queues before closing DB.

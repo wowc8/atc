@@ -12,10 +12,6 @@ vi.mock("../../dashboard/GitHubPanel", () => ({
   default: () => <div data-testid="github-panel" />,
 }));
 
-vi.mock("../BudgetPanel", () => ({
-  default: () => <div data-testid="budget-panel" />,
-}));
-
 const dispatch = vi.fn();
 let mockState: AppState;
 
@@ -29,7 +25,6 @@ function setMockState(overrides: Partial<AppState> = {}) {
     sessions: [],
     tasks: {},
     taskGraphs: {},
-    budgets: {},
     notifications: [],
     towerDetail: {
       state: "idle",
@@ -98,6 +93,16 @@ const codexProject: Project = {
 };
 
 describe("LeaderConsole", () => {
+  it("keeps GitHub available without a Budget tab or budget requests", () => {
+    render(<LeaderConsole projectId="proj-1" leader={undefined} onRefresh={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "GitHub" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /budget/i })).not.toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalledWith(
+      expect.stringMatching(/budget/),
+      expect.anything(),
+    );
+  });
+
   it("renders the leader console", () => {
     render(<LeaderConsole projectId="proj-1" leader={undefined} onRefresh={vi.fn()} />);
     expect(screen.getByTestId("leader-console")).toBeInTheDocument();

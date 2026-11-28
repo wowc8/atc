@@ -19,7 +19,7 @@ Tower should:
 - decide whether work belongs to an existing project or requires a new project
 - create, start, stop, and verify Leader startup sessions
 - hand project execution to the Leader once kickoff is verified
-- maintain cross-project awareness, priorities, budgets, and resource constraints
+- maintain cross-project awareness, priorities, token usage awareness, and resource constraints
 - detect startup-blocked or explicitly failed Leaders and escalate or recover them
 - preserve operator intent and avoid losing goals across restarts
 - report aggregate status upward to the operator
@@ -103,7 +103,7 @@ Tower must not:
 - run direct Ace health/recover/message/create/delete or task assignment commands from Tower context without `--break-glass-approved` plus an operator-approved `--break-glass-reason`
 - personally perform project implementation work that belongs to a Leader/Ace chain
 - hide Leader or Ace failures behind optimistic status
-- create unbounded parallel work without budget/resource checks
+- create unbounded parallel work without resource/concurrency checks
 - treat a submitted instruction as successful before the target session is actually ready
 - collapse multi-project planning into one overloaded session
 

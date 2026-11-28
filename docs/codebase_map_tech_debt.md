@@ -87,9 +87,9 @@ Recommended refactor theme:
 ### 4. Several core modules are doing too many jobs
 
 The strongest examples are:
-- `src/atc/state/db.py` at 2132 lines: schema bootstrap, migrations, CRUD, transition rules, cross-table deletion, feature flags, heartbeat, context, usage, budgets, GitHub, QA
-- `src/atc/tower/controller.py` at 1036 lines: lifecycle state machine, leader kickoff, context seeding, budget gating, session counting, websocket broadcasting, auth detection, progress polling, respawn logic
-- `src/atc/api/routers/projects.py` at 575 lines: project CRUD, leader lifecycle, context seeding, auto-kickoff, budget, GitHub
+- `src/atc/state/db.py`: schema bootstrap, migrations, CRUD, transition rules, cross-table deletion, feature flags, heartbeat, context, usage, inert legacy budget storage, GitHub, QA
+- `src/atc/tower/controller.py`: lifecycle state machine, leader kickoff, context seeding, session counting, websocket broadcasting, auth detection, progress polling, respawn logic
+- `src/atc/api/routers/projects.py`: project CRUD, leader lifecycle, context seeding, auto-kickoff, GitHub
 - `frontend/src/context/AppContext.tsx` at 453 lines: bootstrap fetch orchestration, reducer, websocket event decoding, normalized cache-ish state, selection state
 
 Why it matters:
@@ -100,7 +100,7 @@ Why it matters:
 
 Recommended refactor theme:
 - split by domain service, not just by transport
-- examples: `project_service`, `leader_service`, `context_service`, `budget_service`, `ws_event_mapper`, `task_graph_repo`, `session_repo`
+- examples: `project_service`, `leader_service`, `context_service`, `ws_event_mapper`, `task_graph_repo`, `session_repo`
 - keep routers thin and move workflow logic out of HTTP handlers
 
 ### 5. Transport layers contain domain workflow logic
@@ -222,7 +222,7 @@ Do first, before major feature work:
 
 Recommended split:
 - repositories: project, session, leader, task graph, context, usage
-- application services: goal submission, leader lifecycle, context seeding, project deletion, budget enforcement
+- application services: goal submission, leader lifecycle, context seeding, project deletion
 - transport adapters: REST routers, websocket broadcasters, CLI handlers
 
 This should reduce duplication between Tower, routers, and fallback paths.

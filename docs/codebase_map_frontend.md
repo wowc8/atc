@@ -22,7 +22,7 @@ ATC’s frontend is a React + Vite SPA wrapped by a very thin Tauri shell. The m
   - `StartupGate` blocks the UI in Tauri until the sidecar backend responds.
 - App-wide state and live updates: `frontend/src/context/AppContext.tsx`
   - This is the real app hub.
-  - Holds normalized-ish global state for projects, leaders, sessions, task graphs, budgets, usage, GitHub summaries, notifications, tower detail/progress, failure logs, and heartbeats.
+  - Holds normalized-ish global state for projects, leaders, sessions, task graphs, usage, GitHub summaries, notifications, tower detail/progress, failure logs, and heartbeats.
   - Hydrates via `fetchAll()` on backend readiness.
   - Applies incremental updates from WebSocket channels.
 
@@ -51,7 +51,7 @@ ATC’s frontend is a React + Vite SPA wrapped by a very thin Tauri shell. The m
 - `/failure-logs?limit=200`
 - `/tower/status`
 
-Notable gap: `initialState` includes `tasks`, `budgets`, `notifications`, and `github`, but `fetchAll()` does not populate all of them here. Some of those surfaces appear partial, legacy, or dependent on websocket payloads / page-local fetches.
+Notable gap: `initialState` includes `tasks`, `notifications`, and `github`, but `fetchAll()` does not populate all of them here. Some of those surfaces appear partial, legacy, or dependent on websocket payloads / page-local fetches.
 
 ### Reducer shape
 `AppContext` reducer is a straightforward switch reducer with:
@@ -160,7 +160,7 @@ Key behaviors:
 - Attaches terminal through `useTerminal`.
 - Has a tabbed lower section:
   - `GitHubPanel`
-  - `BudgetPanel`
+  - Budget controls removed; token usage remains in the Usage page and counters.
 
 ### Ace surface
 - `components/ace/AceList.tsx`
@@ -193,7 +193,7 @@ Main file: `pages/UsagePage.tsx`
 - Uses Recharts for token and CPU/RAM charts.
 - Pulls summary numbers from app context, but chart series are fetched locally.
 - Period selector drives token refetch.
-- Budget utilization list reads `budgets` from app context.
+- Token usage analytics remain; the former budget utilization list and state are removed.
 
 Important note:
 - Fetching is triggered imperatively during render using `if (!loaded) void fetch...`, not from `useEffect`. It works, but it is a fragile anti-pattern.
@@ -361,7 +361,6 @@ This works, but creates uneven responsiveness and more state synchronization bur
 That suggests either backend websocket dependence, unfinished migration, or stale state fields.
 Worth auditing:
 - `tasks`
-- `budgets`
 - `notifications`
 - `github`
 

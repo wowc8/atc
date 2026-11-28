@@ -52,7 +52,6 @@ function setMockState(overrides: Partial<AppState> = {}) {
     leaders: {},
     tasks: {},
     taskGraphs: {},
-    budgets: {},
     notifications: [],
     towerDetail: tower(),
     towerProgress: { project_id: null, done: 0, total: 0, in_progress: 0, todo: 0, progress_pct: 0, all_done: false },

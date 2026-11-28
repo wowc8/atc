@@ -62,9 +62,9 @@ describe("UsagePage", () => {
     expect(await screen.findByText("123k")).toBeInTheDocument();
   });
 
-  it("shows budget utilization section", () => {
+  it("does not show removed budget controls", () => {
     renderWithProviders(<UsagePage />);
-    expect(screen.getByText("Budget Utilization")).toBeInTheDocument();
+    expect(screen.queryByText(/budget/i)).not.toBeInTheDocument();
   });
 
   it("shows Codex token sync status and can trigger manual sync", async () => {
