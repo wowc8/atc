@@ -37,4 +37,4 @@ def test_details_default_empty() -> None:
 
 def test_error_code_values_stable() -> None:
     assert OrchestrationErrorCode.IDEMPOTENCY_CONFLICT.value == "IDEMPOTENCY_CONFLICT"
-    assert OrchestrationErrorCode.BUDGET_BLOCKED.value == "BUDGET_BLOCKED"
+    assert "BUDGET_BLOCKED" not in OrchestrationErrorCode.__members__

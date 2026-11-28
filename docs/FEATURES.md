@@ -15,7 +15,7 @@ The Tower is the singleton top-level controller that:
 - Receives high-level goals from the user
 - Creates Leader sessions with context packages
 - Monitors aggregate resource usage
-- Enforces per-project budgets
+- Tracks per-project token usage without budget enforcement
 - Maintains cross-project memory
 
 ## Leader (Project Manager)
@@ -52,14 +52,18 @@ Web UI showing:
 - Completed Ace sessions remain available for operator follow-up while a project has four or fewer Aces; when more than four Ace sessions exist, the oldest completed Ace is retired while the task keeps its `assigned_ace_id` session reference and completion timestamp
 - Token usage, resource, and GitHub analytics charts
 
-## Budget Enforcement
+## Token Tracking Without Budget Enforcement
 
-**Status**: Stub
+ATC budget controls have been removed: no Budget tab, limit editor, budget status,
+budget API, budget warning notifications, or budget-triggered session pauses/spawn blocks.
+Token counters, provider collectors, telemetry aggregation, CLI token reports, and
+the Usage page/API are preserved. Resource/concurrency guards and provider-native
+context/output token limits remain independent.
 
-Per-project budget limits with:
-- Daily token limits
-- Warning threshold notifications
-- Automatic session pause on budget exceeded
+Existing `project_budgets` rows and historical notifications remain intact for
+database/backup compatibility but are inert. Old YAML `budget` settings are ignored
+on load. No migration deletes user data. Sessions already paused before upgrading
+are not automatically resumed: ATC cannot safely distinguish the reason for a pause.
 
 ## Token Usage Telemetry
 

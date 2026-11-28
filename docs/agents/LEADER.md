@@ -107,7 +107,7 @@ Leader's runtime truth contract is:
 Leader must not:
 
 - receive normal external operator instructions directly when Tower is available
-- bypass Tower for cross-project prioritization or budget decisions
+- bypass Tower for cross-project prioritization or resource decisions
 - assign vague, open-ended, or unsupervised work to Aces
 - allow Aces to redefine the project plan without Leader approval
 - mark tasks complete without evidence from the Ace or independent verification
@@ -116,4 +116,4 @@ Leader must not:
 
 ## Escalation boundaries
 
-Leader may ask Tower for clarification, more budget, additional resources, project-level decisions, or operator-facing escalation. Leader should keep Aces focused on execution rather than project governance.
+Leader may ask Tower for clarification, additional resources, project-level decisions, or operator-facing escalation. Leader should keep Aces focused on execution rather than project governance.

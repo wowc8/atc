@@ -1,10 +1,10 @@
-"""Unit tests for token-only usage tracking and budget constraints."""
+"""Token reporting remains active; legacy budgets cannot constrain execution."""
 
 from __future__ import annotations
 
 import argparse
 import json
-from unittest.mock import patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -16,10 +16,8 @@ from atc.state.db import (
     get_connection,
     run_migrations,
     upsert_project_budget,
-    write_usage_event,
 )
-from atc.tower.controller import BudgetConstrainedError, TowerController
-from atc.tracking.budget import BudgetEnforcer
+from atc.tower.controller import TowerController
 from atc.tracking.tokens import TokenTracker
 
 
@@ -38,76 +36,49 @@ def event_bus() -> EventBus:
     return EventBus()
 
 
-def _noop() -> None:
-    pass
-
-
 @pytest.mark.asyncio
-class TestTokenBudgetWindow:
-    async def test_daily_token_limit_warns(self, db, event_bus) -> None:
-        project = await create_project(db, "proj-token-warn")
-        await write_usage_event(
-            db,
-            "ai_tokens",
-            project_id=project.id,
-            input_tokens=850,
-            output_tokens=0,
+class TestBudgetsRemoved:
+    @pytest.mark.parametrize("legacy_status", ["warn", "exceeded"])
+    async def test_legacy_limits_and_events_do_not_block_goals(
+        self, db, event_bus, legacy_status
+    ) -> None:
+        project = await create_project(db, "legacy-budget")
+        await upsert_project_budget(db, project.id, daily_token_limit=1)
+        await db.execute(
+            "UPDATE project_budgets SET current_status = ? WHERE project_id = ?",
+            (legacy_status, project.id),
         )
+        await db.commit()
+        tower = TowerController(db, event_bus)
+        await event_bus.publish("budget_warning", {"project_id": project.id})
+        await event_bus.publish("budget_exceeded", {"project_id": project.id})
+        # Stop at the provider boundary: no actual sessions/services are launched.
+        with patch("atc.tower.controller.start_leader", new_callable=AsyncMock) as start:
+            start.return_value = "leader-test"
+            await tower.submit_goal(project.id, "continue despite old limits")
+        start.assert_awaited_once()
 
-        enforcer = BudgetEnforcer(db, event_bus)
-        status = await enforcer._compute_status(project.id, 1000, 0.8)
-        assert status == "warn"
-
-    async def test_daily_token_limit_exceeded(self, db, event_bus) -> None:
-        project = await create_project(db, "proj-token-exceeded")
-        await write_usage_event(
-            db,
-            "ai_tokens",
-            project_id=project.id,
-            input_tokens=1001,
-            output_tokens=0,
+    async def test_usage_above_legacy_limit_is_recorded_without_pausing(
+        self, db, event_bus
+    ) -> None:
+        project = await create_project(db, "usage-with-old-limit")
+        session = await create_session(db, project.id, "ace", "ace-1", status="working")
+        await upsert_project_budget(db, project.id, daily_token_limit=1)
+        tracker = TokenTracker(db, event_bus)
+        await tracker.record_explicit(
+            session.id, input_tokens=1000, output_tokens=200, model="claude-sonnet-4-6"
         )
-
-        enforcer = BudgetEnforcer(db, event_bus)
-        status = await enforcer._compute_status(project.id, 1000, 0.8)
-        assert status == "exceeded"
-
-    async def test_budget_ok_event_published_on_recovery(self, db, event_bus) -> None:
-        project = await create_project(db, "proj-ok")
-        await upsert_project_budget(db, project.id, daily_token_limit=1000)
-
-        received: list[dict] = []
-        event_bus.subscribe("budget_ok", lambda d: received.append(d) or _noop())
-
-        enforcer = BudgetEnforcer(db, event_bus)
-        await enforcer._transition_status(project.id, "warn", "ok", 1000, 0.8)
-
-        assert any(r.get("project_id") == project.id for r in received)
-
-
-@pytest.mark.asyncio
-class TestTowerBudgetConstrainedFlag:
-    async def test_flag_false_initially(self, db, event_bus) -> None:
-        tower = TowerController(db, event_bus)
-        assert tower._budget_constrained is False
-
-    async def test_flag_set_on_budget_warning_event(self, db, event_bus) -> None:
-        tower = TowerController(db, event_bus)
-        await event_bus.publish("budget_warning", {"project_id": "proj-1"})
-        assert tower._budget_constrained is True
-
-    async def test_flag_cleared_on_budget_ok_event(self, db, event_bus) -> None:
-        tower = TowerController(db, event_bus)
-        await event_bus.publish("budget_warning", {"project_id": "proj-1"})
-        await event_bus.publish("budget_ok", {"project_id": "proj-1"})
-        assert tower._budget_constrained is False
-
-    async def test_submit_goal_raises_when_budget_constrained(self, db, event_bus) -> None:
-        tower = TowerController(db, event_bus)
-        await event_bus.publish("budget_warning", {"project_id": "proj-1"})
-
-        with pytest.raises(BudgetConstrainedError):
-            await tower.submit_goal("proj-1", "do something")
+        row = await (
+            await db.execute("SELECT status FROM sessions WHERE id = ?", (session.id,))
+        ).fetchone()
+        assert row["status"] == "working"
+        row = await (
+            await db.execute(
+                "SELECT SUM(input_tokens + output_tokens) FROM usage_events WHERE project_id = ?",
+                (project.id,),
+            )
+        ).fetchone()
+        assert row[0] == 1200
 
 
 @pytest.mark.asyncio
@@ -124,9 +95,7 @@ class TestExplicitTokenReporting:
             model="claude-sonnet-4-6",
         )
 
-        cursor = await db.execute(
-            "SELECT * FROM usage_events WHERE session_id = ?", (session.id,)
-        )
+        cursor = await db.execute("SELECT * FROM usage_events WHERE session_id = ?", (session.id,))
         rows = await cursor.fetchall()
         assert len(rows) == 1
         assert rows[0]["event_type"] == "ai_tokens"
@@ -150,14 +119,14 @@ class TestExplicitTokenReporting:
 
     async def test_poll_skips_explicit_session(self, db, event_bus, tmp_path) -> None:
         project = await create_project(db, "proj-skip")
-        session = await create_session(
-            db, project.id, "ace", "ace-1", status="working"
-        )
+        session = await create_session(db, project.id, "ace", "ace-1", status="working")
 
         stats = tmp_path / "stats-cache.json"
-        stats.write_text(json.dumps({
-            "models": {"claude-sonnet-4-6": {"input_tokens": 500, "output_tokens": 100}}
-        }))
+        stats.write_text(
+            json.dumps(
+                {"models": {"claude-sonnet-4-6": {"input_tokens": 500, "output_tokens": 100}}}
+            )
+        )
 
         tracker = TokenTracker(db, event_bus, stats_path=stats)
         tracker._has_explicit_reporting.add(session.id)
@@ -236,9 +205,16 @@ class TestTowerTokensCli:
         subparsers = parser.add_subparsers()
         tower_cli.register(subparsers)
 
-        args = parser.parse_args([
-            "tower", "tokens", "sess-123", "500", "100", "claude-sonnet-4-6",
-        ])
+        args = parser.parse_args(
+            [
+                "tower",
+                "tokens",
+                "sess-123",
+                "500",
+                "100",
+                "claude-sonnet-4-6",
+            ]
+        )
         assert args.session_id == "sess-123"
         assert args.input_tokens == 500
         assert args.output_tokens == 100

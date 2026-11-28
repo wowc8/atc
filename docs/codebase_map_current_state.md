@@ -33,7 +33,7 @@ Primary responsibilities:
 - decompose work
 - assign tasks
 - track progress
-- enforce budgets/concurrency
+- enforce concurrency (ATC budget enforcement has been removed; token tracking remains)
 - persist state
 - restore operational context
 

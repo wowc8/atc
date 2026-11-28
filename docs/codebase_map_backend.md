@@ -68,7 +68,7 @@ ATC’s backend is a single-process FastAPI app that keeps durable state in SQLi
 - `core/events.py`: simple in-process async pub/sub.
 - `core/heartbeat.py`: stale-session monitor.
 - `core/cleanup.py`: startup cleanup of orphaned state.
-- `tracking/`: resource monitor, token usage tracker, GitHub tracker, budget enforcer.
+- `tracking/`: resource monitor, token usage tracker, GitHub tracker (no ATC budget enforcement).
 - `memory/cron.py`, `memory/consolidation.py`, `memory/ace_stm.py`, `memory/ltm.py`: memory services.
 - `qa/loop.py`: QA feedback loop driven off GitHub PR rows.
 - `backup/`: local/cloud backup services.
@@ -129,7 +129,7 @@ Flow:
 1. `POST /api/tower/start` optionally starts Tower’s own session.
 2. `POST /api/tower/goal` calls `TowerController.submit_goal(project_id, goal)`.
 3. `submit_goal()`:
-   - enforces tower state/budget/capacity guards
+   - enforces tower state/capacity guards (token usage does not block spawning)
    - moves Tower into `planning -> managing`
    - builds context package from project metadata + context hub
    - writes leader context/goal to DB
@@ -304,7 +304,7 @@ So the provider layer is a partial seam, not yet the dominant architecture.
 ### A. `state/db.py` is a god-module
 Symptoms:
 - schema definition, migrations, and almost all CRUD live together
-- spans unrelated domains: projects, sessions, context, budgets, QA, backups, GitHub, heartbeats.
+- spans unrelated domains: projects, sessions, context, legacy budget storage, QA, backups, GitHub, heartbeats.
 
 Refactor seam:
 - split by aggregate/domain (`projects_repo.py`, `sessions_repo.py`, `context_repo.py`, etc.) while keeping `models.py` and shared connection helpers.

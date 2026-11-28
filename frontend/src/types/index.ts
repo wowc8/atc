@@ -124,13 +124,6 @@ export interface TaskGraph {
   updated_at: string;
 }
 
-export interface Budget {
-  project_id: string;
-  daily_token_limit: number | null;
-  warn_threshold: number;
-  current_status: "ok" | "warn" | "exceeded";
-  updated_at: string;
-}
 
 export interface Notification {
   id: string;
@@ -318,7 +311,6 @@ export interface AppState {
   sessions: Session[];
   tasks: Record<string, Task[]>;
   taskGraphs: Record<string, TaskGraph[]>;
-  budgets: Record<string, Budget>;
   brainStatus: TowerStatus;
   towerDetail: TowerDetail;
   towerProgress: TowerProgress;

@@ -2859,7 +2859,8 @@ async def list_provider_helper_events(
 
 
 # ---------------------------------------------------------------------------
-# ProjectBudget helpers
+# Legacy ProjectBudget helpers — inert storage/backup compatibility only.
+# No runtime service consumes these limits or statuses.
 # ---------------------------------------------------------------------------
 
 

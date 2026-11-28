@@ -18,9 +18,6 @@ export const ErrorCode = {
   SESSION_STALE: "session_stale",
   CREATION_FAILED: "creation_failed",
 
-  // Budget
-  BUDGET_LIMIT_EXCEEDED: "budget_limit_exceeded",
-  NO_BUDGET_SET: "no_budget_set",
 
   // GitHub
   GITHUB_RATE_LIMITED: "github_rate_limited",
@@ -95,8 +92,6 @@ export function getErrorAction(
     case ErrorCode.GITHUB_AUTH_FAILED:
       return { type: "relogin" };
 
-    case ErrorCode.BUDGET_LIMIT_EXCEEDED:
-      return { type: "dismiss" };
 
     default:
       return { type: "dismiss" };
@@ -111,8 +106,7 @@ const ERROR_TITLES: Record<string, string> = {
   [ErrorCode.SESSION_NOT_FOUND]: "Session Not Found",
   [ErrorCode.SESSION_STALE]: "Session Out of Sync",
   [ErrorCode.CREATION_FAILED]: "Session Creation Failed",
-  [ErrorCode.BUDGET_LIMIT_EXCEEDED]: "Budget Limit Exceeded",
-  [ErrorCode.NO_BUDGET_SET]: "No Budget Configured",
+
   [ErrorCode.GITHUB_RATE_LIMITED]: "GitHub Rate Limited",
   [ErrorCode.GITHUB_AUTH_FAILED]: "GitHub Auth Failed",
 };

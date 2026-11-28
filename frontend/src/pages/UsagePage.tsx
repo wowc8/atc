@@ -109,7 +109,7 @@ function PeriodSelector({
 
 export default function UsagePage() {
   const { state, dispatch } = useAppContext();
-  const { usage, projects, budgets } = state;
+  const { usage } = state;
 
   const [period, setPeriod] = useState<Period>("7d");
 
@@ -460,46 +460,7 @@ export default function UsagePage() {
           ) : null}
         </div>
 
-        {/* Budget utilization per project */}
-        <div className="panel usage-page__card usage-page__card--full">
-          <h3>Budget Utilization</h3>
-          {projects.length === 0 ? (
-            <p className="usage-page__muted">No projects yet.</p>
-          ) : (
-            <div className="usage-page__budget-list">
-              {projects.map((project) => {
-                const budget = budgets[project.id];
-                return (
-                  <div key={project.id} className="usage-page__budget-row">
-                    <span className="usage-page__budget-name">
-                      {project.name}
-                    </span>
-                    <div className="usage-page__budget-bar">
-                      <div
-                        className="usage-page__budget-fill"
-                        style={{
-                          width: budget
-                            ? `${Math.min(budget.warn_threshold * 100, 100)}%`
-                            : "0%",
-                          background: budget
-                            ? budget.current_status === "exceeded"
-                              ? "var(--color-status-red)"
-                              : budget.current_status === "warn"
-                                ? "var(--color-status-amber)"
-                                : "var(--color-accent)"
-                            : "var(--color-text-muted)",
-                        }}
-                      />
-                    </div>
-                    <span className="usage-page__budget-status">
-                      {budget?.current_status ?? "no budget"}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+
       </div>
     </div>
   );

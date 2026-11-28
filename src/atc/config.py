@@ -46,10 +46,6 @@ class GitHubConfig(BaseModel):
     poll_interval_seconds: int = 60
 
 
-class BudgetConfig(BaseModel):
-    check_interval_seconds: int = 30
-
-
 class TokenTrackerConfig(BaseModel):
     poll_interval_seconds: int = 30
     codex_enabled: bool = True
@@ -130,7 +126,6 @@ class Settings(BaseSettings):
     tower: TowerConfig = TowerConfig()
     resource_monitor: ResourceMonitorConfig = ResourceMonitorConfig()
     github: GitHubConfig = GitHubConfig()
-    budget: BudgetConfig = BudgetConfig()
     token_tracker: TokenTrackerConfig = TokenTrackerConfig()
     provider_helpers: ProviderHelpersConfig = ProviderHelpersConfig()
     heartbeat: HeartbeatConfig = HeartbeatConfig()
@@ -164,4 +159,7 @@ def load_settings(config_dir: Path | None = None) -> Settings:
         else:
             base[key] = value
 
+    # Legacy budget configuration is accepted only for upgrade compatibility.
+    # It is no longer exposed or used; token_tracker remains independent.
+    base.pop("budget", None)
     return Settings(**base)

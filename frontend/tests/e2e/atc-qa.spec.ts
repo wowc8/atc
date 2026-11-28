@@ -135,7 +135,7 @@ test("Test 3: Usage page renders all chart sections", async ({ page }) => {
   await expect(page.locator("text=Token Usage Overview")).toBeVisible();
   await expect(page.locator("text=Token Usage")).toBeVisible();
   await expect(page.locator("text=CPU / RAM")).toBeVisible();
-  await expect(page.locator("text=Budget Utilization")).toBeVisible();
+  await expect(page.locator("text=Budget Utilization")).toHaveCount(0);
 
   // No placeholder text from old stub code
   const oldPlaceholder = await page.locator("text=Token chart placeholder").count();
@@ -159,55 +159,17 @@ test("Test 3: Usage page renders all chart sections", async ({ page }) => {
 });
 
 // ============================================================================
-// Test 4: Budget API
+// Test 4: Removed budget API
 // ============================================================================
-test("Test 4: Budget API CRUD operations", async ({ page }) => {
+test("Test 4: Budget routes are absent, usage remains available", async () => {
   const projectId = await getTestProjectId();
-
-  // GET budget - should return budget object
-  const budget = (await apiGet(`/api/projects/${projectId}/budget`)) as {
-    project_id: string;
-    daily_token_limit: number | null;
-    daily_token_limit: number | null;
-    warn_threshold: number;
-    current_status: string;
-    updated_at: string;
-  };
-
-  expect(budget).toHaveProperty("project_id");
-  expect(budget.project_id).toBe(projectId);
-  expect(budget).toHaveProperty("daily_token_limit");
-  expect(budget).toHaveProperty("daily_token_limit");
-  expect(budget).toHaveProperty("warn_threshold");
-  expect(budget).toHaveProperty("current_status");
-  expect(budget).toHaveProperty("updated_at");
-
-  // PUT budget - update limits
-  const updated = (await apiPut(`/api/projects/${projectId}/budget`, {
-    daily_token_limit: 5000,
-    daily_token_limit: 25000,
-    warn_threshold: 0.9,
-  })) as {
-    project_id: string;
-    daily_token_limit: number;
-    daily_token_limit: number;
-    warn_threshold: number;
-  };
-
-  expect(updated.daily_token_limit).toBe(5000);
-  expect(updated.daily_token_limit).toBe(25000);
-  expect(updated.warn_threshold).toBe(0.9);
-
-  // GET again to verify saved
-  const verified = (await apiGet(`/api/projects/${projectId}/budget`)) as {
-    daily_token_limit: number;
-    daily_token_limit: number;
-    warn_threshold: number;
-  };
-
-  expect(verified.daily_token_limit).toBe(5000);
-  expect(verified.daily_token_limit).toBe(25000);
-  expect(verified.warn_threshold).toBe(0.9);
+  for (const [method, suffix] of [["GET", ""], ["PUT", ""], ["POST", "/reset"]]) {
+    const response = await fetch(`${API_URL}/api/projects/${projectId}/budget${suffix}`, { method });
+    expect(response.status).toBe(404);
+  }
+  const summary = await apiGet("/api/usage/summary");
+  expect(summary).toHaveProperty("today_tokens");
+  expect(summary).toHaveProperty("month_tokens");
 });
 
 // ============================================================================
@@ -229,20 +191,12 @@ test("Test 5: Project page sections and Leader tabs render correctly", async ({ 
   expect(jsErrors).toHaveLength(0);
 
   // Task management is now a first-class Project page section, while Leader keeps
-  // only its own GitHub/Budget tabs.
+  // only its own GitHub tab. Token reporting remains on Usage.
   await expect(page.locator(".project-view__tasks")).toBeVisible();
   await expect(page.locator(".leader-console__tab", { hasText: "GitHub" })).toBeVisible();
-  await expect(page.locator(".leader-console__tab", { hasText: "Budget" })).toBeVisible();
-
-  // Click Budget tab
-  await page.locator(".leader-console__tab", { hasText: "Budget" }).click();
-  // BudgetPanel should render (not blank)
-  await page.waitForTimeout(500);
+  await expect(page.locator(".leader-console__tab", { hasText: "Budget" })).toHaveCount(0);
   const tabContent = page.locator(".leader-console__tab-content");
   await expect(tabContent).toBeVisible();
-  // Budget panel shows budget-related content
-  const budgetContent = await tabContent.textContent();
-  expect(budgetContent).not.toBe("");
 
   // Click GitHub tab
   await page.locator(".leader-console__tab", { hasText: "GitHub" }).click();

@@ -26,7 +26,7 @@ from atc.orchestration.models import (
 from atc.session import ace as ace_ops
 from atc.session.ace import _send_session_instruction
 from atc.state import db as db_ops
-from atc.tower.controller import BudgetConstrainedError, TowerBusyError, TowerController
+from atc.tower.controller import TowerBusyError, TowerController
 
 
 class OrchestrationService:
@@ -196,11 +196,6 @@ class OrchestrationService:
 
         try:
             result = await self._tower_controller.submit_goal(request.project_id, request.goal)
-        except BudgetConstrainedError as exc:
-            raise OrchestrationException(
-                OrchestrationErrorCode.BUDGET_BLOCKED,
-                str(exc),
-            ) from exc
         except TowerBusyError as exc:
             code = (
                 OrchestrationErrorCode.CONCURRENCY_LIMIT_REACHED

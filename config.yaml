@@ -21,9 +21,6 @@ resource_monitor:
 github:
   poll_interval_seconds: 60
 
-budget:
-  check_interval_seconds: 30
-
 token_tracker:
   poll_interval_seconds: 30
   codex_enabled: true
