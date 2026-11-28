@@ -1,0 +1,28 @@
+{
+  "commit": "5baa7988ed097988ca3849563ef138a9d1ac0214",
+  "branch": "fix/remove-budget-functionality",
+  "host": "Mac Studio / Darwin",
+  "result": "15/15 checks passed",
+  "scope": "Real frontend React components in local Chromium 145.0.7632.6. All REST and application WebSocket traffic mocked by Playwright. Not backend or native Tauri integration acceptance.",
+  "author": "Sol; all smoke and screenshot inspection scripting authored directly by this subagent",
+  "server": {
+    "command": "PATH=/opt/homebrew/bin:$PATH VITE_BACKEND_PORT=59998 npm run dev -- --host 127.0.0.1 --port 5179 --strictPort",
+    "session": "proc_4df74f97724b",
+    "ownedPid": 79072,
+    "cleanup": "Tracked process killed; lsof -nP -iTCP:5179 -sTCP:LISTEN returned no listener. Chromium closed in finally block. No live backend was started or contacted."
+  },
+  "issuesResolved": [
+    "Shell PATH omitted node/npm; used /opt/homebrew/bin explicitly.",
+    "Vite initial dependency scan warned about existing terminal-history fixture referencing missing preoptimized dependencies. App subsequently loaded and final browser run had no console/page/network errors. No product files changed.",
+    "First mocked Leader health response omitted required task_graph_state; corrected fixture to current TypeScript contract and reran. Initial failure evidence preserved separately; not a product bug.",
+    "Context heading check matched h1 and h3; tightened route locator to heading level 1 and reran. Updated reusable smoke skill with this locator pitfall.",
+    "Explicitly added provider/backup/resource limit fixtures before final all-contracts-covered assertion."
+  ],
+  "screenshotInspection": "All four final PNGs inspected programmatically using macOS Vision OCR; each 1600x1100 with meaningful route-specific text. See screenshot-inspection.json.",
+  "limitations": [
+    "No real provider execution, token ingestion, persistence, migration, or API deletion verification; mocked UI scope only.",
+    "Provider default is an asserted fixture, not a claim about live machine configuration.",
+    "No merge or PR comment posted by delegated tester; artifacts returned to parent for PR evidence coordination."
+  ],
+  "repoChanges": "Only untracked test-results/pr346-sol-20261128T092304Z artifacts; no tracked product files changed."
+}

@@ -1,0 +1,426 @@
+{
+  "scope": "Actual Chromium frontend; all REST and application WebSockets mocked, no live backend/agents",
+  "author": "Sol",
+  "checks": [
+    {
+      "name": "Baseline app boot redirects to Dashboard",
+      "pass": true
+    },
+    {
+      "name": "Dashboard contains operator Tower shell",
+      "pass": true
+    },
+    {
+      "name": "Project opens real Leader console",
+      "pass": true
+    },
+    {
+      "name": "Leader has GitHub tab and no Budget tab or budget content",
+      "pass": true
+    },
+    {
+      "name": "Usage shows token totals retained after budget removal",
+      "pass": true
+    },
+    {
+      "name": "Usage renders nonempty token chart",
+      "pass": true
+    },
+    {
+      "name": "Usage omits operator Tower panel",
+      "pass": true
+    },
+    {
+      "name": "Usage period selectors fetch 30d and 90d data",
+      "pass": true
+    },
+    {
+      "name": "Codex token sync UI survives (mocked)",
+      "pass": true
+    },
+    {
+      "name": "Baseline Context navigation and clean utility shell",
+      "pass": true
+    },
+    {
+      "name": "Baseline return to Dashboard",
+      "pass": true
+    },
+    {
+      "name": "Baseline Settings opens with Codex provider default (fixture)",
+      "pass": true
+    },
+    {
+      "name": "All requested API contracts explicitly covered",
+      "pass": true
+    },
+    {
+      "name": "No removed budget endpoint requested",
+      "pass": true
+    },
+    {
+      "name": "No browser errors or failed HTTP requests",
+      "pass": true
+    }
+  ],
+  "console": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "httpErrors": [],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/projects",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/aces",
+      "query": ""
+    },
+    {
+      "method": "POST",
+      "path": "/api/tower/start",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/manager",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/task-graphs",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/heartbeat",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/failure-logs",
+      "query": "?limit=200"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/tower/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/github/prs",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/leader/health",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/context",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/leader/health",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr346/context",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=7d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/resources",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=7d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/resources",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=30d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=30d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "POST",
+      "path": "/api/usage/tokens/sync-codex",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d"
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/context",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/context",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/providers",
+      "query": ""
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": ""
+    }
+  ],
+  "unknown": [],
+  "screenshots": [
+    {
+      "path": "/Users/mcole_studio/Repository/atc-remove-budget/test-results/pr346-sol-20261128T092304Z/01-dashboard.png",
+      "textLength": 335,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR346 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-remove-budget/test-results/pr346-sol-20261128T092304Z/02-project-leader-no-budget.png",
+      "textLength": 545,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nPR346 UI Validation\nActive\n\nIsolated mocked fixture • no live agents\n\nLEADER\nManaging\nStop\nLeader health: Mock fixture: no agent execution\nRuntime: running\nDelivery: verified\nLeader: ready\nTasks: 0\nRefresh health\nGitHub\nPULL REQUESTS\nSync\n\nNo open PRs found.\n\nTASKS\nKanban\nTable\n+ Add\n\nNo tasks yet.\n\nACES\n+\n⬡\nNo aces yet\nCONTEXT\n+ New\n\nNo context entries yet — they'll appear automatically when a goal is submitted.\n\n▾\nTOWER\nPR346 UI Validation\nGoal: Mocked read-only UI validation\nStop"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-remove-budget/test-results/pr346-sol-20261128T092304Z/03-usage-token-reporting.png",
+      "textLength": 439,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nUsage\n7d\n30d\n90d\nTOKEN USAGE\n12k\nToday\n1.2M\nThis Month\n2026-11-27\n2026-11-28\n0k\n4k\n7k\n11k\n14k\ngpt-5-codex (in)gpt-5-codex (out)\nCPU / RAM\n12:59 AM\n01:00 AM\n0%\n25%\n50%\n75%\n100%\n0M\n1.5G\n2.9G\n4.4G\n5.9G\nCPU %RAM MB\nCODEX TOKEN SYNC\nSync now\nStatus\nEnabled\nLast sync\nNov 28, 01:00 AM\nLast inserted\n2\nFiles seen\n2\nSource glob\n/mock/codex/sessions/**/*.jsonl\n\nInserted 2 token events.\n\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-remove-budget/test-results/pr346-sol-20261128T092304Z/04-context.png",
+      "textLength": 196,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nContext\nCONTEXT\n+ New\nGlobal\nProject\nTower\nLeader\nAce\n\nNo context entries yet — they'll appear automatically when a goal is submitted.\n\n0M"
+    }
+  ],
+  "browser": "145.0.7632.6",
+  "leaderButtons": [
+    "Stop",
+    "Refresh health",
+    "GitHub",
+    "Sync"
+  ],
+  "finishedAt": "2026-11-28T09:27:07.944Z"
+}

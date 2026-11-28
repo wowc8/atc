@@ -1,0 +1,16 @@
+PASS Baseline app boot redirects to Dashboard
+PASS Dashboard contains operator Tower shell
+PASS Project opens real Leader console
+PASS Leader has GitHub tab and no Budget tab or budget content
+PASS Usage shows token totals retained after budget removal
+PASS Usage renders nonempty token chart
+PASS Usage omits operator Tower panel
+PASS Usage period selectors fetch 30d and 90d data
+PASS Codex token sync UI survives (mocked)
+PASS Baseline Context navigation and clean utility shell
+PASS Baseline return to Dashboard
+PASS Baseline Settings opens with Codex provider default (fixture)
+PASS All requested API contracts explicitly covered
+PASS No removed budget endpoint requested
+PASS No browser errors or failed HTTP requests
+{"passed":15,"total":15,"report":"/Users/mcole_studio/Repository/atc-remove-budget/test-results/pr346-sol-20261128T092304Z/report.json"}

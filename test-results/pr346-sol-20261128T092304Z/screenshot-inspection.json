@@ -1,0 +1,30 @@
+[
+  {
+    "height" : 1100,
+    "meaningful" : true,
+    "ocrText" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR346 UI Validation\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\nO unread\nO total\n# Grid\n12k tokens\n1 project\n• TOWER\n• Dashboard Goal: Mocked\nStop\n+ New Project\n= Row\n• Board",
+    "path" : "test-results\/pr346-sol-20261128T092304Z\/01-dashboard.png",
+    "width" : 1600
+  },
+  {
+    "height" : 1100,
+    "meaningful" : true,
+    "ocrText" : "ATC\n• Managing\nDashboard\nContext\nUsage\n12k tokens\n1 project\n• TOWER\n• PR346 01 validation Go.\nStop\nPR346 Ul Validation\nIsolated mocked fixture • no live agents\n• Active\nLEADER\n• Managing\nStop\nLeader health: Mock fixture: no agent execution\nRuntime: running\nLeader: ready\nRefresh health\nDelivery: verified\nTasks: 0\nGitHub\nPULL REQUESTS\nNo open PRs found.\nSync\nTASKS\nNo tasks yet.\nKanban\nTable\n+ Add\nACES\n• No aces yet\nCONTEXT\nNo context entries yet - they'll appear automatically when a goal is submitted.\n+ New",
+    "path" : "test-results\/pr346-sol-20261128T092304Z\/02-project-leader-no-budget.png",
+    "width" : 1600
+  },
+  {
+    "height" : 1100,
+    "meaningful" : true,
+    "ocrText" : "ATC\n• Managing\nUsage\nTOKEN USAGE\n12k\nToday\n1.2M\nThis Month\n11k\n2026-11-27\n• gpt-5-codex (in)\nCODEX TOKEN SYNC\nStatus\nEnabled\nSource glob\n\/mock\/codex\/sessions\/**\/*.json1\nInserted 2 token events.\nDashboard\nContext\nUsage\nCPU \/ RAM\n75%\n50%\n0%\n12:59AM\ngpt-5-codex (out)\nLast sync\nNov 28,\n01:00 AM\nLast inserted\n-o- CPU%\n-o- RAM MB\nFiles seen\n7d\n12k tokens\n1 project\n30d\n90d\n5.9G\n4.4G\n2.9G\nOM\nSyng now",
+    "path" : "test-results\/pr346-sol-20261128T092304Z\/03-usage-token-reporting.png",
+    "width" : 1600
+  },
+  {
+    "height" : 1100,
+    "meaningful" : true,
+    "ocrText" : "ATC\n• Managing\nDashboard\nContext\nUsage\nContext\nCONTEXT\nGlobal\nProject\nTower\nNo context entries yet - they'll appear automatically when a goal is submitted.\n12k tokens\n1 project\n+ New",
+    "path" : "test-results\/pr346-sol-20261128T092304Z\/04-context.png",
+    "width" : 1600
+  }
+]
