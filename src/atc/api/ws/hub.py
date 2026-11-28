@@ -101,7 +101,7 @@ class WsHub:
         frame = json.dumps({"channel": channel, "data": data})
         dead: list[WebSocket] = []
 
-        for ws, channels in self._clients.items():
+        for ws, channels in list(self._clients.items()):
             if channel in channels:
                 try:
                     await ws.send_text(frame)
@@ -130,15 +130,23 @@ class WsHub:
                 data = msg.get("data")
 
                 if channel == "subscribe" and isinstance(data, list):
-                    self.subscribe(ws, data)
+                    # Terminal replay/snapshot must precede membership in live
+                    # broadcasts. No await separates callback completion and join.
+                    self.subscribe(ws, [ch for ch in data if not ch.startswith("terminal:")])
                     # Send initial content for terminal channels
                     if self._subscribe_callback:
                         for ch in data:
                             if ch.startswith("terminal:"):
                                 try:
-                                    await self._subscribe_callback(ws, ch)
+                                    resume = msg.get("resume", {})
+                                    await self._subscribe_callback(
+                                        ws, ch, resume.get(ch) if isinstance(resume, dict) else None
+                                    )
+                                    self.subscribe(ws, [ch])
                                 except Exception:
                                     logger.debug("Subscribe callback error for %s", ch)
+                    else:
+                        self.subscribe(ws, data)
                 elif channel == "heartbeat" and isinstance(data, dict) and self._heartbeat_callback:
                     session_id = data.get("session_id", "")
                     if session_id:

@@ -57,6 +57,8 @@ async def spawn_window_pane(
 ) -> str:
     """Create a new window in a tmux session and return its pane id."""
 
+    # tmux applies history-limit when a pane is created, not retroactively.
+    await run_tmux("set-option", "-t", session_name, "history-limit", "100000")
     args = ["new-window", "-a", "-t", session_name, "-d", "-P", "-F", "#{pane_id}"]
     if working_dir:
         if not os.path.isdir(working_dir):

@@ -2,6 +2,11 @@ import { useEffect, useRef, useCallback } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import {
+  acceptTerminalFrame,
+  TERMINAL_SCROLLBACK_LINES,
+} from "./terminalHistory";
+import type { TerminalCursor } from "./terminalHistory";
 
 interface UseTerminalOptions {
   /** WebSocket channel to subscribe to for terminal data (e.g. "terminal:abc-123") */
@@ -9,33 +14,6 @@ interface UseTerminalOptions {
   /** Whether the terminal should be active */
   enabled?: boolean;
 }
-
-/**
- * Transform terminal output to clean up formatting artifacts.
- *
- * 1. Collapse long runs of box-drawing ─ characters (separator lines)
- *    to a short dimmed divider.  Claude Code emits these at the full
- *    tmux width (200 cols) which wraps in the narrower xterm.js panel,
- *    creating the appearance of duplicated thick grey bars.
- *
- * 2. Deduplicate identical consecutive lines that sometimes appear due
- *    to PTY echo or tmux redraw artifacts.
- */
-function transformTerminalOutput(data: string): string {
-  // Collapse long runs of box-drawing chars to a short dimmed divider.
-  // This prevents 200-char separator lines from wrapping across multiple
-  // rows in the narrower xterm.js terminal panel.
-  let result = data.replace(/([─━╌╍┄┅┈┉]{3,})/g, (_match) => {
-    // Replace with a short (40-char) dimmed divider
-    const short = "─".repeat(40);
-    return `\x1b[2m\x1b[38;5;238m${short}\x1b[0m`;
-  });
-
-  return result;
-}
-
-/** @deprecated Use transformTerminalOutput instead */
-const transformSeparators = transformTerminalOutput;
 
 interface TerminalViewport {
   buffer: {
@@ -72,6 +50,8 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout>>(undefined);
   const channelRef = useRef<string | undefined>(channel);
+  const cursorRef = useRef<TerminalCursor | null>(null);
+  const cursorChannelRef = useRef(channel);
   // Buffer for data received before the terminal is opened (attached to DOM).
   // xterm.js throws "Cannot read properties of undefined (reading 'dimensions')"
   // when write() is called on a terminal that hasn't been opened yet.
@@ -122,16 +102,10 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   }, [fitTerminal]);
 
   const writeToTerminal = useCallback((term: Terminal, data: string) => {
-    const shouldFollowOutput = isTerminalViewportAtBottom(term);
     try {
-      term.write(data, () => {
-        if (!shouldFollowOutput) return;
-        try {
-          term.scrollToBottom();
-        } catch {
-          // Terminal renderer may already be detached during route changes.
-        }
-      });
+      // xterm preserves a scrolled-up viewport and follows at the bottom itself.
+      // A queued completion callback must not override a user's later scroll.
+      term.write(data);
     } catch {
       // If xterm is between open/renderer states, retry after attach settles.
       pendingWritesRef.current.push(data);
@@ -175,7 +149,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
         cyan: "#39d353",
         white: "#e6edf3",
       },
-      scrollback: 5000,
+      scrollback: TERMINAL_SCROLLBACK_LINES,
       convertEol: true,
     });
 
@@ -189,6 +163,11 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     // writable only after xterm has had a chance to initialize dimensions.
     if (containerRef.current) {
       term.open(containerRef.current);
+      if (typeof ResizeObserver !== "undefined") {
+        const observer = new ResizeObserver(() => scheduleFit());
+        observer.observe(containerRef.current);
+        resizeObserverRef.current = observer;
+      }
       requestAnimationFrame(() => {
         requestAnimationFrame(() => {
           try {
@@ -214,8 +193,9 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
       fitRef.current = null;
       termOpenRef.current = false;
       pendingWritesRef.current = [];
+      cursorRef.current = null;
     };
-  }, [enabled, fitTerminal, flushPendingWrites]);
+  }, [enabled, fitTerminal, flushPendingWrites, scheduleFit]);
 
   // Fit on browser resize. Container-level resize is handled in attachRef via
   // ResizeObserver so flex split dragging also refits the xterm dimensions.
@@ -234,7 +214,14 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   useEffect(() => {
     if (!enabled || !channel) return;
 
+    if (cursorChannelRef.current !== channel) {
+      cursorChannelRef.current = channel;
+      cursorRef.current = null;
+      pendingWritesRef.current = [];
+      if (termRef.current) writeToTerminal(termRef.current, "\x1bc");
+    }
     let cancelled = false;
+    let recovering = false;
 
     function connect() {
       if (cancelled) return;
@@ -254,7 +241,15 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
           ws.close();
           return;
         }
-        ws.send(JSON.stringify({ channel: "subscribe", data: [channel] }));
+        ws.send(
+          JSON.stringify({
+            channel: "subscribe",
+            data: [channel],
+            resume: cursorRef.current
+              ? { [channel!]: cursorRef.current }
+              : undefined,
+          }),
+        );
         // Send initial terminal dimensions so tmux pane matches display
         const term = termRef.current;
         if (term) sendTerminalResize(term);
@@ -265,11 +260,50 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
         try {
           const msg = JSON.parse(evt.data);
           if (msg.channel === channel && msg.data) {
-            const raw =
-              typeof msg.data === "string"
-                ? msg.data
-                : JSON.stringify(msg.data);
-            const transformed = transformSeparators(raw);
+            let raw: string;
+            if (typeof msg.data === "string") {
+              raw = msg.data;
+            } else {
+              const frame = msg.data;
+              if (typeof frame.text !== "string") return;
+              if (!acceptTerminalFrame(cursorRef.current, frame)) {
+                // Already-applied frames are harmless replay duplicates. A gap
+                // or a new reader epoch requires replacement, not silent loss.
+                const cursor = cursorRef.current;
+                if (
+                  !recovering &&
+                  (!cursor ||
+                    frame.epoch !== cursor.epoch ||
+                    frame.end > cursor.end)
+                ) {
+                  recovering = true;
+                  ws.send(
+                    JSON.stringify({
+                      channel: "subscribe",
+                      data: [channel],
+                      resume: { [channel!]: cursor ?? { epoch: "", end: 0 } },
+                    }),
+                  );
+                }
+                return;
+              }
+              recovering = false;
+              cursorRef.current = { epoch: frame.epoch, end: frame.end };
+              raw = frame.text;
+              if (frame.type === "snapshot") {
+                // Replace rather than append a second copy of retained history.
+                // Queue reset with the write so unopened terminals work as well.
+                pendingWritesRef.current = [];
+                raw =
+                  "\x1bc" +
+                  (frame.gap
+                    ? "[ATC: replay unavailable; showing only history still retained by tmux.]\r\n"
+                    : "") +
+                  raw;
+              }
+            }
+            // PTY text is evidence: do not shorten separators or rewrite content.
+            const transformed = raw;
             // Buffer writes if terminal isn't opened yet to avoid xterm.js
             // "dimensions" error from syncScrollArea on unopened terminals.
             const term = termRef.current;
@@ -402,7 +436,12 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     const ws = wsRef.current;
     const ch = channelRef.current;
     if (ws?.readyState === WebSocket.OPEN && ch) {
-      ws.send(JSON.stringify({ channel: "subscribe", data: [ch] }));
+      ws.send(
+        JSON.stringify({
+          channel: "subscribe",
+          data: [ch],
+        }),
+      );
     }
   }, []);
 
