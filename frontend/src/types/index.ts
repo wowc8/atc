@@ -29,14 +29,6 @@ export interface ProviderInfo {
   model: string;
 }
 
-export type ProviderHelperVisibility = "hidden" | "summary" | "full";
-
-export interface ProviderHelperSettings {
-  enabled: boolean;
-  default_visibility: ProviderHelperVisibility;
-  audit_enabled: boolean;
-}
-
 export interface Leader {
   id: string;
   project_id: string;
@@ -123,7 +115,6 @@ export interface TaskGraph {
   created_at: string;
   updated_at: string;
 }
-
 
 export interface Notification {
   id: string;

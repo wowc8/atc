@@ -242,9 +242,11 @@ POST   /api/projects/{id}/github/sync         → force immediate sync
 ```
 GET    /api/settings                          → all config key/values
 PUT    /api/settings                          → bulk update
-GET    /api/settings/provider-helpers         → provider helper subagent settings
-PUT    /api/settings/provider-helpers         → update enabled/default_visibility; audit remains on
 ```
+
+The former `GET/PUT /api/settings/provider-helpers` endpoints are removed (404).
+Settings no longer exposes helper enablement or visibility controls. Native
+provider subagents and helper runtime/audit contracts remain unchanged.
 
 ## Failure Logs
 
