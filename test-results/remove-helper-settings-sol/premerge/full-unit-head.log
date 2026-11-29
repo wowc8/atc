@@ -1,0 +1,611 @@
+........................................................................ [  5%]
+........................................................................ [ 11%]
+........................................................................ [ 17%]
+.......................................................................F [ 23%]
+........................................................................ [ 29%]
+........................................................................ [ 35%]
+........................................................................ [ 41%]
+...............................F........................................ [ 46%]
+............F...F.FFFF.................................................. [ 52%]
+........................................................................ [ 58%]
+........................................................................ [ 64%]
+........................................................................ [ 70%]
+........................................................................ [ 76%]
+........................................................................ [ 82%]
+..........................F............................................. [ 88%]
+........................................................................ [ 93%]
+........................................................................ [ 99%]
+..                                                                       [100%]
+=================================== FAILURES ===================================
+______ TestContextEntriesMigration.test_migration_preserves_existing_data ______
+
+self = <tests.unit.test_context_entries.TestContextEntriesMigration object at 0x1092e0510>
+
+    def test_migration_preserves_existing_data(self) -> None:
+        """Existing rows get scope='project', restricted=1 after migration."""
+        from atc.state.db import ConnectionFactory
+    
+        factory = ConnectionFactory(":memory:")
+    
+        # Apply migrations up to 007 first (via initial schema + incremental)
+        # The initial schema creates context_entries with NOT NULL project_id
+        with factory.connection() as conn:
+            # Create the table with old schema
+            conn.executescript("""
+                CREATE TABLE IF NOT EXISTS projects (
+                    id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    description TEXT,
+                    repo_path TEXT,
+                    github_repo TEXT,
+                    agent_provider TEXT NOT NULL DEFAULT 'claude_code',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS sessions (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL REFERENCES projects(id),
+                    session_type TEXT NOT NULL,
+                    task_id TEXT,
+                    name TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'idle',
+                    host TEXT,
+                    tmux_session TEXT,
+                    tmux_pane TEXT,
+                    alternate_on INTEGER DEFAULT 0,
+                    auto_accept INTEGER DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS _migrations (
+                    version INTEGER PRIMARY KEY,
+                    filename TEXT NOT NULL,
+                    applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+                );
+                CREATE TABLE IF NOT EXISTS context_entries (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT NOT NULL REFERENCES projects(id),
+                    key TEXT NOT NULL,
+                    entry_type TEXT NOT NULL,
+                    value TEXT NOT NULL,
+                    position INTEGER NOT NULL DEFAULT 0,
+                    updated_by TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(project_id, key)
+                );
+                INSERT INTO projects (id, name, created_at, updated_at)
+                    VALUES ('p1', 'Test', datetime('now'), datetime('now'));
+                INSERT INTO context_entries
+                    (id, project_id, key, entry_type, value, position, updated_by,
+                     created_at, updated_at)
+                    VALUES ('e1', 'p1', 'arch', 'text', '"monorepo"', 0, 'user',
+                            datetime('now'), datetime('now'));
+                CREATE TABLE IF NOT EXISTS usage_events (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT,
+                    session_id TEXT,
+                    event_type TEXT NOT NULL,
+                    model TEXT,
+                    input_tokens INTEGER,
+                    output_tokens INTEGER,
+                    cpu_pct REAL,
+                    ram_mb REAL,
+                    api_calls INTEGER,
+                    recorded_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS project_budgets (
+                    project_id TEXT PRIMARY KEY,
+                    daily_token_limit INTEGER,
+                    warn_threshold REAL NOT NULL DEFAULT 0.8,
+                    current_status TEXT NOT NULL DEFAULT 'ok',
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS github_prs (
+                    id TEXT PRIMARY KEY,
+                    project_id TEXT,
+                    number INTEGER NOT NULL,
+                    title TEXT,
+                    status TEXT,
+                    ci_status TEXT,
+                    url TEXT,
+                    updated_at TEXT NOT NULL
+                );
+                -- Mark other migrations as applied so only 008 runs in this focused fixture.
+                INSERT INTO _migrations (version, filename) VALUES (1, '001_initial_schema.sql');
+                INSERT INTO _migrations (version, filename) VALUES (2, '002_task_graphs.sql');
+                INSERT INTO _migrations (version, filename) VALUES (3, '003_project_agent_provider.sql');
+                INSERT INTO _migrations (version, filename) VALUES (5, '005_app_events.sql');
+                INSERT INTO _migrations (version, filename) VALUES (6, '006_task_assignments.sql');
+                INSERT INTO _migrations (version, filename) VALUES (7, '007_feature_flags.sql');
+                INSERT INTO _migrations (version, filename) VALUES (9, '009_budget_constraints.sql');
+                INSERT INTO _migrations (version, filename) VALUES (10, '010_qa_loop.sql');
+                INSERT INTO _migrations (version, filename) VALUES (100, '010a_tower_memory_ensure.sql');
+                INSERT INTO _migrations (version, filename) VALUES (11, '011_memory_system.sql');
+                INSERT INTO _migrations (version, filename) VALUES (12, '012_backup_log.sql');
+                INSERT INTO _migrations (version, filename) VALUES (13, '013_project_position.sql');
+                INSERT INTO _migrations (version, filename) VALUES (14, '014_orchestration_operations.sql');
+                INSERT INTO _migrations (version, filename) VALUES (15, '015_session_provider_scope.sql');
+                INSERT INTO _migrations (version, filename) VALUES (16, '016_task_assignment_dispatch_truth.sql');
+                INSERT INTO _migrations (version, filename) VALUES (17, '017_ace_assignment_acceptance.sql');
+                INSERT INTO _migrations (version, filename) VALUES (18, '018_ace_startup_artifact_parity.sql');
+            """)
+            conn.commit()
+    
+        # Now apply 008
+>       applied = sync_run_migrations(factory)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_context_entries.py:240: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+factory = <atc.state.db.ConnectionFactory object at 0x10970a550>
+
+    def run_migrations(
+        factory: ConnectionFactory,
+        *,
+        versions_dir: Path | None = None,
+    ) -> list[str]:
+        """Apply all pending migrations in order.
+    
+        Returns a list of filenames that were applied.
+        """
+        _ensure_migrations_table(factory)
+        applied = _applied_filenames(factory)
+        migrations = _discover_migrations(versions_dir)
+    
+        newly_applied: list[str] = []
+        for version, path in migrations:
+            if path.name in applied:
+                continue
+    
+            sql = path.read_text()
+            logger.info("Applying migration %s", path.name)
+            with factory.connection() as conn:
+>               conn.executescript(sql)
+E               sqlite3.OperationalError: no such table: task_graphs
+
+src/atc/state/migrations/__init__.py:129: OperationalError
+_______ TestDeployedFileCleanup.test_mark_done_cleans_up_deployed_files ________
+
+self = <tests.unit.test_e2e_wiring.TestDeployedFileCleanup object at 0x1090eb390>
+mock_destroy = <AsyncMock name='destroy_ace' id='4456012096'>
+mock_cleanup = <MagicMock name='cleanup_deployed_files' id='4456011088'>
+db = <aiosqlite.core.Connection object at 0x1097aa450>
+event_bus = <atc.core.events.EventBus object at 0x10aaedf10>
+
+    @patch("atc.leader.orchestrator.cleanup_deployed_files")
+    @patch("atc.leader.orchestrator.destroy_ace", new_callable=AsyncMock)
+    async def test_mark_done_cleans_up_deployed_files(
+        self,
+        mock_destroy: AsyncMock,
+        mock_cleanup: AsyncMock,
+        db,
+        event_bus: EventBus,
+    ) -> None:
+        from atc.leader.orchestrator import AceAssignment
+    
+        project = await create_project(db, "test-proj")
+        leader = await create_leader(db, project.id, goal="Test")
+    
+        orchestrator = LeaderOrchestrator(
+            project_id=project.id,
+            leader_id=leader.id,
+            conn=db,
+            event_bus=event_bus,
+        )
+    
+        tg = await create_task_graph(db, project.id, "Task A")
+        from atc.state import db as db_ops
+    
+        await db_ops.update_task_graph_status(db, tg.id, "assigned")
+        await db_ops.update_task_graph_status(db, tg.id, "in_progress")
+    
+        deploy_root = Path("/tmp/atc-agents/ace-123")
+        orchestrator.assignments[tg.id] = AceAssignment(
+            ace_session_id="ace-1",
+            task_graph_id=tg.id,
+            task_title="Task A",
+            status="working",
+            deployed_root=deploy_root,
+        )
+    
+        await orchestrator.mark_task_done(tg.id)
+    
+>       mock_cleanup.assert_called_once_with(deploy_root)
+
+tests/unit/test_e2e_wiring.py:401: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <MagicMock name='cleanup_deployed_files' id='4456011088'>
+args = (PosixPath('/tmp/atc-agents/ace-123'),), kwargs = {}
+msg = "Expected 'cleanup_deployed_files' to be called once. Called 0 times."
+
+    def assert_called_once_with(self, /, *args, **kwargs):
+        """assert that the mock was called exactly once and that that call was
+        with the specified arguments."""
+        if not self.call_count == 1:
+            msg = ("Expected '%s' to be called once. Called %s times.%s"
+                   % (self._mock_name or 'mock',
+                      self.call_count,
+                      self._calls_repr()))
+>           raise AssertionError(msg)
+E           AssertionError: Expected 'cleanup_deployed_files' to be called once. Called 0 times.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:997: AssertionError
+___________ TestDecomposeEndpoint.test_decompose_creates_task_graphs ___________
+
+self = <tests.unit.test_leader_api.TestDecomposeEndpoint object at 0x10909cb90>
+db = <aiosqlite.core.Connection object at 0x10ab4b850>
+project_with_leader = (Project(id='67667b48-1e1b-49d5-89c6-4d02bd008d90', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.650093+00:00', updated_at='2026-11-29T21:16:11.650093+00:00'))
+mock_request = <MagicMock id='4456275920'>
+
+    async def test_decompose_creates_task_graphs(
+        self,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import DecomposeRequest, decompose
+    
+        project, leader = project_with_leader
+        body = DecomposeRequest(
+            task_specs=[
+                {"title": "Task A", "description": "First task"},
+                {"title": "Task B", "description": "Second task"},
+            ],
+        )
+    
+        result = await decompose(project.id, body, mock_request)
+    
+        assert result.error is None
+        assert result.project_id == project.id
+        assert len(result.task_graphs) == 2
+>       mock_request.app.state.tower_controller.get_progress.assert_awaited()
+
+tests/unit/test_leader_api.py:104: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='mock.app.state.tower_controller.get_progress' id='4456278272'>
+
+    def assert_awaited(self):
+        """
+        Assert that the mock was awaited at least once.
+        """
+        if self.await_count == 0:
+            msg = f"Expected {self._mock_name or 'mock'} to have been awaited."
+>           raise AssertionError(msg)
+E           AssertionError: Expected get_progress to have been awaited.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:2367: AssertionError
+_____________ TestSpawnAcesEndpoint.test_spawn_returns_assignments _____________
+
+self = <tests.unit.test_leader_api.TestSpawnAcesEndpoint object at 0x10909e5d0>
+mock_create = <AsyncMock name='create_ace' id='4464818704'>
+db = <aiosqlite.core.Connection object at 0x109531c50>
+project_with_leader = (Project(id='a4a64fec-37cd-4fbf-a6e8-6ed1607d127c', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.700046+00:00', updated_at='2026-11-29T21:16:11.700046+00:00'))
+mock_request = <MagicMock id='4464809968'>
+
+    async def test_spawn_returns_assignments(
+        self,
+        mock_create: AsyncMock,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import spawn_aces
+    
+        project, _ = project_with_leader
+        await create_task_graph(db, project.id, "Ready Task")
+    
+        result = await spawn_aces(project.id, mock_request)
+    
+        assert len(result.spawned) == 1
+        assert result.spawned[0]["task_title"] == "Ready Task"
+>       mock_request.app.state.tower_controller.get_progress.assert_awaited()
+
+tests/unit/test_leader_api.py:186: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='mock.app.state.tower_controller.get_progress' id='4464804928'>
+
+    def assert_awaited(self):
+        """
+        Assert that the mock was awaited at least once.
+        """
+        if self.await_count == 0:
+            msg = f"Expected {self._mock_name or 'mock'} to have been awaited."
+>           raise AssertionError(msg)
+E           AssertionError: Expected get_progress to have been awaited.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:2367: AssertionError
+__ TestSpawnAcesEndpoint.test_assign_task_endpoint_returns_single_assignment ___
+
+self = <tests.unit.test_leader_api.TestSpawnAcesEndpoint object at 0x1096435c0>
+mock_create = <AsyncMock name='create_ace' id='4465071440'>
+db = <aiosqlite.core.Connection object at 0x10ac55750>
+project_with_leader = (Project(id='d0bb5d62-a722-489d-9554-3f493620113f', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.754284+00:00', updated_at='2026-11-29T21:16:11.754284+00:00'))
+mock_request = <MagicMock id='4465070768'>
+
+    async def test_assign_task_endpoint_returns_single_assignment(
+        self,
+        mock_create: AsyncMock,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import AssignTaskRequest, assign_task
+    
+        project, _ = project_with_leader
+        tg = await create_task_graph(db, project.id, "Ready Task")
+    
+        result = await assign_task(
+            project.id,
+            AssignTaskRequest(task_graph_id=tg.id),
+            mock_request,
+        )
+    
+        assert result.assigned is not None
+        assert result.assigned["task_graph_id"] == tg.id
+        assert result.assigned["assignment_id"].endswith(f":{tg.id}")
+        assert result.assigned["status"] == "assigned"
+>       mock_request.app.state.tower_controller.get_progress.assert_awaited()
+
+tests/unit/test_leader_api.py:232: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='mock.app.state.tower_controller.get_progress' id='4465068080'>
+
+    def assert_awaited(self):
+        """
+        Assert that the mock was awaited at least once.
+        """
+        if self.await_count == 0:
+            msg = f"Expected {self._mock_name or 'mock'} to have been awaited."
+>           raise AssertionError(msg)
+E           AssertionError: Expected get_progress to have been awaited.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:2367: AssertionError
+______________ TestProgressEndpoint.test_progress_returns_summary ______________
+
+self = <tests.unit.test_leader_api.TestProgressEndpoint object at 0x10909e850>
+db = <aiosqlite.core.Connection object at 0x1098f37d0>
+project_with_leader = (Project(id='260a8105-0d88-455f-a1a1-5dda93e6ce3b', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.781910+00:00', updated_at='2026-11-29T21:16:11.781910+00:00'))
+mock_request = <MagicMock id='4478607648'>
+
+    async def test_progress_returns_summary(
+        self,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import get_progress
+    
+        project, leader = project_with_leader
+        tg1 = await create_task_graph(db, project.id, "Done Task")
+        await update_task_graph_status(db, tg1.id, "assigned")
+        await update_task_graph_status(db, tg1.id, "in_progress")
+        await update_task_graph_status(db, tg1.id, "done")
+        await create_task_graph(db, project.id, "Todo Task")
+    
+>       result = await get_progress(project.id, mock_request)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+tests/unit/test_leader_api.py:257: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+project_id = '260a8105-0d88-455f-a1a1-5dda93e6ce3b'
+request = <MagicMock id='4478607648'>
+
+    @router.get(
+        "/projects/{project_id}/leader/progress",
+        response_model=ProgressResponse,
+    )
+    async def get_progress(
+        project_id: str,
+        request: Request,
+    ) -> ProgressResponse:
+        """Return a summary of the Leader's task graph progress."""
+        orch = await _get_or_create_orchestrator(request, project_id)
+        progress = await orch.get_progress()
+        tower = getattr(request.app.state, "tower_controller", None)
+        if tower is not None and hasattr(tower, "observe_leader_ace_blockers"):
+            policy = tower.observe_leader_ace_blockers(
+                project_id,
+                list(progress.get("ace_blockers") or []),
+            )
+            progress.update(
+                {
+                    "tower_recommended_action": policy["tower_recommended_action"],
+                    "tower_allowed_actions": policy["tower_allowed_actions"],
+                    "blocker_cycle_count": policy["blocker_cycle_count"],
+                    "should_nudge_leader": policy["should_nudge_leader"],
+                    "should_escalate_to_operator": policy["should_escalate_to_operator"],
+                    "escalation_reason": policy["reason"],
+                }
+            )
+>       return ProgressResponse(**progress)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       pydantic_core._pydantic_core.ValidationError: 2 validation errors for ProgressResponse
+E       tower_recommended_action
+E         Input should be a valid string [type=string_type, input_value=<MagicMock name='mock.app...em__()' id='4478611680'>, input_type=MagicMock]
+E           For further information visit https://errors.pydantic.dev/2.13/v/string_type
+E       escalation_reason
+E         Input should be a valid string [type=string_type, input_value=<MagicMock name='mock.app...em__()' id='4478611680'>, input_type=MagicMock]
+E           For further information visit https://errors.pydantic.dev/2.13/v/string_type
+
+src/atc/api/routers/leader.py:466: ValidationError
+__________________ TestTaskLifecycleEndpoints.test_task_done ___________________
+
+self = <tests.unit.test_leader_api.TestTaskLifecycleEndpoints object at 0x10909e990>
+mock_create = <AsyncMock name='create_ace' id='4478606976'>
+mock_destroy = <AsyncMock name='destroy_ace' id='4478600928'>
+db = <aiosqlite.core.Connection object at 0x109a06f50>
+project_with_leader = (Project(id='06f37aee-4319-4f32-b115-2beb4801451b', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.795694+00:00', updated_at='2026-11-29T21:16:11.795694+00:00'))
+mock_request = <MagicMock id='4478613696'>
+
+    async def test_task_done(
+        self,
+        mock_create: AsyncMock,
+        mock_destroy: AsyncMock,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import TaskDoneRequest, spawn_aces, task_done
+    
+        project, _ = project_with_leader
+        tg = await create_task_graph(db, project.id, "Finish Me")
+    
+        # Spawn ace first
+        await spawn_aces(project.id, mock_request)
+    
+        body = TaskDoneRequest(task_graph_id=tg.id)
+        result = await task_done(project.id, body, mock_request)
+    
+        assert result["status"] == "done"
+>       mock_request.app.state.tower_controller.get_progress.assert_awaited()
+
+tests/unit/test_leader_api.py:295: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='mock.app.state.tower_controller.get_progress' id='4478601264'>
+
+    def assert_awaited(self):
+        """
+        Assert that the mock was awaited at least once.
+        """
+        if self.await_count == 0:
+            msg = f"Expected {self._mock_name or 'mock'} to have been awaited."
+>           raise AssertionError(msg)
+E           AssertionError: Expected get_progress to have been awaited.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:2367: AssertionError
+_________________ TestTaskLifecycleEndpoints.test_task_failed __________________
+
+self = <tests.unit.test_leader_api.TestTaskLifecycleEndpoints object at 0x10909ead0>
+mock_create = <AsyncMock name='create_ace' id='4477836928'>
+mock_destroy = <AsyncMock name='destroy_ace' id='4477837600'>
+db = <aiosqlite.core.Connection object at 0x1097a9dd0>
+project_with_leader = (Project(id='c07f1812-c649-4f7a-9f04-cb9f40050433', name='test-proj', status='active', description=None, repo_path='/t...oal='Build auth system', created_at='2026-11-29T21:16:11.822036+00:00', updated_at='2026-11-29T21:16:11.822036+00:00'))
+mock_request = <MagicMock id='4477837936'>
+
+    async def test_task_failed(
+        self,
+        mock_create: AsyncMock,
+        mock_destroy: AsyncMock,
+        db,
+        project_with_leader,
+        mock_request,
+    ) -> None:
+        from atc.api.routers.leader import TaskFailedRequest, spawn_aces, task_failed
+    
+        project, _ = project_with_leader
+        tg = await create_task_graph(db, project.id, "Fail Me")
+    
+        # Spawn ace first
+        await spawn_aces(project.id, mock_request)
+    
+        body = TaskFailedRequest(task_graph_id=tg.id, reason="Test error")
+        result = await task_failed(project.id, body, mock_request)
+    
+        assert result["status"] == "failed"
+>       mock_request.app.state.tower_controller.get_progress.assert_awaited()
+
+tests/unit/test_leader_api.py:317: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+self = <AsyncMock name='mock.app.state.tower_controller.get_progress' id='4477840288'>
+
+    def assert_awaited(self):
+        """
+        Assert that the mock was awaited at least once.
+        """
+        if self.await_count == 0:
+            msg = f"Expected {self._mock_name or 'mock'} to have been awaited."
+>           raise AssertionError(msg)
+E           AssertionError: Expected get_progress to have been awaited.
+
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/unittest/mock.py:2367: AssertionError
+________ TestSessionLimit.test_submit_goal_succeeds_when_below_capacity ________
+
+self = <tests.unit.test_session_limit.TestSessionLimit object at 0x109144150>
+mock_start = <AsyncMock name='start_leader' id='4477255760'>
+db = <aiosqlite.core.Connection object at 0x10ad440d0>
+event_bus = <atc.core.events.EventBus object at 0x10add7fb0>
+
+    @patch("atc.tower.controller.start_leader", new_callable=AsyncMock, return_value="l1")
+    async def test_submit_goal_succeeds_when_below_capacity(
+        self, mock_start: AsyncMock, db, event_bus: EventBus
+    ) -> None:
+        project = await create_project(db, "test-proj")
+        await create_leader(db, project.id)
+        tower = self._make_tower(db, event_bus, max_aces=5)
+        tower._active_ace_count = 3  # below limit
+    
+        result = await tower.submit_goal(project.id, "Should succeed")
+>       assert result["status"] == "accepted"
+E       AssertionError: assert 'failed' == 'accepted'
+E         
+E         - accepted
+E         + failed
+
+tests/unit/test_session_limit.py:151: AssertionError
+------------------------------ Captured log call -------------------------------
+ERROR    atc.tower.controller:controller.py:882 Failed to send kickoff to leader session l1
+Traceback (most recent call last):
+  File "/Users/mcole_studio/Repository/atc-remove-helper-settings/src/atc/tower/controller.py", line 842, in _send_leader_kickoff
+    delivery = await send_leader_message(
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^
+    ...<4 lines>...
+    )
+    ^
+  File "/Users/mcole_studio/Repository/atc-remove-helper-settings/src/atc/leader/leader.py", line 332, in send_leader_message
+    raise ValueError(f"No active leader for project {project_id}")
+ValueError: No active leader for project 383221ac-6f2c-4d49-bdc3-42f4b02c2627
+=============================== warnings summary ===============================
+../atc/.venv/lib/python3.14/site-packages/fastapi/testclient.py:1
+  /Users/mcole_studio/Repository/atc/.venv/lib/python3.14/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+src/atc/qa/loop.py:43
+  /Users/mcole_studio/Repository/atc-remove-helper-settings/src/atc/qa/loop.py:43: PytestCollectionWarning: cannot collect test class 'TestFailure' because it has a __init__ constructor (from: tests/unit/test_qa_loop.py)
+    @dataclass
+
+tests/unit/test_context_api.py::TestRouterImport::test_router_importable
+  tests/unit/test_context_api.py:842: PytestWarning: The test <Function test_router_importable> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_router_importable(self) -> None:
+
+tests/unit/test_context_api.py::TestRouterImport::test_router_has_expected_routes
+  tests/unit/test_context_api.py:846: PytestWarning: The test <Function test_router_has_expected_routes> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_router_has_expected_routes(self) -> None:
+
+tests/unit/test_context_api.py::TestRouterImport::test_pydantic_models_importable
+  tests/unit/test_context_api.py:854: PytestWarning: The test <Function test_pydantic_models_importable> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_pydantic_models_importable(self) -> None:
+
+tests/unit/test_context_api.py::TestRouterRegistration::test_context_router_registered_in_app
+  tests/unit/test_context_api.py:869: PytestWarning: The test <Function test_context_router_registered_in_app> is marked with '@pytest.mark.asyncio' but it is not an async function. Please remove the asyncio mark. If the test is not marked explicitly, check for global marks applied via 'pytestmark'.
+    def test_context_router_registered_in_app(self) -> None:
+
+tests/unit/test_trust_dialog.py::test_returns_false_when_already_running
+tests/unit/test_trust_dialog.py::test_returns_false_on_timeout
+tests/unit/test_trust_dialog.py::test_bypass_dialog_not_re_triggered_on_same_output
+  /Users/mcole_studio/Repository/atc-remove-helper-settings/src/atc/session/ace.py:268: RuntimeWarning: coroutine 'AsyncMockMixin._execute_mock_call' was never awaited
+    return result.strip() == "1"
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/unit/test_context_entries.py::TestContextEntriesMigration::test_migration_preserves_existing_data
+FAILED tests/unit/test_e2e_wiring.py::TestDeployedFileCleanup::test_mark_done_cleans_up_deployed_files
+FAILED tests/unit/test_leader_api.py::TestDecomposeEndpoint::test_decompose_creates_task_graphs
+FAILED tests/unit/test_leader_api.py::TestSpawnAcesEndpoint::test_spawn_returns_assignments
+FAILED tests/unit/test_leader_api.py::TestSpawnAcesEndpoint::test_assign_task_endpoint_returns_single_assignment
+FAILED tests/unit/test_leader_api.py::TestProgressEndpoint::test_progress_returns_summary
+FAILED tests/unit/test_leader_api.py::TestTaskLifecycleEndpoints::test_task_done
+FAILED tests/unit/test_leader_api.py::TestTaskLifecycleEndpoints::test_task_failed
+FAILED tests/unit/test_session_limit.py::TestSessionLimit::test_submit_goal_succeeds_when_below_capacity
+9 failed, 1217 passed, 9 warnings in 108.19s (0:01:48)
