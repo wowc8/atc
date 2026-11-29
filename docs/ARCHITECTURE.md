@@ -18,6 +18,17 @@ User → Tower → Leader → Ace
 
 ## Backend Architecture
 
+### Current release scope
+
+The supported user workflow is Codex-only. Fresh runtime configuration and new
+projects default to Codex. Settings and project creation do not expose provider
+selection or Claude/OpenCode configuration. Provider abstractions, compatibility
+APIs, and saved legacy identities remain intact for a future switching release.
+Saved non-Codex defaults are explicitly warned about in Settings and preserved;
+operators must stop sessions and migrate configuration offline, not trigger live
+conversion. See [release scope and migration](design_logs/019-codex-only-release.md).
+Token/usage telemetry and the prior budget removal are unchanged.
+
 ### Application Layer (`src/atc/api/`)
 
 FastAPI application with:

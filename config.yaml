@@ -1,6 +1,10 @@
 # ATC Runtime Configuration
 # Override locally with config.local.yaml (gitignored)
 
+# Public release runtime. Internal adapters remain for compatibility only.
+agent_provider:
+  default: codex
+
 server:
   host: "127.0.0.1"
   port: 8420

@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useAppContext } from "../../context/AppContext";
 import { api } from "../../utils/api";
-import type {
-  AgentProviderConfig,
-  ProviderHelperSettings,
-  ProviderInfo,
-} from "../../types";
+import type { AgentProviderConfig, ProviderHelperSettings } from "../../types";
 import { BackupPanel } from "../settings/BackupPanel";
 import { ResourceLimitsPanel } from "../settings/ResourceLimitsPanel";
 import "./SettingsPane.css";
@@ -47,7 +43,7 @@ export default function SettingsPane({ onClose }: Props) {
   const [providerConfig, setProviderConfig] = useState<AgentProviderConfig>(
     EMPTY_PROVIDER_CONFIG,
   );
-  const [providers, setProviders] = useState<ProviderInfo[]>([]);
+
   const [savingProvider, setSavingProvider] = useState(false);
   const [providerMessage, setProviderMessage] = useState<string | null>(null);
   const [helperSettings, setHelperSettings] = useState<ProviderHelperSettings>(
@@ -60,14 +56,12 @@ export default function SettingsPane({ onClose }: Props) {
     let mounted = true;
     void (async () => {
       try {
-        const [cfg, providerList, helpers] = await Promise.all([
+        const [cfg, helpers] = await Promise.all([
           api.get<AgentProviderConfig>("/settings/agent-provider"),
-          api.get<ProviderInfo[]>("/settings/providers"),
           api.get<ProviderHelperSettings>("/settings/provider-helpers"),
         ]);
         if (!mounted) return;
         setProviderConfig(cfg);
-        setProviders(providerList);
         setHelperSettings(helpers);
       } catch (err) {
         if (!mounted) return;
@@ -93,7 +87,6 @@ export default function SettingsPane({ onClose }: Props) {
         (project) => project.id === state.towerDetail.current_project_id,
       ) ?? null)
     : null;
-  const terminalBackedProviders = new Set(["claude_code", "codex"]);
 
   function handleGithubOrgChange(value: string) {
     setGithubOrg(value);
@@ -104,37 +97,26 @@ export default function SettingsPane({ onClose }: Props) {
     }
   }
 
-  async function saveProviderConfig(next: Partial<AgentProviderConfig>) {
+  async function saveProviderConfig(
+    next: Partial<Pick<AgentProviderConfig, "codex_command" | "tmux_session">>,
+  ) {
     const optimistic = { ...providerConfig, ...next };
-    const providerChanged =
-      next.default !== undefined && next.default !== providerConfig.default;
+
     setProviderConfig(optimistic);
     setSavingProvider(true);
     setProviderMessage(null);
-    if (providerChanged) {
-      window.dispatchEvent(new CustomEvent("atc:provider-switching"));
-    }
+
     try {
       const saved = await api.put<AgentProviderConfig>(
         "/settings/agent-provider",
         next,
       );
       setProviderConfig(saved);
-      setProviderMessage(
-        providerChanged
-          ? "Provider updated globally. Existing sessions were restarted or marked for replacement as needed."
-          : "Provider settings saved",
-      );
-      if (providerChanged) {
-        window.dispatchEvent(new CustomEvent("atc:provider-switched"));
-      }
+      setProviderMessage("Codex settings saved");
     } catch (err) {
       setProviderMessage(
         err instanceof Error ? err.message : "Failed to save provider settings",
       );
-      if (providerChanged) {
-        window.dispatchEvent(new CustomEvent("atc:provider-switched"));
-      }
     } finally {
       setSavingProvider(false);
     }
@@ -202,59 +184,27 @@ export default function SettingsPane({ onClose }: Props) {
         </section>
 
         <section className="panel settings-pane__section">
-          <h3>Agent Provider</h3>
-          <div className="form-group">
-            <label htmlFor="provider-default">Global Provider</label>
-            <select
-              id="provider-default"
-              value={providerConfig.default}
-              onChange={(e) =>
-                void saveProviderConfig({ default: e.target.value })
-              }
-              disabled={savingProvider}
-            >
-              {providers.map((provider) => (
-                <option key={provider.name} value={provider.name}>
-                  {provider.name}
-                </option>
-              ))}
-            </select>
-            <span className="form-hint">
-              {terminalBackedProviders.has(providerConfig.default)
-                ? "This provider uses live tmux terminal panes in the app."
-                : "This provider may use a non-terminal control flow even if a visibility pane exists."}{" "}
-              Changing the global provider affects all new sessions immediately.
-              Existing live Tower, Leader, and Ace sessions will be restarted or
-              recreated as needed so stale provider-bound sessions do not
-              linger.
-            </span>
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="provider-claude-command">Claude Code Command</label>
-            <input
-              id="provider-claude-command"
-              type="text"
-              value={providerConfig.claude_command}
-              onChange={(e) =>
-                setProviderConfig((prev) => ({
-                  ...prev,
-                  claude_command: e.target.value,
-                }))
-              }
-              onBlur={() =>
-                void saveProviderConfig({
-                  claude_command: providerConfig.claude_command,
-                })
-              }
-            />
-          </div>
+          <h3>Codex Runtime</h3>
+          <p className="form-hint">
+            This release supports Codex. Provider switching is not available.
+            Existing sessions are not converted or restarted by these settings.
+          </p>
+          {providerConfig.default !== "codex" && (
+            <div role="alert" data-testid="legacy-provider-warning">
+              Legacy runtime configuration detected ({providerConfig.default}).
+              It is preserved for compatibility, not converted to Codex. Before
+              using this release with Codex, finish and stop existing sessions,
+              quit ATC, then set agent_provider.default to codex in
+              config.local.yaml and restart ATC. Back up your data first.
+            </div>
+          )}
 
           <div className="form-group">
             <label htmlFor="provider-codex-command">Codex Command</label>
             <input
               id="provider-codex-command"
               type="text"
+              disabled={savingProvider}
               value={providerConfig.codex_command}
               onChange={(e) =>
                 setProviderConfig((prev) => ({
@@ -265,26 +215,6 @@ export default function SettingsPane({ onClose }: Props) {
               onBlur={() =>
                 void saveProviderConfig({
                   codex_command: providerConfig.codex_command,
-                })
-              }
-            />
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="provider-opencode-url">OpenCode URL</label>
-            <input
-              id="provider-opencode-url"
-              type="text"
-              value={providerConfig.opencode_url}
-              onChange={(e) =>
-                setProviderConfig((prev) => ({
-                  ...prev,
-                  opencode_url: e.target.value,
-                }))
-              }
-              onBlur={() =>
-                void saveProviderConfig({
-                  opencode_url: providerConfig.opencode_url,
                 })
               }
             />
@@ -330,7 +260,7 @@ export default function SettingsPane({ onClose }: Props) {
               <span className="settings-pane__label">Live Tower session</span>
               <span className="settings-pane__value">
                 {state.towerDetail.current_session_id
-                  ? `${activeTowerProject?.name ?? "Global"} (${providerConfig.default})`
+                  ? `${activeTowerProject?.name ?? "Global"} (${state.towerDetail.current_session_id})`
                   : "Not running"}
               </span>
             </div>
