@@ -27,7 +27,11 @@ APIs, and saved legacy identities remain intact for a future switching release.
 Saved non-Codex defaults are explicitly warned about in Settings and preserved;
 operators must stop sessions and migrate configuration offline, not trigger live
 conversion. See [release scope and migration](design_logs/019-codex-only-release.md).
-Token/usage telemetry and the prior budget removal are unchanged.
+The Provider Helper Subagents settings section and its unused API/config controls
+have been removed. Old `provider_helpers` YAML keys are ignored on load; they never
+controlled runtime execution. Native Codex subagents, provider helper runtime/audit
+contracts and storage, and token/usage telemetry are unchanged. See
+[settings removal](design_logs/020-remove-helper-settings.md).
 
 ### Application Layer (`src/atc/api/`)
 
@@ -103,7 +107,7 @@ QueryClientProvider → AppProvider (WebSocket state) → Router
 |---|---|---|
 | `/dashboard` | Dashboard | Token usage charts, resource charts, project cards |
 | `/projects/:id` | ProjectView | Leader console + ace terminals + task board |
-| `/settings` | SettingsPage | Configuration management, including provider helper visibility controls |
+| `/settings` | SettingsPage | Codex runtime, connection, GitHub, backup, and resource configuration; no helper controls |
 | `/usage` | UsagePage | Full analytics charts |
 
 ### Layout (Option A)

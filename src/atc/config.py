@@ -52,12 +52,6 @@ class TokenTrackerConfig(BaseModel):
     codex_sessions_glob: str = "~/.codex/sessions/**/*.jsonl"
 
 
-class ProviderHelpersConfig(BaseModel):
-    enabled: bool = True
-    default_visibility: str = "hidden"
-    audit_enabled: bool = True
-
-
 class HeartbeatConfig(BaseModel):
     enabled: bool = True
     interval_seconds: int = 30
@@ -127,7 +121,6 @@ class Settings(BaseSettings):
     resource_monitor: ResourceMonitorConfig = ResourceMonitorConfig()
     github: GitHubConfig = GitHubConfig()
     token_tracker: TokenTrackerConfig = TokenTrackerConfig()
-    provider_helpers: ProviderHelpersConfig = ProviderHelpersConfig()
     heartbeat: HeartbeatConfig = HeartbeatConfig()
     logging: LoggingConfig = LoggingConfig()
     sentry: SentryConfig = SentryConfig()
@@ -162,4 +155,7 @@ def load_settings(config_dir: Path | None = None) -> Settings:
     # Legacy budget configuration is accepted only for upgrade compatibility.
     # It is no longer exposed or used; token_tracker remains independent.
     base.pop("budget", None)
+    # Removed UI-only controls had no runtime consumers. Ignore old local keys
+    # without changing native provider subagents, helper audit, or token tracking.
+    base.pop("provider_helpers", None)
     return Settings(**base)

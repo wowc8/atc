@@ -1,54 +1,44 @@
-from __future__ import annotations
+"""Removed helper controls must not affect runtime or telemetry configuration."""
 
-from types import SimpleNamespace
+from pathlib import Path
 
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
-from atc.api.routers.settings import (
-    ProviderHelpersUpdateRequest,
-    get_provider_helpers,
-    update_provider_helpers,
-)
-from atc.config import Settings
+from atc.api.routers.settings import router
+from atc.config import load_settings
 
 
-def fake_request(settings: Settings):
-    return SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(settings=settings)))
+@pytest.mark.parametrize("method", ["get", "put"])
+def test_helper_settings_endpoint_removed(method: str) -> None:
+    app = FastAPI()
+    app.include_router(router, prefix="/api/settings")
+    with TestClient(app) as client:
+        assert client.request(method, "/api/settings/provider-helpers").status_code == 404
+    assert "/api/settings/provider-helpers" not in app.openapi()["paths"]
 
 
-@pytest.mark.asyncio
-async def test_provider_helper_settings_defaults_and_update() -> None:
-    settings = Settings()
-    request = fake_request(settings)
-
-    defaults = await get_provider_helpers(request)
-    assert defaults.enabled is True
-    assert defaults.default_visibility == "hidden"
-    assert defaults.audit_enabled is True
-
-    updated = await update_provider_helpers(
-        ProviderHelpersUpdateRequest(enabled=False, default_visibility="summary"),
-        request,
+def test_legacy_helper_yaml_ignored_without_changing_runtime_or_tokens(tmp_path: Path) -> None:
+    (tmp_path / "config.yaml").write_text(
+        "agent_provider:\n  default: codex\n  codex_command: /custom/codex\n"
+        "token_tracker:\n  codex_enabled: true\n  poll_interval_seconds: 17\n"
+        "provider_helpers:\n  enabled: false\n  audit_enabled: false\n"
     )
+    local = tmp_path / "config.local.yaml"
+    legacy = "provider_helpers:\n  default_visibility: full\n"
+    local.write_text(legacy)
+    settings = load_settings(tmp_path)
+    assert "provider_helpers" not in settings.model_dump()
+    assert settings.agent_provider.default == "codex"
+    assert settings.agent_provider.codex_command == "/custom/codex"
+    assert settings.token_tracker.codex_enabled is True
+    assert settings.token_tracker.poll_interval_seconds == 17
+    assert local.read_text() == legacy
 
-    assert updated.enabled is False
-    assert updated.default_visibility == "summary"
-    assert updated.audit_enabled is True
-    assert settings.provider_helpers.enabled is False
-    assert settings.provider_helpers.default_visibility == "summary"
-    assert settings.provider_helpers.audit_enabled is True
 
-
-@pytest.mark.asyncio
-async def test_provider_helper_settings_reject_invalid_visibility() -> None:
-    settings = Settings()
-
-    with pytest.raises(HTTPException) as exc:
-        await update_provider_helpers(
-            ProviderHelpersUpdateRequest(default_visibility="operator-only"),
-            fake_request(settings),
-        )
-
-    assert exc.value.status_code == 422
-    assert settings.provider_helpers.default_visibility == "hidden"
+def test_fresh_settings_have_no_helper_controls(tmp_path: Path) -> None:
+    settings = load_settings(tmp_path)
+    assert "provider_helpers" not in settings.model_dump()
+    assert settings.agent_provider.default == "codex"
+    assert settings.token_tracker.codex_enabled is True

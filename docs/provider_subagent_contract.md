@@ -21,23 +21,18 @@ operator-visible roles and the authoritative owners of ATC state.
 - Token usage remains token-only. No cost/dollar semantics belong in helper
   records or helper token attribution.
 
-## Global settings
+## Settings removal
 
-```yaml
-provider_helpers:
-  enabled: true
-  default_visibility: hidden  # hidden | summary | full
-  audit_enabled: true         # locked on by backend behavior
-```
+The Settings pane no longer exposes helper enablement, default visibility, or
+an audit status control. The former `/api/settings/provider-helpers` GET/PUT
+endpoints and `ProviderHelpersConfig` were removed because only those controls
+read or wrote them; no runtime consumed the values. Legacy `provider_helpers`
+keys in YAML are ignored during configuration loading for upgrade compatibility.
 
-`enabled` controls whether providers may use helpers. `default_visibility`
-controls display behavior. `audit_enabled` is always treated as true so hidden
-helper work is still reviewable after the fact.
-
-Backend settings endpoints:
-
-- `GET /api/settings/provider-helpers`
-- `PUT /api/settings/provider-helpers`
+This removal does not disable native Codex subagents or remove provider helper
+request/runtime contracts, durable audit tables/events, per-request visibility,
+or token attribution. Those boundaries below remain independent of Settings.
+Global UI controls must not be represented as runtime enforcement.
 
 ## Visibility modes
 
@@ -138,10 +133,8 @@ preserving helper metadata such as `helper_run_id`, `helper_purpose`, provider,
 and external provider session IDs in token metadata/raw usage details. The usage
 path stays provider-neutral and token-only.
 
-## Settings UI shell
+## Settings boundary
 
-The Settings pane includes a Provider Helper Subagents section for the global
-helper enablement and default visibility controls. The UI deliberately treats
-visibility as display policy only and labels audit logging as always on. Later
-provider-specific helper phases should use these tables/contracts rather than
-inventing provider-specific helper state.
+Settings makes no helper fetch/update requests and has no dependency on a helper
+settings endpoint. Provider-specific helper work continues to use the retained
+runtime contracts and audit records rather than a global Settings toggle.
