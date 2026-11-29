@@ -1,0 +1,22 @@
+PASS Baseline app boot redirects to Dashboard
+PASS Dashboard contains operator Tower shell
+PASS Project opens rendered Leader console (runtime mocked)
+PASS Leader has GitHub tab and no Budget tab or budget content
+PASS Usage shows token totals retained after budget removal
+PASS Usage renders nonempty token chart
+PASS Usage omits operator Tower panel
+PASS Usage period selectors fetch 30d and 90d data
+PASS Codex token sync UI survives (mocked)
+PASS Baseline Context navigation and clean utility shell
+PASS Baseline return to Dashboard
+PASS Settings has Codex runtime, no Claude/OpenCode fields or provider selector
+PASS Codex command and tmux save only their fields without provider switch
+PASS Legacy claude_code warns, remains preserved without mutation on open
+PASS Legacy opencode warns, remains preserved without mutation on open
+PASS Settings never changed provider default, fired switch events, or requested runtime restart
+PASS Create project has no provider selector and explains Codex
+PASS Project POST explicitly submits codex despite saved legacy default
+PASS All requested API contracts explicitly covered
+PASS No removed budget endpoint requested
+PASS No browser errors or failed HTTP requests
+{"passed":21,"total":21,"report":"/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/premerge/report.json"}
