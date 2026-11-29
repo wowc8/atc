@@ -1,0 +1,647 @@
+{
+  "scope": "Actual Chromium frontend; all REST and application WebSockets mocked, no live backend/agents",
+  "author": "Sol",
+  "checks": [
+    {
+      "name": "Baseline app boot redirects to Dashboard",
+      "pass": true
+    },
+    {
+      "name": "Dashboard contains operator Tower shell",
+      "pass": true
+    },
+    {
+      "name": "Project opens rendered Leader console (runtime mocked)",
+      "pass": true
+    },
+    {
+      "name": "Leader has GitHub tab and no Budget tab or budget content",
+      "pass": true
+    },
+    {
+      "name": "Usage shows token totals retained after budget removal",
+      "pass": true
+    },
+    {
+      "name": "Usage renders nonempty token chart",
+      "pass": true
+    },
+    {
+      "name": "Usage omits operator Tower panel",
+      "pass": true
+    },
+    {
+      "name": "Usage period selectors fetch 30d and 90d data",
+      "pass": true
+    },
+    {
+      "name": "Codex token sync UI survives (mocked)",
+      "pass": true
+    },
+    {
+      "name": "Baseline Context navigation and clean utility shell",
+      "pass": true
+    },
+    {
+      "name": "Baseline return to Dashboard",
+      "pass": true
+    },
+    {
+      "name": "Settings has Codex runtime, no Claude/OpenCode fields or provider selector",
+      "pass": true
+    },
+    {
+      "name": "Codex command and tmux save only their fields without provider switch",
+      "pass": true
+    },
+    {
+      "name": "Legacy claude_code warns, remains preserved without mutation on open",
+      "pass": true
+    },
+    {
+      "name": "Legacy opencode warns, remains preserved without mutation on open",
+      "pass": true
+    },
+    {
+      "name": "Settings never changed provider default, fired switch events, or requested runtime restart",
+      "pass": true
+    },
+    {
+      "name": "Create project has no provider selector and explains Codex",
+      "pass": true
+    },
+    {
+      "name": "Project POST explicitly submits codex despite saved legacy default",
+      "pass": true
+    },
+    {
+      "name": "All requested API contracts explicitly covered",
+      "pass": true
+    },
+    {
+      "name": "No removed budget endpoint requested",
+      "pass": true
+    },
+    {
+      "name": "No browser errors or failed HTTP requests",
+      "pass": true
+    }
+  ],
+  "console": [],
+  "pageErrors": [],
+  "failedRequests": [],
+  "httpErrors": [],
+  "requests": [
+    {
+      "method": "GET",
+      "path": "/api/projects",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/aces",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/tower/start",
+      "query": "",
+      "body": {
+        "project_id": "qa-pr347"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/manager",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/task-graphs",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/heartbeat",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/failure-logs",
+      "query": "?limit=200",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/tower/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/github/prs",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/leader/health",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/context",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/leader/health",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/projects/qa-pr347/context",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=7d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/resources",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=7d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/resources",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=30d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=30d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/usage/tokens/sync-codex",
+      "query": "",
+      "body": {}
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens/sync-codex/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/tokens",
+      "query": "?period=90d",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/usage/summary",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/context",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/context",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": {
+        "codex_command": "/mock/bin/codex"
+      }
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": {
+        "tmux_session": "mock-updated"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": {
+        "codex_command": "/mock/claude_code/codex"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/status",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/backup/list",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/resource-limits",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/settings/provider-helpers",
+      "query": "",
+      "body": null
+    },
+    {
+      "method": "PUT",
+      "path": "/api/settings/agent-provider",
+      "query": "",
+      "body": {
+        "codex_command": "/mock/opencode/codex"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/api/projects",
+      "query": "",
+      "body": {
+        "name": "Sol mocked PR347 project",
+        "description": null,
+        "repo_path": null,
+        "github_repo": null,
+        "agent_provider": "codex"
+      }
+    }
+  ],
+  "unknown": [],
+  "screenshots": [
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/01-dashboard.png",
+      "textLength": 335,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR347 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/02-project-leader-no-budget.png",
+      "textLength": 545,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nPR347 UI Validation\nActive\n\nIsolated mocked fixture • no live agents\n\nLEADER\nManaging\nStop\nLeader health: Mock fixture: no agent execution\nRuntime: running\nDelivery: verified\nLeader: ready\nTasks: 0\nRefresh health\nGitHub\nPULL REQUESTS\nSync\n\nNo open PRs found.\n\nTASKS\nKanban\nTable\n+ Add\n\nNo tasks yet.\n\nACES\n+\n⬡\nNo aces yet\nCONTEXT\n+ New\n\nNo context entries yet — they'll appear automatically when a goal is submitted.\n\n▾\nTOWER\nPR347 UI Validation\nGoal: Mocked read-only UI validation\nStop"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/03-usage-token-reporting.png",
+      "textLength": 439,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nUsage\n7d\n30d\n90d\nTOKEN USAGE\n12k\nToday\n1.2M\nThis Month\n2026-11-27\n2026-11-28\n0k\n4k\n7k\n11k\n14k\ngpt-5-codex (in)gpt-5-codex (out)\nCPU / RAM\n12:59 AM\n01:00 AM\n0%\n25%\n50%\n75%\n100%\n0M\n1.5G\n2.9G\n4.4G\n5.9G\nCPU %RAM MB\nCODEX TOKEN SYNC\nSync now\nStatus\nEnabled\nLast sync\nNov 28, 01:00 AM\nLast inserted\n2\nFiles seen\n2\nSource glob\n/mock/codex/sessions/**/*.jsonl\n\nInserted 2 token events.\n\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/04-context.png",
+      "textLength": 196,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nContext\nCONTEXT\n+ New\nGlobal\nProject\nTower\nLeader\nAce\n\nNo context entries yet — they'll appear automatically when a goal is submitted.\n\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/05-codex-settings.png",
+      "textLength": 2031,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nSettings\nClose\nConnection\nBackend URL\nConnected\nCodex Runtime\n\nThis release supports Codex. Provider switching is not available. Existing sessions are not converted or restarted by these settings.\n\nCodex Command\ntmux Session\nGlobal provider\nCodex\nActive projects\n1\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private/background helper subagents for Tower, Leader, or Ace work. Helpers never become operator-visible ATC roles.\nDefault Helper Visibility\nHidden\nSummary\nFull\nHidden — normal workflow UI stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nHidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are still written even when helper work is hidden from normal workflow panels.\nGitHub Defaults\nDefault Org / Username\nPre-fills the GitHub Repo field when creating new projects.\nBackup\n\nFull-system .atcb backups include the database and config (secrets excluded).\n\nLast backupNever\nAuto-backupDisabled\nCreate Backup Now\nRestore from File\nRestore\nDropbox\nConnect Dropbox\nGoogle Drive\nConnect Google Drive\nResource Limits\n\nControl how many Ace workers ATC can run simultaneously and when to throttle based on CPU / RAM pressure.\n\nMax concurrent Aces\nHard cap across all projects. Recommended: 2–4 on a dev laptop.\nCPU throttle threshold (%)\nAbove this CPU %, halve the Ace limit. Default: 70%.\nRAM throttle threshold (%)\nAbove this RAM %, halve the Ace limit. Default: 75%.\nCPU pause threshold (%)\nAbove this CPU %, stop spawning Aces entirely. Default: 85%.\nRAM pause threshold (%)\nAbove this RAM %, stop spawning Aces entirely. Default: 90%.\nSave\nTower Status\nStatus\nIdle\nActive Projects\n0\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR347 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/06-legacy-claude_code.png",
+      "textLength": 2336,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nSettings\nClose\nConnection\nBackend URL\nConnected\nCodex Runtime\n\nThis release supports Codex. Provider switching is not available. Existing sessions are not converted or restarted by these settings.\n\nLegacy runtime configuration detected (claude_code). It is preserved for compatibility, not converted to Codex. Before using this release with Codex, finish and stop existing sessions, quit ATC, then set agent_provider.default to codex in config.local.yaml and restart ATC. Back up your data first.\nCodex Command\ntmux Session\nGlobal provider\nClaude_code\nActive projects\n1\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private/background helper subagents for Tower, Leader, or Ace work. Helpers never become operator-visible ATC roles.\nDefault Helper Visibility\nHidden\nSummary\nFull\nHidden — normal workflow UI stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nHidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are still written even when helper work is hidden from normal workflow panels.\nGitHub Defaults\nDefault Org / Username\nPre-fills the GitHub Repo field when creating new projects.\nBackup\n\nFull-system .atcb backups include the database and config (secrets excluded).\n\nLast backupNever\nAuto-backupDisabled\nCreate Backup Now\nRestore from File\nRestore\nDropbox\nConnect Dropbox\nGoogle Drive\nConnect Google Drive\nResource Limits\n\nControl how many Ace workers ATC can run simultaneously and when to throttle based on CPU / RAM pressure.\n\nMax concurrent Aces\nHard cap across all projects. Recommended: 2–4 on a dev laptop.\nCPU throttle threshold (%)\nAbove this CPU %, halve the Ace limit. Default: 70%.\nRAM throttle threshold (%)\nAbove this RAM %, halve the Ace limit. Default: 75%.\nCPU pause threshold (%)\nAbove this CPU %, stop spawning Aces entirely. Default: 85%.\nRAM pause threshold (%)\nAbove this RAM %, stop spawning Aces entirely. Default: 90%.\nSave\nTower Status\nStatus\nIdle\nActive Projects\n0\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR347 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/06-legacy-opencode.png",
+      "textLength": 2330,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nSettings\nClose\nConnection\nBackend URL\nConnected\nCodex Runtime\n\nThis release supports Codex. Provider switching is not available. Existing sessions are not converted or restarted by these settings.\n\nLegacy runtime configuration detected (opencode). It is preserved for compatibility, not converted to Codex. Before using this release with Codex, finish and stop existing sessions, quit ATC, then set agent_provider.default to codex in config.local.yaml and restart ATC. Back up your data first.\nCodex Command\ntmux Session\nGlobal provider\nOpencode\nActive projects\n1\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private/background helper subagents for Tower, Leader, or Ace work. Helpers never become operator-visible ATC roles.\nDefault Helper Visibility\nHidden\nSummary\nFull\nHidden — normal workflow UI stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nHidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are still written even when helper work is hidden from normal workflow panels.\nGitHub Defaults\nDefault Org / Username\nPre-fills the GitHub Repo field when creating new projects.\nBackup\n\nFull-system .atcb backups include the database and config (secrets excluded).\n\nLast backupNever\nAuto-backupDisabled\nCreate Backup Now\nRestore from File\nRestore\nDropbox\nConnect Dropbox\nGoogle Drive\nConnect Google Drive\nResource Limits\n\nControl how many Ace workers ATC can run simultaneously and when to throttle based on CPU / RAM pressure.\n\nMax concurrent Aces\nHard cap across all projects. Recommended: 2–4 on a dev laptop.\nCPU throttle threshold (%)\nAbove this CPU %, halve the Ace limit. Default: 70%.\nRAM throttle threshold (%)\nAbove this RAM %, halve the Ace limit. Default: 75%.\nCPU pause threshold (%)\nAbove this CPU %, stop spawning Aces entirely. Default: 85%.\nRAM pause threshold (%)\nAbove this RAM %, stop spawning Aces entirely. Default: 90%.\nSave\nTower Status\nStatus\nIdle\nActive Projects\n0\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR347 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop\n0M"
+    },
+    {
+      "path": "/Users/mcole_studio/Repository/atc-codex-settings/test-results/pr347-sol/postmerge/07-create-codex-project.png",
+      "textLength": 618,
+      "width": 1600,
+      "height": 1100,
+      "text": "ATC\nManaging\nDashboard\nContext\nUsage\n12k tokens\n1 project\nDashboard\n+ New Project\nTOKENS\n12k\ntoday\n1.2M\nthis month\nSESSIONS\n0\ntotal\n0\nactive\nNOTIFICATIONS\n0\nunread\n0\ntotal\nProjects\n⊞ Grid\n☰ Row\n▦ Board\n⠿\nPR347 UI Validation\n—\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nCreate Project\n×\nName *\nDescription\n\nNew projects use Codex. Provider switching is not available in this release.\n\nRepository Path\nLocal clone path. Leave blank for net-new projects.\nGitHub Repo\nOptional. A repo will be created after planning if left blank.\nCancel\nCreate Project\n▾\nTOWER\nDashboard\nGoal: Mocked read-only UI validation\nStop\n0M"
+    }
+  ],
+  "browser": "145.0.7632.6",
+  "leaderButtons": [
+    "Stop",
+    "Refresh health",
+    "GitHub",
+    "Sync"
+  ],
+  "finishedAt": "2026-11-29T19:52:05.806Z"
+}

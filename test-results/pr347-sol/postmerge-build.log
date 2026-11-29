@@ -1,0 +1,21 @@
+
+> atc-frontend@0.1.0 build
+> tsc -b && vite build
+
+vite v6.4.1 building for production...
+transforming...
+✓ 1025 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                     0.39 kB │ gzip:   0.26 kB
+dist/assets/index-Wr3BfCVh.css     59.31 kB │ gzip:   9.48 kB
+dist/assets/index-yW3ljqrP.js       0.19 kB │ gzip:   0.16 kB
+dist/assets/index-CAH3XQkg.js       1.09 kB │ gzip:   0.52 kB
+dist/assets/core-DhEqZVGG.js        2.44 kB │ gzip:   0.98 kB
+dist/assets/index-BkPrbdsR.js   1,119.81 kB │ gzip: 312.19 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.31s

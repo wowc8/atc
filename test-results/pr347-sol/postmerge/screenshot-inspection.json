@@ -1,0 +1,50 @@
+[
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/01-dashboard.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR347 UI Validation\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\n0 unread\nO total\n# Grid\n12k tokens\n1 project\n• TOWER\n• Dashboard Goal: Mocked\nStop\n+ New Project\n= Row\n• Board",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/02-project-leader-no-budget.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nContext\nUsage\n12k tokens\n1 project\n• TOWER\nPR347 UI Validation GOL\nStop\nPR347 UI Validation\n• Active\nIsolated mocked fixture • no live agents\nLEADER\n• Managing\nStop\nLeader health: Mock fixture: no agent execution\nRuntime: running\nLeader: ready\nRefresh health\nDelivery: verified\nTasks: 0\nGitHub\nPULL REQUESTS\nNo open PRs found.\nSync\nTASKS\nNo tasks yet.\nKanban\nTable\n+ Add\nACES\n• No aces yet\nCONTEXT\nNo context entries yet - they'll appear automatically when a goal is submitted.\n+ New",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/03-usage-token-reporting.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nUsage\nTOKEN USAGE\n12k\nToday\n1.2M\nThis Month\n11k\n2026-11-27\n• gpt-5-codex (in)\nCODEX TOKEN SYNC\nStatus\nEnabled\nSource glob\n\/mock\/codex\/sessions\/**\/*.json1\nInserted 2 token events.\nDashboard\nContext\nUsage\nCPU \/ RAM\n75%\n50%\n0%\n12:59AM\ngpt-5-codex (out)\nLast sync\nNov 28,\n01:00 AM\nLast inserted\n-o- CPU%\n-o- RAM MB\nFiles seen\n7d\n12k tokens\n1 project\n30d\n90d\n5.9G\n4.4G\n2.9G\nOM\nSyng now",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/04-context.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nContext\nUsage\nContext\nCONTEXT\nGlobal\nProject\nTower\nNo context entries yet - they'll appear automatically when a goal is submitted.\n12k tokens\n1 project\n+ New",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/05-codex-settings.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR347 Ul Validation\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\nO unread\nO total\n# Grid\n12k tokens\n1 project\n+ New F\nSettings\nConnection\nBackend URL\nhttp:\/\/127.0.0.1:8420\nConnected\nClose\n= Row\nCodex Runtime\nThis release supports Codex. Provider switching is not available.\nExisting sessions are not converted or restarted by these\nsettings.\nCodex Command\ncodex\ntmux Session\nmock-only\nGlobal provider\nActive projects\nCodex\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private\/background helper subagents for\nTower, Leader, or Ace work. Helpers never become operator-\nvisible ATC roles.\nDefault Helper Visibility\nHidden\nHidden - normal workflow Ul stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nhidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are\nstill written even when helper work is hidden from normal\nworkflow panels.\nGitHub Defaults\nDefault Org \/ Username",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/06-legacy-claude_code.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR347 Ul Validation\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\n0 unread\nO total\n# Grid\n12k tokens\n1 project\n+ New F\nSettings\nConnection\nBackend URL\nhttp:\/\/127.0.0.1:8420\n• Connected\nClose\n= Row\nCodex Runtime\nThis release supports Codex. Provider switching is not available.\nExisting sessions are not converted or restarted by these\nsettings.\nLegacy runtime configuration detected (claude_code). It\nis preserved for compatibility, not converted to Codex.\nBefore using this release with Codex, finish and stop\nexisting sessions, quit ATC, then set\nagent_provider.default to codex in config.local.yaml and\nrestart ATC. Back up your data first.\nCodex Command\n\/mock\/bin\/codex\ntmux Session\nmock-updated\nGlobal provider\nClaude_code\nActive projects\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private\/background helper subagents for\nTower, Leader, or Ace work. Helpers never become operator-\nvisible ATC roles.\nDefault Helper Visibility\nHidden\nHidden - normal workflow Ul stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nHidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are\nstill written even when helper work is hidden from normal\nworkflow panels.",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/06-legacy-opencode.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR347 Ul Validation\nLeader: managing\nplanning\n0 active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\n0 unread\nO total\n# Grid\n12k tokens\n1 project\n+ New F\nSettings\nConnection\nBackend URL\nhttp:\/\/127.0.0.1:8420\n• Connected\nClose\n= Row\nCodex Runtime\nThis release supports Codex. Provider switching is not available.\nExisting sessions are not converted or restarted by these\nsettings.\nLegacy runtime configuration detected (opencode). It is\npreserved for compatibility, not converted to Codex.\nBefore using this release with Codex, finish and stop\nexisting sessions, quit ATC, then set\nagent_provider.default to codex in config.local.yaml and\nrestart ATC. Back up your data first.\nCodex Command\n\/mock\/claude_code\/codex\ntmux Session\nmock-updated\nGlobal provider\nOpencode\nActive projects\nLive Tower session\nNot Running\nProvider Helper Subagents\nAllow provider helpers\nProviders may use private\/background helper subagents for\nTower, Leader, or Ace work. Helpers never become operator-\nvisible ATC roles.\nDefault Helper Visibility\nHidden\nHidden - normal workflow Ul stays quiet, audit stays on\nHelpers\nEnabled\nVisibility\nHidden\nAudit logging\nAlways On\nVisibility controls display only. Durable helper audit records are\nstill written even when helper work is hidden from normal\nworkflow panels.",
+    "width" : 1600
+  },
+  {
+    "file" : "test-results\/pr347-sol\/postmerge\/07-create-codex-project.png",
+    "height" : 1100,
+    "ocr" : "ATC\n• Managing\nDashboard\nTOKENS\n12k today\n1. 2M this month\nProjects\nPR347 Ul Validation|\nLeader: managing\nplanning\nO active\nArchive\nDelete\nSESSIONS\nO total\nO active\nDashboard\nContext\nUsage\nNOTIFICATIONS\nO unread\nO total\n# Grid\nCreate Project\nName \"\nSol mocked PR347 project\nDescription\nWhat this project does...\nNew projects use Codex. Provider switching is not available in this release.\nRepository Path\n\/path\/to\/local\/repo\nLocal clone path. Leave blank for net-new projects.\nGitHub Repo\nowner\/repo\nOptional. A repo will be created after planning if left blank.\nCancel\nCreate Project\n12k tokens\n1 project\nA\nA\n• TOWER\n• Dashboard Goal: Mocked.\nStop\n+ New Project\n= Row\n• Roard",
+    "width" : 1600
+  }
+]

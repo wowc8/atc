@@ -44,4 +44,19 @@ PYTHONPATH=src /path/to/venv/bin/python -m pytest -q tests/unit/test_codex_relea
 - GitHub reports no status checks for this PR; local tests are evidence, not a claim of CI approval.
 - No release/tag, visibility/publicity change, packaged/native app test, live-agent interruption or restart performed.
 
-Evidence is published on a separate evidence branch, not added to product main. Post-merge status will be appended after merge and rerun.
+Evidence is published on a separate evidence branch, not added to product main.
+
+## Merge and post-merge completion
+
+Squash merge verified via GitHub PR state and freshly fetched `origin/main`: **`ff7f7c6fe5d76dd67af9d55e8ef5d6ae10817686`**, merged 2026-11-29T19:51:50Z. The merged source tree is identical to reviewed `624fa226` (`git diff 624fa226 ff7f7c6 --stat` empty).
+
+With this worktree detached at fetched main, reran:
+
+- Actual Chromium acceptance: **21/21 passed**, same changed-behavior and baseline checks, all REST/application WS mocked. `postmerge/report.json`: no console/page errors, failed requests, HTTP errors or unknown contracts.
+- Full frontend suite: **210/210**, 26 files. See `postmerge-frontend-tests.log`.
+- Backend focused defaults + usage suite with `PYTHONPATH=src`: **28/28**. See `postmerge-backend-tests.log`.
+- Production TypeScript/Vite build: **passed**. See `postmerge-build.log`.
+- Eight post-merge screenshots inspected with Vision OCR and checked for route-specific content; `postmerge/screenshot-inspection.json`.
+
+The tracked Vite process was terminated and port **5187 verified clear**. Generated tracked `frontend/tsconfig.tsbuildinfo` was restored. Evidence is committed only to `evidence/pr347-sol`; product main remains free of validation artifacts. Local worktree is left on the clean evidence branch so screenshots remain directly accessible. No release/tag/native/live-agent or repository visibility changes.
+
