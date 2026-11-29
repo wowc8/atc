@@ -1,6 +1,23 @@
 # ATC
 
-A hierarchical AI orchestration platform that manages multiple Claude Code sessions through a Tower → Leader → Ace chain of command. The Tower governs resources and goals, Leaders own context and planning within a project, and Aces execute tasks in isolated sessions — all visible from a single desktop application.
+A hierarchical AI orchestration platform that manages multiple Codex sessions through a Tower → Leader → Ace chain of command. The Tower governs resources and goals, Leaders own context and planning within a project, and Aces execute tasks in isolated sessions — all visible from a single desktop application.
+
+## Release Runtime Scope
+
+This release supports **Codex only** in the user-facing workflow. Install and
+authenticate the Codex CLI before starting sessions. Settings expose the Codex
+command and tmux session, not a provider switch; new projects select Codex.
+Internal adapters and compatibility APIs remain, but are not a supported
+multi-provider release workflow.
+
+**Existing installations:** saved non-Codex defaults are preserved, not silently
+rewritten. Settings display a legacy-runtime warning. New sessions still honor
+that saved runtime until you migrate explicitly. Back up data, finish and stop
+all Tower/Leader/Ace sessions, quit ATC, then set `agent_provider.default: codex`
+in `config.local.yaml` in your runtime configuration directory and restart.
+Packaged desktop builds use HOME for that directory. Existing session records,
+historical usage, and project metadata are not converted. See the
+[release scope decision](docs/design_logs/019-codex-only-release.md).
 
 ## Supported Platforms
 

@@ -47,28 +47,6 @@ function providerConfigResponse(overrides: Record<string, unknown> = {}) {
   );
 }
 
-function providersResponse() {
-  return new Response(
-    JSON.stringify([
-      {
-        name: "claude_code",
-        supports_streaming: true,
-        supports_tool_use: true,
-        context_window: 200000,
-        model: "claude",
-      },
-      {
-        name: "codex",
-        supports_streaming: true,
-        supports_tool_use: true,
-        context_window: 200000,
-        model: "codex",
-      },
-    ]),
-    { status: 200 },
-  );
-}
-
 function providerHelpersResponse(overrides: Record<string, unknown> = {}) {
   return new Response(
     JSON.stringify({
@@ -128,7 +106,6 @@ describe("SettingsPane", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock
       .mockResolvedValueOnce(providerConfigResponse())
-      .mockResolvedValueOnce(providersResponse())
       .mockResolvedValueOnce(providerHelpersResponse());
 
     render(<SettingsPane onClose={() => undefined} />);
@@ -147,35 +124,58 @@ describe("SettingsPane", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("saves the global provider and shows restart/replacement messaging", async () => {
-    const user = userEvent.setup();
+  it("preserves legacy settings explicitly without switching or restarting sessions", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock
       .mockResolvedValueOnce(providerConfigResponse({ default: "claude_code" }))
-      .mockResolvedValueOnce(providersResponse())
-      .mockResolvedValueOnce(providerHelpersResponse())
-      .mockResolvedValueOnce(providerConfigResponse({ default: "codex" }));
+      .mockResolvedValueOnce(providerHelpersResponse());
 
     render(<SettingsPane onClose={() => undefined} />);
-
     await waitFor(() => {
-      expect(screen.getByLabelText("Global Provider")).toBeInTheDocument();
+      expect(screen.getByTestId("legacy-provider-warning")).toHaveTextContent(
+        "It is preserved for compatibility, not converted to Codex.",
+      );
     });
+    expect(screen.queryByLabelText("Global Provider")).not.toBeInTheDocument();
+    expect(
+      screen.queryByLabelText("Claude Code Command"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("OpenCode URL")).not.toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.every(
+        ([, options]) => !options?.method || options.method === "GET",
+      ),
+    ).toBe(true);
+  });
 
-    await user.selectOptions(screen.getByLabelText("Global Provider"), "codex");
-
-    await waitFor(() => {
-      expect(
-        screen.getByText(
-          "Provider updated globally. Existing sessions were restarted or marked for replacement as needed.",
-        ),
-      ).toBeInTheDocument();
-    });
-
-    expect(fetchMock).toHaveBeenCalledWith(
-      "/api/settings/agent-provider",
-      expect.objectContaining({ method: "PUT" }),
+  it("saves only the Codex command without changing the provider", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    fetchMock
+      .mockResolvedValueOnce(providerConfigResponse())
+      .mockResolvedValueOnce(providerHelpersResponse())
+      .mockResolvedValueOnce(
+        providerConfigResponse({ codex_command: "/opt/bin/codex" }),
+      );
+    render(<SettingsPane onClose={() => undefined} />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    const command = screen.getByLabelText("Codex Command");
+    await user.clear(command);
+    await user.type(command, "/opt/bin/codex");
+    await user.tab();
+    await waitFor(() =>
+      expect(screen.getByText("Codex settings saved")).toBeInTheDocument(),
     );
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      "/api/settings/agent-provider",
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({ codex_command: "/opt/bin/codex" }),
+      }),
+    );
+    expect(
+      screen.queryByTestId("legacy-provider-warning"),
+    ).not.toBeInTheDocument();
   });
 
   it("loads and saves provider helper visibility settings", async () => {
@@ -183,7 +183,6 @@ describe("SettingsPane", () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     fetchMock
       .mockResolvedValueOnce(providerConfigResponse())
-      .mockResolvedValueOnce(providersResponse())
       .mockResolvedValueOnce(
         providerHelpersResponse({ default_visibility: "hidden" }),
       )
