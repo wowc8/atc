@@ -1,7 +1,10 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { useAppContext } from "../../context/AppContext";
-import { useTerminal } from "../../hooks/useTerminal";
+import {
+  TerminalSlot,
+  ExpandTerminalButton,
+} from "../terminal/TerminalWorkspace";
 import { api } from "../../utils/api";
 import ConfirmPopover from "../common/ConfirmPopover";
 import "./TowerPanel.css";
@@ -21,7 +24,9 @@ interface TowerPanelProps {
   orientation?: "bottom" | "side";
 }
 
-export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) {
+export default function TowerPanel({
+  orientation = "bottom",
+}: TowerPanelProps) {
   const { state, dispatch } = useAppContext();
   const { towerDetail, towerProgress, brainStatus, projects } = state;
 
@@ -50,8 +55,7 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
   // Determine which project ID to use: route context, or first active project.
   // Tower is global — it doesn't require a project to start.
   const resolvedProjectId =
-    routeProjectId ??
-    (projects.find((p) => p.status === "active")?.id ?? null);
+    routeProjectId ?? projects.find((p) => p.status === "active")?.id ?? null;
 
   const resolvedProject = resolvedProjectId
     ? projects.find((p) => p.id === resolvedProjectId)
@@ -61,11 +65,6 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
   const terminalChannel = towerDetail.current_session_id
     ? `terminal:${towerDetail.current_session_id}`
     : undefined;
-
-  const { attachRef, fit, requestSnapshot } = useTerminal({
-    channel: terminalChannel,
-    enabled: (isRunning || !!terminalChannel) && !!terminalChannel,
-  });
 
   // Reset auto-start flag when the resolved project changes so Tower
   // can auto-start for a newly created or newly navigated-to project.
@@ -108,20 +107,6 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
     }
   }, [isIdle, starting, providerSwitchPending, resolvedProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Re-fit terminal when panel expands; also request a fresh snapshot so the
-  // terminal isn't blank when the panel was collapsed during initial load.
-  // xterm.js may silently drop writes to a zero-size hidden container, so we
-  // re-subscribe to trigger the backend to resend the current pane content.
-  useEffect(() => {
-    if (expanded && (isRunning || !!terminalChannel)) {
-      const timer = setTimeout(() => {
-        fit();
-        requestSnapshot();
-      }, 200);
-      return () => clearTimeout(timer);
-    }
-  }, [expanded, isRunning, terminalChannel, fit, requestSnapshot]);
-
   // Auto-expand when Tower starts running
   useEffect(() => {
     if (isRunning) {
@@ -129,7 +114,10 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
     }
   }, [isRunning]);
 
-  const contextLabel = deriveContextLabel(location.pathname, contextProject?.name ?? resolvedProject?.name);
+  const contextLabel = deriveContextLabel(
+    location.pathname,
+    contextProject?.name ?? resolvedProject?.name,
+  );
 
   const handleStart = useCallback(async () => {
     userStopped.current = false;
@@ -183,12 +171,9 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
     }
   }, [dispatch]);
 
-
   const tickerText =
     brainStatus.message ||
-    (towerDetail.current_goal
-      ? `Goal: ${towerDetail.current_goal}`
-      : "Idle");
+    (towerDetail.current_goal ? `Goal: ${towerDetail.current_goal}` : "Idle");
 
   const showTerminal = isRunning || !!terminalChannel;
 
@@ -208,8 +193,11 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
           <span className="tower-panel__caret">
             {expanded ? "\u25BE" : "\u25B4"}
           </span>
-          <span className="tower-panel__label">Tower</span>
+          <span className="tower-panel__label" aria-hidden="true">
+            ⌃
+          </span>
         </button>
+        <ExpandTerminalButton label="Tower" />
 
         <TowerStateDot state={towerDetail.state} />
 
@@ -231,7 +219,8 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
               className="tower-panel__progress"
               data-testid="tower-panel-progress"
             >
-              {towerProgress.done}/{towerProgress.total} tasks ({towerProgress.progress_pct}%)
+              {towerProgress.done}/{towerProgress.total} tasks (
+              {towerProgress.progress_pct}%)
             </span>
           )}
           {startError && (
@@ -277,9 +266,10 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
         {showTerminal && (
           <div
             className="tower-panel__terminal"
-            ref={attachRef}
             data-testid="tower-panel-terminal"
-          />
+          >
+            <TerminalSlot channel={terminalChannel} />
+          </div>
         )}
 
         {/* Loading state for auto-start */}
@@ -294,7 +284,6 @@ export default function TowerPanel({ orientation = "bottom" }: TowerPanelProps) 
             <strong>{towerDetail.current_goal}</strong>
           </div>
         )}
-
       </div>
     </div>
   );

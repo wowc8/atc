@@ -7,6 +7,25 @@
 The project is in the initial scaffold phase. Features below describe the planned
 architecture. Implementation status is tracked per feature.
 
+## Expanded Terminal Workspace
+
+**Status**: Implemented (frontend presentation; no agent lifecycle changes).
+
+Click a Tower, Leader or Ace name to expand its terminal into the app content
+area. The top row browses Tower/projects; projects show a second row for their
+Leader and Aces, remembering the last agent per project. Both rows support
+keyboard navigation and horizontal overflow. Selecting a project refreshes its
+agent inventory through read-only APIs, including projects not currently routed.
+Missing/stopped agents are explicit; browsing never launches or restarts them.
+
+Restore view returns to the mounted original route, preserving local drafts,
+layout and scroll. The same terminal DOM/socket/history moves rather than being
+recreated; container resizing refits it without replacement snapshots. Retained
+Ace history survives navigation for the app-shell lifetime; deleted records and
+superseded Tower/Leader sessions release their owners. Reload ends browser-local
+retention. Usage/Context close expansion and omit Tower chrome. See
+[workspace ownership and validation](design_logs/021-expanded-terminal-workspace.md).
+
 ## Tower Controller
 
 **Status**: Stub

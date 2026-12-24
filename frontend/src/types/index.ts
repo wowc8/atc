@@ -296,7 +296,26 @@ export interface LeaderRuntimeHealth {
   operator_guidance: RuntimeOperatorGuidance;
 }
 
+export interface AgentInventoryState {
+  projectRevision: number;
+  leaderRevision: number;
+  /** Includes tombstones so a late read cannot resurrect a removed Ace. */
+  sessionRevisions: Record<string, number>;
+  appliedSessions: number;
+  appliedLeader: number;
+  requests: Record<
+    number,
+    {
+      projectRevision: number;
+      leaderRevision: number;
+      sessionRevisions: Record<string, number>;
+    }
+  >;
+}
+
 export interface AppState {
+  /** Client-only live revisions and per-resource applied-request ordering. */
+  agentInventory?: Record<string, AgentInventoryState>;
   projects: Project[];
   leaders: Record<string, Leader>;
   sessions: Session[];

@@ -16,6 +16,35 @@ User → Tower → Leader → Ace
 - **Leader** (one per project): owns context, decomposes goals into task graphs, spawns and manages Aces
 - **Ace** (many per project): task-scoped Claude Code session, executes work, reports via hooks
 
+## Expanded terminal presentation ownership
+
+The persistent frontend shell owns `TerminalWorkspaceProvider`, a channel-keyed
+pool of actual xterm/socket owners. Embedded and expanded `TerminalSlot`s are
+destinations, not independent terminal instances: a stable host moves between
+them and off-screen parking. The original route remains mounted/inert while
+expanded. ResizeObserver refits the moved terminal; expansion does not request
+replacement history or invoke provider/session lifecycle operations.
+
+Pool lifetime follows visited retained records, not every session ever seen:
+retained/stopped Aces keep history until record deletion or app-shell teardown;
+deleted projects/Aces and superseded Tower/Leader identities dispose owners.
+Provider-specific mechanics stay in existing adapters/hooks. Project selection
+uses TanStack Query to refresh `/projects/{id}/manager` and `/aces`, then a scoped
+reducer update; global polling and WebSocket updates remain in AppContext. Failed
+inventory reads retain previous records rather than masquerading as deletion.
+Both refresh paths independently accept successful Ace/manager reads and normalize
+manager HTTP 404 to absence. Independent Ace/Leader last-applied request watermarks
+allow overlapping polls to progress without accepting out-of-order regressions.
+Each request captures live per-entity revisions/tombstones: changed entities are
+preserved while unchanged records are merged/deleted. Leader revisions are
+independent of Ace activity, and inventory completions do not advance live
+revisions. Project membership revisions also reject pre-removal requests after
+recreation. These guards protect new identities and pooled terminal/history owners
+without discarding unrelated inventory progress. Fresh successful
+inventories remain authoritative for deletion; cached query data is not replayed.
+See [decision 021](design_logs/021-expanded-terminal-workspace.md) for lifetime,
+accessibility, retention limits and deterministic browser acceptance scope.
+
 ## Backend Architecture
 
 ### Current release scope
@@ -53,6 +82,13 @@ legacy HOME database/config paths regardless of Finder's cwd. It drains backend
 output to `~/.atc/logs/desktop-backend.log`, exposes persisted launch/exit failures
 to the startup gate, and stops its child on normal application exit. See
 [desktop runtime policy](design_logs/016-desktop-backend-home.md).
+Desktop packaging shares a native-only sidecar recipe between local builds and
+CI, locks the coherent Tauri dependency graph, and bundles with PNG-derived icons
+and macOS ad-hoc signing before DMG creation. Hardened runtime remains enabled;
+a bundle-scoped library-validation entitlement allows PyInstaller's extracted
+ad-hoc Python libraries to load (applied to shell and sidecar by the pinned bundler).
+No host security settings are changed. See
+[packaging inputs and trust limits](design_logs/022-reproducible-desktop-packaging.md).
 
 ### Domain Layer
 

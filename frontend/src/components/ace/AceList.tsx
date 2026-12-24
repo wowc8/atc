@@ -4,6 +4,7 @@ import StatusBadge from "../common/StatusBadge";
 import HealthIndicator from "../common/HealthIndicator";
 import ConfirmPopover from "../common/ConfirmPopover";
 import AceTerminal from "./AceTerminal";
+import { ExpandTerminalButton } from "../terminal/TerminalWorkspace";
 import { useAppContext } from "../../context/AppContext";
 import type { Session } from "../../types";
 import "./AceList.css";
@@ -165,7 +166,11 @@ export default function AceList({
                 >
                   <div className="ace-list__card-header">
                     <div className="ace-list__card-identity">
-                      <span className="ace-list__card-name">{session.name}</span>
+                      <ExpandTerminalButton
+                        projectId={projectId}
+                        agentId={session.id}
+                        label={session.name}
+                      />
                       <StatusBadge status={session.status} size="sm" />
                       <HealthIndicator
                         health={state.heartbeats[session.id]?.health}
@@ -245,7 +250,9 @@ export default function AceList({
               >
                 <span>{session.name}</span>
                 <StatusBadge status={session.status} size="sm" />
-                <HealthIndicator health={state.heartbeats[session.id]?.health} />
+                <HealthIndicator
+                  health={state.heartbeats[session.id]?.health}
+                />
               </button>
               <div className="ace-list__tab-actions">
                 {!isRunning(session) ? (

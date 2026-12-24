@@ -11,6 +11,7 @@ import { AppProvider, useAppContext } from "./context/AppContext";
 import ResizeHandle from "./components/common/ResizeHandle";
 import TowerBar from "./components/tower/TowerBar";
 import TowerPanel from "./components/tower/TowerPanel";
+import { TerminalWorkspaceProvider } from "./components/terminal/TerminalWorkspace";
 import UpdateBanner from "./components/common/UpdateBanner";
 import { useUpdater } from "./hooks/useUpdater";
 import {
@@ -137,27 +138,29 @@ function Layout() {
           />
         )}
       <TowerBar />
-      <div
-        ref={shellBodyRef}
-        className={`app-shell__body${showSideTower ? " app-shell__body--side-tower" : ""}`}
-        style={
-          showSideTower
-            ? { ["--tower-width" as string]: `${towerWidth}px` }
-            : undefined
-        }
-      >
-        <main className="app-shell__main">
-          <Outlet context={updater} />
-        </main>
-        {showSideTower && (
-          <ResizeHandle direction="col" onMouseDown={handleTowerResize} />
-        )}
-        {showTower && (
-          <div className="app-shell__tower">
-            <TowerPanel orientation={showSideTower ? "side" : "bottom"} />
-          </div>
-        )}
-      </div>
+      <TerminalWorkspaceProvider routeKey={location.pathname}>
+        <div
+          ref={shellBodyRef}
+          className={`app-shell__body${showSideTower ? " app-shell__body--side-tower" : ""}`}
+          style={
+            showSideTower
+              ? { ["--tower-width" as string]: `${towerWidth}px` }
+              : undefined
+          }
+        >
+          <main className="app-shell__main">
+            <Outlet context={updater} />
+          </main>
+          {showSideTower && (
+            <ResizeHandle direction="col" onMouseDown={handleTowerResize} />
+          )}
+          {showTower && (
+            <div className="app-shell__tower">
+              <TowerPanel orientation={showSideTower ? "side" : "bottom"} />
+            </div>
+          )}
+        </div>
+      </TerminalWorkspaceProvider>
     </div>
   );
 }

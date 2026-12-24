@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../../utils/api";
 import { useAppContext } from "../../context/AppContext";
 import AceTerminal from "./AceTerminal";
+import { ExpandTerminalButton } from "../terminal/TerminalWorkspace";
 import StatusBadge from "../common/StatusBadge";
 import HealthIndicator from "../common/HealthIndicator";
 import ConfirmPopover from "../common/ConfirmPopover";
@@ -38,21 +39,35 @@ export default function AceConsole({
   }
 
   function isRunning(s: Session) {
-    return s.status === "working" || s.status === "waiting" || s.status === "connecting";
+    return (
+      s.status === "working" ||
+      s.status === "waiting" ||
+      s.status === "connecting"
+    );
   }
 
   async function handleStart(sessionId: string) {
     setLoadingId(sessionId);
-    try { await api.post(`/aces/${sessionId}/start`, {}); onRefresh(); }
-    catch (err) { console.error("Failed to start ace:", err); }
-    finally { setLoadingId(null); }
+    try {
+      await api.post(`/aces/${sessionId}/start`, {});
+      onRefresh();
+    } catch (err) {
+      console.error("Failed to start ace:", err);
+    } finally {
+      setLoadingId(null);
+    }
   }
 
   async function handleStop(sessionId: string) {
     setLoadingId(sessionId);
-    try { await api.post(`/aces/${sessionId}/stop`); onRefresh(); }
-    catch (err) { console.error("Failed to stop ace:", err); }
-    finally { setLoadingId(null); }
+    try {
+      await api.post(`/aces/${sessionId}/stop`);
+      onRefresh();
+    } catch (err) {
+      console.error("Failed to stop ace:", err);
+    } finally {
+      setLoadingId(null);
+    }
   }
 
   async function handleDelete(sessionId: string) {
@@ -61,8 +76,11 @@ export default function AceConsole({
       await api.delete(`/aces/${sessionId}`);
       onCollapse();
       onRefresh();
-    } catch (err) { console.error("Failed to delete ace:", err); }
-    finally { setLoadingId(null); }
+    } catch (err) {
+      console.error("Failed to delete ace:", err);
+    } finally {
+      setLoadingId(null);
+    }
   }
 
   return (
@@ -95,9 +113,15 @@ export default function AceConsole({
         <div className="ace-console__body">
           <div className="ace-console__header">
             <div className="ace-console__identity">
-              <span className="ace-console__name">{activeSession.name}</span>
+              <ExpandTerminalButton
+                projectId={projectId}
+                agentId={activeSession.id}
+                label={activeSession.name}
+              />
               <StatusBadge status={activeSession.status} />
-              <HealthIndicator health={state.heartbeats[activeSession.id]?.health} />
+              <HealthIndicator
+                health={state.heartbeats[activeSession.id]?.health}
+              />
               {getTaskTitle(activeSession) && (
                 <span className="ace-console__task-label">
                   {getTaskTitle(activeSession)}
@@ -120,7 +144,10 @@ export default function AceConsole({
                   onConfirm={() => handleStop(activeSession.id)}
                   variant="danger"
                 >
-                  <button className="btn btn-sm btn-danger" disabled={loadingId === activeSession.id}>
+                  <button
+                    className="btn btn-sm btn-danger"
+                    disabled={loadingId === activeSession.id}
+                  >
                     Stop
                   </button>
                 </ConfirmPopover>
@@ -133,7 +160,9 @@ export default function AceConsole({
               >
                 <button
                   className="btn btn-sm btn-danger"
-                  disabled={loadingId === activeSession.id || isRunning(activeSession)}
+                  disabled={
+                    loadingId === activeSession.id || isRunning(activeSession)
+                  }
                 >
                   Delete
                 </button>
