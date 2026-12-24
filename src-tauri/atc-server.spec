@@ -1,10 +1,15 @@
 # -*- mode: python ; coding: utf-8 -*-
+from pathlib import Path
+from PyInstaller.utils.hooks import collect_all
+
+root = Path(SPECPATH).parent
+datas, binaries, hiddenimports = collect_all('atc')
 
 a = Analysis(
-    ['../src/atc/server_main.py'],
-    pathex=[],
-    binaries=[],
-    datas=[],
+    [str(root / 'src/atc/server_main.py')],
+    pathex=[str(root / 'src')],
+    binaries=binaries,
+    datas=datas,
     hiddenimports=[
         'uvicorn.loops.auto',
         'uvicorn.lifespan.on',
@@ -12,7 +17,7 @@ a = Analysis(
         'aiosqlite',
         'sqlite3',
         'anthropic',
-    ],
+    ] + hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
@@ -41,5 +46,5 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-    distpath='src-tauri/binaries',
+
 )

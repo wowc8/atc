@@ -43,7 +43,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@1.95.0
         with:
           targets: ${{ matrix.rust_target }}
 
@@ -55,49 +55,11 @@ jobs:
 
       - name: Install Python deps
         run: |
-          pip install pyinstaller
+          pip install pyinstaller==6.22.3
           pip install -e ".[dev]"
 
       - name: Build Python sidecar
-        run: |
-          mkdir -p src-tauri/binaries
-          pyinstaller --onefile --distpath dist src/atc/server_main.py --name atc-server --paths src --collect-all atc \
-            --hidden-import uvicorn.loops.auto \
-            --hidden-import uvicorn.lifespan.on \
-            --hidden-import uvicorn.protocols.http.auto \
-            --hidden-import aiosqlite \
-            --hidden-import sqlite3 \
-            --hidden-import anthropic
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            case "${{ matrix.rust_target }}" in
-              aarch64-apple-darwin) sidecar_arch=arm64 ;;
-              x86_64-apple-darwin) sidecar_arch=x86_64 ;;
-              *) echo "Unsupported macOS target" >&2; exit 1 ;;
-            esac
-            lipo dist/atc-server -verify_arch "$sidecar_arch"
-          fi
-          mv dist/atc-server "src-tauri/binaries/atc-server-${{ matrix.rust_target }}"
-          chmod +x "src-tauri/binaries/atc-server-${{ matrix.rust_target }}"
-
-      - name: Generate macOS .icns icon and inject into config
-        if: runner.os == 'macOS'
-        run: |
-          ICONSET=src-tauri/icons/AppIcon.iconset
-          mkdir -p "$ICONSET"
-          for size in 16 32 64 128 256 512; do
-            sips -z $size $size src-tauri/icons/1024x1024.png --out "$ICONSET/icon_${size}x${size}.png" 2>/dev/null
-            sips -z $((size*2)) $((size*2)) src-tauri/icons/1024x1024.png --out "$ICONSET/icon_${size}x${size}@2x.png" 2>/dev/null
-          done
-          iconutil -c icns "$ICONSET" -o src-tauri/icons/icon.icns
-          # Inject .icns into tauri.conf.json icon list
-          node -e "
-            const fs = require('fs');
-            const conf = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json'));
-            if (!conf.bundle.icon.includes('icons/icon.icns')) {
-              conf.bundle.icon.push('icons/icon.icns');
-            }
-            fs.writeFileSync('src-tauri/tauri.conf.json', JSON.stringify(conf, null, 2));
-          "
+        run: bash scripts/build_sidecar.sh "${{ matrix.rust_target }}"
 
       - name: Install frontend deps
         run: npm ci --prefix frontend
@@ -105,14 +67,18 @@ jobs:
       - name: Build frontend
         run: npm run build --prefix frontend
 
+      - name: Install pinned Tauri CLI
+        run: cargo install tauri-cli --version 2.13.1 --locked
+
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tauriScript: cargo tauri
           tagName: ${{ github.ref_name }}
           releaseName: "ATC ${{ github.ref_name }}"
           releaseBody: "Release candidate build."
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-rc') }}
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} -- --locked

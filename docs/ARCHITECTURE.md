@@ -82,6 +82,10 @@ legacy HOME database/config paths regardless of Finder's cwd. It drains backend
 output to `~/.atc/logs/desktop-backend.log`, exposes persisted launch/exit failures
 to the startup gate, and stops its child on normal application exit. See
 [desktop runtime policy](design_logs/016-desktop-backend-home.md).
+Desktop packaging shares a native-only sidecar recipe between local builds and
+CI, locks the coherent Tauri dependency graph, and bundles with PNG-derived icons
+and macOS ad-hoc signing before DMG creation. See
+[packaging inputs and trust limits](design_logs/022-reproducible-desktop-packaging.md).
 
 ### Domain Layer
 
