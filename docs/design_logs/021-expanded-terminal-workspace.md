@@ -48,13 +48,24 @@ identities rather than leaking sockets, WebGL contexts and history buffers.
 The workspace does not rely solely on globally preloaded fixtures: selecting a
 project mounts a keyed TanStack Query for those same two read-only endpoints,
 refetches even cached projects on entry, and refreshes every 15 seconds while
-selected. A project-scoped reducer action publishes successful paired inventories
-without replacing other projects or non-Ace roles. Missing manager (`null`, or a
-404 in the workspace query) clears its entry; transient failures retain existing
-inventory and the workspace displays a stale-data warning. Cached identities are
-not republished while a fresh read is pending. Global paired refreshes also retain
-a project's existing inventory on failed reads. A late read cannot resurrect a
-deleted project. Normal WebSocket/current-route state continues to drive status.
+selected. Both paths use the same request-start token and per-project revision
+protocol. A reducer revision advances for relevant session, leader, and project
+membership updates (including WebSocket snapshots and accepted inventory responses).
+Only the latest request can publish, and only while its start revision is still
+current. This prevents late reads from deleting newer Aces, reverting Leader
+identity, or disposing their terminal owners; unrelated projects do not invalidate
+each other. Cached query results are never republished: only actual requests may
+dispatch inventory responses. Fresh successful reads still authoritatively delete
+missing records.
+
+The scoped action independently publishes successful endpoint inventories without
+replacing other projects or non-Ace roles. Missing manager (`null` or HTTP 404)
+clears its entry in both paths. Other manager errors retain its existing entry but
+do not discard a successful Ace inventory; likewise, an Ace failure does not
+discard a successful manager read. Failed endpoints never masquerade as deletion.
+The workspace displays a stale-data warning for partial failures. A late read
+cannot resurrect a deleted project. Normal WebSocket/current-route state continues
+to drive status.
 
 ## Accessibility
 
@@ -71,6 +82,10 @@ the provider interaction, not to workspace dismissal.
   keyboard navigation, ARIA links, read-only non-current project fetching,
   missing Leader/Ace/project, stopped retained Ace, deletion and session
   replacement disposal, scoped inventory updates and deleted-project race guard.
+  Regression coverage also exercises manager 404/500, independent endpoint
+  success/failure, batched WebSocket creation/Leader replacement versus late
+  inventories (preserving terminal DOM/owners), fresh deletion disposal, and
+  overlapping global/workspace reads in both orderings.
 - `frontend/expanded-terminal-smoke.mjs`: actual app + actual pooled xterm with
   deterministic mocked REST/WebSocket. Beta has no agents in the initial global
   load; only a fresh selection read reveals them. Assert both tab-row overflow,

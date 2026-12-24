@@ -49,9 +49,14 @@ describe("project agent refresh", () => {
       sessions: [session, other, tower],
       leaders: { p1: leader, p2: { ...leader, project_id: "p2" } },
     };
-    const next = reducer(state, {
+    const pending = reducer(state, {
+      type: "BEGIN_PROJECT_AGENTS",
+      payload: { projectId: "p1", requestId: 1 },
+    });
+    const next = reducer(pending, {
       type: "SET_PROJECT_AGENTS",
       payload: {
+        requestId: 1,
         projectId: "p1",
         leader: null,
         sessions: [{ ...session, id: "new" }, tower, other],
@@ -65,8 +70,72 @@ describe("project agent refresh", () => {
     expect(
       reducer(initialState, {
         type: "SET_PROJECT_AGENTS",
-        payload: { projectId: "p1", leader, sessions: [session] },
+        payload: { projectId: "p1", requestId: 1, leader, sessions: [session] },
       }),
     ).toBe(initialState);
+  });
+
+  it("rejects an older response even while the newest request is still pending", () => {
+    let state = reducer(
+      {
+        ...initialState,
+        projects: [project],
+        sessions: [session],
+        leaders: { p1: leader },
+      },
+      {
+        type: "BEGIN_PROJECT_AGENTS",
+        payload: { projectId: "p1", requestId: 1 },
+      },
+    );
+    state = reducer(state, {
+      type: "BEGIN_PROJECT_AGENTS",
+      payload: { projectId: "p1", requestId: 2 },
+    });
+    expect(
+      reducer(state, {
+        type: "SET_PROJECT_AGENTS",
+        payload: { projectId: "p1", requestId: 1, sessions: [], leader: null },
+      }),
+    ).toBe(state);
+    const fresh = reducer(state, {
+      type: "SET_PROJECT_AGENTS",
+      payload: { projectId: "p1", requestId: 2, sessions: [], leader: null },
+    });
+    expect(fresh.sessions).toEqual([]);
+    expect(fresh.leaders.p1).toBeUndefined();
+  });
+
+  it("invalidates on live status changes but not unrelated project updates", () => {
+    let state = reducer(
+      { ...initialState, projects: [project], sessions: [session] },
+      {
+        type: "BEGIN_PROJECT_AGENTS",
+        payload: { projectId: "p1", requestId: 1 },
+      },
+    );
+    state = reducer(state, {
+      type: "ADD_SESSION",
+      payload: { ...session, id: "other", project_id: "p2" },
+    });
+    const fresh = reducer(state, {
+      type: "SET_PROJECT_AGENTS",
+      payload: {
+        projectId: "p1",
+        requestId: 1,
+        sessions: [{ ...session, status: "working" }],
+      },
+    });
+    expect(fresh.sessions.find((s) => s.id === "a1")?.status).toBe("working");
+    state = reducer(state, {
+      type: "UPDATE_SESSION_STATUS",
+      payload: { session_id: "a1", status: "error" },
+    });
+    expect(
+      reducer(state, {
+        type: "SET_PROJECT_AGENTS",
+        payload: { projectId: "p1", requestId: 1, sessions: [] },
+      }),
+    ).toBe(state);
   });
 });

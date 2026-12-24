@@ -297,6 +297,15 @@ export interface LeaderRuntimeHealth {
 }
 
 export interface AppState {
+  /** Client-only ordering for REST inventories versus live identity updates. */
+  agentInventory?: Record<
+    string,
+    {
+      revision: number;
+      requestId?: number;
+      requestRevision?: number;
+    }
+  >;
   projects: Project[];
   leaders: Record<string, Leader>;
   sessions: Session[];

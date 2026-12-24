@@ -100,7 +100,14 @@ await page.route("**/api/**", (route) => {
   if (request.method() === "GET") report.reads.push(p);
   if (request.method() !== "GET") {
     report.mutations.push(p);
-    return route.fulfill({ json: { session_id: "tower-session" } });
+    const leaderStart = p.match(/^\/projects\/([^/]+)\/leader\/start$/);
+    return route.fulfill({
+      json: {
+        session_id: leaderStart
+          ? `leader-session-${leaderStart[1]}`
+          : "tower-session",
+      },
+    });
   }
   let data = [];
   if (p === "/health") data = { status: "ok" };

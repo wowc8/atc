@@ -24,7 +24,35 @@ import type {
 } from "../types";
 import { useWebSocket, type WsMessage } from "../hooks/useWebSocket";
 import { useBackendReady } from "../hooks/useBackendReady";
-import { api } from "../utils/api";
+import { api, ApiError } from "../utils/api";
+
+let inventoryRequestId = 0;
+
+/** Both entry points share request ordering and independently publish successful reads. */
+export async function refreshProjectAgents(
+  projectId: string,
+  dispatch: React.Dispatch<Action>,
+): Promise<boolean> {
+  const requestId = ++inventoryRequestId;
+  dispatch({ type: "BEGIN_PROJECT_AGENTS", payload: { projectId, requestId } });
+  const [sessions, leader] = await Promise.allSettled([
+    api.get<Session[]>(`/projects/${projectId}/aces`),
+    api.get<Leader | null>(`/projects/${projectId}/manager`).catch((error) => {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }),
+  ]);
+  dispatch({
+    type: "SET_PROJECT_AGENTS",
+    payload: {
+      projectId,
+      requestId,
+      ...(sessions.status === "fulfilled" ? { sessions: sessions.value } : {}),
+      ...(leader.status === "fulfilled" ? { leader: leader.value } : {}),
+    },
+  });
+  return sessions.status === "fulfilled" && leader.status === "fulfilled";
+}
 
 const isTauri =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -100,11 +128,16 @@ type Action =
   | { type: "ADD_SESSION"; payload: Session }
   | { type: "REMOVE_SESSION"; payload: string }
   | {
+      type: "BEGIN_PROJECT_AGENTS";
+      payload: { projectId: string; requestId: number };
+    }
+  | {
       type: "SET_PROJECT_AGENTS";
       payload: {
         projectId: string;
-        leader: Leader | null;
-        sessions: Session[];
+        requestId: number;
+        leader?: Leader | null;
+        sessions?: Session[];
       };
     }
   | {
@@ -113,30 +146,93 @@ type Action =
     };
 
 export function reducer(state: AppState, action: Action): AppState {
+  const next = reduceState(state, action);
+  if (
+    next === state ||
+    action.type === "BEGIN_PROJECT_AGENTS" ||
+    (next.projects === state.projects &&
+      next.leaders === state.leaders &&
+      next.sessions === state.sessions)
+  )
+    return next;
+  // Track relevant changes in the reducer, not a render-time ref: batched WS and
+  // HTTP actions must see each other's revisions before React commits a render.
+  const ids = new Set([
+    ...state.projects.map((p) => p.id),
+    ...next.projects.map((p) => p.id),
+    ...Object.keys(state.leaders),
+    ...Object.keys(next.leaders),
+    ...state.sessions.map((s) => s.project_id),
+    ...next.sessions.map((s) => s.project_id),
+  ]);
+  const agentInventory = { ...state.agentInventory };
+  for (const id of ids) {
+    const before = state.sessions.filter((s) => s.project_id === id);
+    const after = next.sessions.filter((s) => s.project_id === id);
+    if (
+      state.projects.some((p) => p.id === id) !==
+        next.projects.some((p) => p.id === id) ||
+      state.leaders[id] !== next.leaders[id] ||
+      before.length !== after.length ||
+      before.some((s, i) => s !== after[i])
+    ) {
+      const previous = agentInventory[id] ?? { revision: 0 };
+      agentInventory[id] = { ...previous, revision: previous.revision + 1 };
+    }
+  }
+  return { ...next, agentInventory };
+}
+
+function reduceState(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case "BEGIN_PROJECT_AGENTS": {
+      const { projectId, requestId } = action.payload;
+      const previous = state.agentInventory?.[projectId] ?? { revision: 0 };
+      return {
+        ...state,
+        agentInventory: {
+          ...state.agentInventory,
+          [projectId]: {
+            ...previous,
+            requestId,
+            requestRevision: previous.revision,
+          },
+        },
+      };
+    }
     case "SET_PROJECT_AGENTS": {
-      const { projectId, leader, sessions } = action.payload;
-      // An in-flight read must not resurrect a deleted project or its terminals.
-      if (!state.projects.some((project) => project.id === projectId))
+      const { projectId, requestId, leader, sessions } = action.payload;
+      const request = state.agentInventory?.[projectId];
+      // Only the latest request may publish, and only if no relevant live or
+      // inventory update has happened since it started. Absence remains evidence
+      // of deletion only for a fresh successful response.
+      if (
+        !state.projects.some((project) => project.id === projectId) ||
+        request?.requestId !== requestId ||
+        request.requestRevision !== request.revision
+      )
         return state;
       const leaders = { ...state.leaders };
       if (leader) leaders[projectId] = leader;
-      else delete leaders[projectId];
+      else if (leader === null) delete leaders[projectId];
       return {
         ...state,
-        leaders,
-        sessions: [
-          ...state.sessions.filter(
-            (session) =>
-              session.project_id !== projectId ||
-              session.session_type !== "ace",
-          ),
-          ...sessions.filter(
-            (session) =>
-              session.project_id === projectId &&
-              session.session_type === "ace",
-          ),
-        ],
+        leaders: leader === undefined ? state.leaders : leaders,
+        sessions:
+          sessions === undefined
+            ? state.sessions
+            : [
+                ...state.sessions.filter(
+                  (session) =>
+                    session.project_id !== projectId ||
+                    session.session_type !== "ace",
+                ),
+                ...sessions.filter(
+                  (session) =>
+                    session.project_id === projectId &&
+                    session.session_type === "ace",
+                ),
+              ],
       };
     }
     case "SET_STATE":
@@ -300,31 +396,10 @@ export function AppProvider({ children }: AppProviderProps) {
       const projects = await api.get<Project[]>("/projects");
       dispatch({ type: "SET_PROJECTS", payload: projects });
 
-      // Fetch aces per project + leader per project
-      const sessionResults = await Promise.allSettled(
-        projects.map((p) => api.get<Session[]>(`/projects/${p.id}/aces`)),
+      // Global polling and workspace queries use the same freshness protocol.
+      await Promise.all(
+        projects.map((project) => refreshProjectAgents(project.id, dispatch)),
       );
-      const leaderResults = await Promise.allSettled(
-        projects.map((p) =>
-          api.get<Leader | null>(`/projects/${p.id}/manager`),
-        ),
-      );
-      for (let i = 0; i < projects.length; i++) {
-        const sessions = sessionResults[i]!;
-        const leader = leaderResults[i]!;
-        // A failed read is not deletion evidence: retain that project's history
-        // until both reads succeed, rather than publishing an empty inventory.
-        if (sessions.status === "fulfilled" && leader.status === "fulfilled") {
-          dispatch({
-            type: "SET_PROJECT_AGENTS",
-            payload: {
-              projectId: projects[i]!.id,
-              leader: leader.value,
-              sessions: sessions.value,
-            },
-          });
-        }
-      }
 
       const taskGraphResults = await Promise.allSettled(
         projects.map((p) =>

@@ -32,6 +32,11 @@ Provider-specific mechanics stay in existing adapters/hooks. Project selection
 uses TanStack Query to refresh `/projects/{id}/manager` and `/aces`, then a scoped
 reducer update; global polling and WebSocket updates remain in AppContext. Failed
 inventory reads retain previous records rather than masquerading as deletion.
+Both refresh paths independently accept successful Ace/manager reads and normalize
+manager HTTP 404 to absence. Shared request-start tokens and per-project reducer
+revisions reject stale inventories after live updates or newer requests, protecting
+new session identities and their pooled terminal/history owners. Fresh successful
+inventories remain authoritative for deletion; cached query data is not replayed.
 See [decision 021](design_logs/021-expanded-terminal-workspace.md) for lifetime,
 accessibility, retention limits and deterministic browser acceptance scope.
 

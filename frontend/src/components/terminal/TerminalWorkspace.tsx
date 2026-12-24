@@ -12,39 +12,26 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery } from "@tanstack/react-query";
-import { api, ApiError } from "../../utils/api";
-import type { Leader, Session } from "../../types";
-import { useAppContext } from "../../context/AppContext";
+import { useAppContext, refreshProjectAgents } from "../../context/AppContext";
 import { useTerminal } from "../../hooks/useTerminal";
 import "./TerminalWorkspace.css";
 
 /** Mount per selection so even a previously cached project is refreshed on return. */
 function ProjectAgentsRefresh({ projectId }: { projectId: string }) {
   const { dispatch } = useAppContext();
-  const { data, isError, isFetching } = useQuery({
+  const { isError } = useQuery({
     queryKey: ["terminal-workspace-agents", projectId],
     queryFn: async () => {
-      const [leader, sessions] = await Promise.all([
-        api
-          .get<Leader | null>(`/projects/${projectId}/manager`)
-          .catch((error) => {
-            if (error instanceof ApiError && error.status === 404) return null;
-            throw error;
-          }),
-        api.get<Session[]>(`/projects/${projectId}/aces`),
-      ]);
-      return { projectId, leader, sessions };
+      // Publish only from this actual request, never from cached query data.
+      const complete = await refreshProjectAgents(projectId, dispatch);
+      if (!complete) throw new Error("Could not refresh all project agents");
+      return true;
     },
     staleTime: 0,
     refetchOnMount: "always",
     refetchInterval: 15000,
     retry: false,
   });
-  useEffect(() => {
-    // Never republish an older cached identity while its fresh read is pending.
-    if (data && !isFetching && !isError)
-      dispatch({ type: "SET_PROJECT_AGENTS", payload: data });
-  }, [data, isFetching, isError, dispatch]);
   return isError ? (
     <p role="alert">
       Could not refresh project agents. Retained data may be stale; restore view
