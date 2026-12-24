@@ -90,16 +90,55 @@ type Action =
   | { type: "SET_TOWER_PROGRESS"; payload: TowerProgress }
   | { type: "SET_HEARTBEATS"; payload: Record<string, SessionHeartbeat> }
   | { type: "UPDATE_HEARTBEAT"; payload: SessionHeartbeat }
-  | { type: "UPDATE_SESSION_STATUS"; payload: { session_id: string; status: string } }
+  | {
+      type: "UPDATE_SESSION_STATUS";
+      payload: { session_id: string; status: string };
+    }
   | { type: "ADD_PROJECT"; payload: Project }
   | { type: "UPDATE_PROJECT"; payload: Project }
   | { type: "REMOVE_PROJECT"; payload: string }
   | { type: "ADD_SESSION"; payload: Session }
   | { type: "REMOVE_SESSION"; payload: string }
-  | { type: "SET_PROJECT_TASK_GRAPHS"; payload: { projectId: string; taskGraphs: TaskGraph[] } };
+  | {
+      type: "SET_PROJECT_AGENTS";
+      payload: {
+        projectId: string;
+        leader: Leader | null;
+        sessions: Session[];
+      };
+    }
+  | {
+      type: "SET_PROJECT_TASK_GRAPHS";
+      payload: { projectId: string; taskGraphs: TaskGraph[] };
+    };
 
 export function reducer(state: AppState, action: Action): AppState {
   switch (action.type) {
+    case "SET_PROJECT_AGENTS": {
+      const { projectId, leader, sessions } = action.payload;
+      // An in-flight read must not resurrect a deleted project or its terminals.
+      if (!state.projects.some((project) => project.id === projectId))
+        return state;
+      const leaders = { ...state.leaders };
+      if (leader) leaders[projectId] = leader;
+      else delete leaders[projectId];
+      return {
+        ...state,
+        leaders,
+        sessions: [
+          ...state.sessions.filter(
+            (session) =>
+              session.project_id !== projectId ||
+              session.session_type !== "ace",
+          ),
+          ...sessions.filter(
+            (session) =>
+              session.project_id === projectId &&
+              session.session_type === "ace",
+          ),
+        ],
+      };
+    }
     case "SET_STATE":
       return { ...state, ...action.payload };
     case "SET_PROJECTS":
@@ -265,21 +304,27 @@ export function AppProvider({ children }: AppProviderProps) {
       const sessionResults = await Promise.allSettled(
         projects.map((p) => api.get<Session[]>(`/projects/${p.id}/aces`)),
       );
-      const allSessions: Session[] = [];
-      for (const r of sessionResults) {
-        if (r.status === "fulfilled") allSessions.push(...r.value);
-      }
-      dispatch({ type: "SET_SESSIONS", payload: allSessions });
-
       const leaderResults = await Promise.allSettled(
-        projects.map((p) => api.get<Leader>(`/projects/${p.id}/manager`)),
+        projects.map((p) =>
+          api.get<Leader | null>(`/projects/${p.id}/manager`),
+        ),
       );
-      const leaders: Record<string, Leader> = {};
       for (let i = 0; i < projects.length; i++) {
-        const r = leaderResults[i]!;
-        if (r.status === "fulfilled") leaders[projects[i]!.id] = r.value;
+        const sessions = sessionResults[i]!;
+        const leader = leaderResults[i]!;
+        // A failed read is not deletion evidence: retain that project's history
+        // until both reads succeed, rather than publishing an empty inventory.
+        if (sessions.status === "fulfilled" && leader.status === "fulfilled") {
+          dispatch({
+            type: "SET_PROJECT_AGENTS",
+            payload: {
+              projectId: projects[i]!.id,
+              leader: leader.value,
+              sessions: sessions.value,
+            },
+          });
+        }
       }
-      dispatch({ type: "SET_LEADERS", payload: leaders });
 
       const taskGraphResults = await Promise.allSettled(
         projects.map((p) =>
@@ -302,7 +347,9 @@ export function AppProvider({ children }: AppProviderProps) {
       dispatch({ type: "SET_HEARTBEATS", payload: heartbeats });
 
       // Fetch failure logs
-      const failureLogs = await api.get<FailureLog[]>("/failure-logs?limit=200");
+      const failureLogs = await api.get<FailureLog[]>(
+        "/failure-logs?limit=200",
+      );
       dispatch({ type: "SET_FAILURE_LOGS", payload: failureLogs });
 
       // Fetch aggregate usage totals used by dashboard/usage summary cards.
@@ -336,117 +383,143 @@ export function AppProvider({ children }: AppProviderProps) {
     }
   }, []);
 
-  const handleWsMessage = useCallback((msg: WsMessage) => {
-    if (msg.channel === "state") {
-      const data = msg.data as Record<string, unknown>;
-      // Handle individual session status updates from the backend
-      if (data.session_destroyed && typeof data.session_id === "string") {
-        dispatch({ type: "REMOVE_SESSION", payload: data.session_id });
-        void fetchAll();
-      } else if (data.sessions_updated && typeof data.session_id === "string" && typeof data.new_status === "string") {
-        dispatch({
-          type: "UPDATE_SESSION_STATUS",
-          payload: { session_id: data.session_id, status: data.new_status },
-        });
-        if (["disconnected", "error"].includes(data.new_status)) {
+  const handleWsMessage = useCallback(
+    (msg: WsMessage) => {
+      if (msg.channel === "state") {
+        const data = msg.data as Record<string, unknown>;
+        // Handle individual session status updates from the backend
+        if (data.session_destroyed && typeof data.session_id === "string") {
+          dispatch({ type: "REMOVE_SESSION", payload: data.session_id });
           void fetchAll();
+        } else if (
+          data.sessions_updated &&
+          typeof data.session_id === "string" &&
+          typeof data.new_status === "string"
+        ) {
+          dispatch({
+            type: "UPDATE_SESSION_STATUS",
+            payload: { session_id: data.session_id, status: data.new_status },
+          });
+          if (["disconnected", "error"].includes(data.new_status)) {
+            void fetchAll();
+          }
+        } else if (data.project_created && data.project) {
+          dispatch({ type: "ADD_PROJECT", payload: data.project as Project });
+        } else if (data.project_updated && data.project) {
+          dispatch({
+            type: "UPDATE_PROJECT",
+            payload: data.project as Project,
+          });
+        } else if (
+          data.project_deleted &&
+          typeof data.project_id === "string"
+        ) {
+          dispatch({ type: "REMOVE_PROJECT", payload: data.project_id });
+        } else if (data.session_created && data.session) {
+          dispatch({ type: "ADD_SESSION", payload: data.session as Session });
+        } else if (
+          data.task_graphs_updated &&
+          data.project_id &&
+          Array.isArray(data.task_graphs)
+        ) {
+          dispatch({
+            type: "SET_PROJECT_TASK_GRAPHS",
+            payload: {
+              projectId: data.project_id as string,
+              taskGraphs: data.task_graphs as TaskGraph[],
+            },
+          });
+        } else {
+          dispatch({ type: "SET_STATE", payload: data as Partial<AppState> });
         }
-      } else if (data.project_created && data.project) {
-        dispatch({ type: "ADD_PROJECT", payload: data.project as Project });
-      } else if (data.project_updated && data.project) {
-        dispatch({ type: "UPDATE_PROJECT", payload: data.project as Project });
-      } else if (data.project_deleted && typeof data.project_id === "string") {
-        dispatch({ type: "REMOVE_PROJECT", payload: data.project_id });
-      } else if (data.session_created && data.session) {
-        dispatch({ type: "ADD_SESSION", payload: data.session as Session });
-      } else if (data.task_graphs_updated && data.project_id && Array.isArray(data.task_graphs)) {
-        dispatch({
-          type: "SET_PROJECT_TASK_GRAPHS",
-          payload: { projectId: data.project_id as string, taskGraphs: data.task_graphs as TaskGraph[] },
-        });
-      } else {
-        dispatch({ type: "SET_STATE", payload: data as Partial<AppState> });
+      } else if (msg.channel === "tower") {
+        const data = msg.data as Record<string, unknown>;
+        if (data.type === "state_changed") {
+          dispatch({
+            type: "SET_TOWER_DETAIL",
+            payload: {
+              state: data.new_state as string,
+              current_goal: (data.goal as string) ?? null,
+              current_project_id: (data.project_id as string) ?? null,
+            },
+          });
+        } else if (data.type === "tower_session") {
+          dispatch({
+            type: "SET_TOWER_DETAIL",
+            payload: {
+              current_session_id: (data.session_id as string) ?? null,
+              current_project_id: (data.project_id as string) ?? null,
+            },
+          });
+        } else if (data.type === "leader_status") {
+          dispatch({
+            type: "SET_TOWER_DETAIL",
+            payload: {
+              leader_session_id: (data.session_id as string) ?? null,
+            },
+          });
+        } else if (data.type === "progress") {
+          dispatch({
+            type: "SET_TOWER_PROGRESS",
+            payload: {
+              project_id: (data.project_id as string) ?? null,
+              total: (data.total as number) ?? 0,
+              done: (data.done as number) ?? 0,
+              in_progress: (data.in_progress as number) ?? 0,
+              todo: (data.todo as number) ?? 0,
+              progress_pct: (data.progress_pct as number) ?? 0,
+              all_done: (data.all_done as boolean) ?? false,
+              task_states: (data.task_states as Record<string, number>) ?? {},
+              runtime_states:
+                (data.runtime_states as Record<string, number>) ?? {},
+              delivery_states:
+                (data.delivery_states as Record<string, number>) ?? {},
+              blocked: (data.blocked as number) ?? 0,
+              dispatch_unverified: (data.dispatch_unverified as number) ?? 0,
+            },
+          });
+        } else if (data.type === "leader_activity") {
+          dispatch({
+            type: "SET_TOWER_DETAIL",
+            payload: {
+              leader_activity_preview: (data.preview as string) ?? null,
+            },
+          });
+        }
+      } else if (msg.channel === "heartbeat") {
+        const data = msg.data as {
+          session_id: string;
+          health: "alive" | "stale" | "stopped";
+          last_heartbeat_at?: string;
+        };
+        if (data.session_id) {
+          dispatch({
+            type: "UPDATE_HEARTBEAT",
+            payload: {
+              session_id: data.session_id,
+              health: data.health,
+              last_heartbeat_at:
+                data.last_heartbeat_at ?? new Date().toISOString(),
+              registered_at: "",
+              updated_at: new Date().toISOString(),
+            },
+          });
+        }
+      } else if (msg.channel === "failure_logs") {
+        const data = msg.data as Record<string, unknown>;
+        if (data.new) {
+          dispatch({
+            type: "ADD_FAILURE_LOG",
+            payload: data.new as FailureLog,
+          });
+        }
+        if (typeof data.resolved === "string") {
+          dispatch({ type: "RESOLVE_FAILURE_LOG", payload: data.resolved });
+        }
       }
-    } else if (msg.channel === "tower") {
-      const data = msg.data as Record<string, unknown>;
-      if (data.type === "state_changed") {
-        dispatch({
-          type: "SET_TOWER_DETAIL",
-          payload: {
-            state: data.new_state as string,
-            current_goal: (data.goal as string) ?? null,
-            current_project_id: (data.project_id as string) ?? null,
-          },
-        });
-      } else if (data.type === "tower_session") {
-        dispatch({
-          type: "SET_TOWER_DETAIL",
-          payload: {
-            current_session_id: (data.session_id as string) ?? null,
-            current_project_id: (data.project_id as string) ?? null,
-          },
-        });
-      } else if (data.type === "leader_status") {
-        dispatch({
-          type: "SET_TOWER_DETAIL",
-          payload: {
-            leader_session_id: (data.session_id as string) ?? null,
-          },
-        });
-      } else if (data.type === "progress") {
-        dispatch({
-          type: "SET_TOWER_PROGRESS",
-          payload: {
-            project_id: (data.project_id as string) ?? null,
-            total: (data.total as number) ?? 0,
-            done: (data.done as number) ?? 0,
-            in_progress: (data.in_progress as number) ?? 0,
-            todo: (data.todo as number) ?? 0,
-            progress_pct: (data.progress_pct as number) ?? 0,
-            all_done: (data.all_done as boolean) ?? false,
-            task_states: (data.task_states as Record<string, number>) ?? {},
-            runtime_states: (data.runtime_states as Record<string, number>) ?? {},
-            delivery_states: (data.delivery_states as Record<string, number>) ?? {},
-            blocked: (data.blocked as number) ?? 0,
-            dispatch_unverified: (data.dispatch_unverified as number) ?? 0,
-          },
-        });
-      } else if (data.type === "leader_activity") {
-        dispatch({
-          type: "SET_TOWER_DETAIL",
-          payload: {
-            leader_activity_preview: (data.preview as string) ?? null,
-          },
-        });
-      }
-    } else if (msg.channel === "heartbeat") {
-      const data = msg.data as {
-        session_id: string;
-        health: "alive" | "stale" | "stopped";
-        last_heartbeat_at?: string;
-      };
-      if (data.session_id) {
-        dispatch({
-          type: "UPDATE_HEARTBEAT",
-          payload: {
-            session_id: data.session_id,
-            health: data.health,
-            last_heartbeat_at: data.last_heartbeat_at ?? new Date().toISOString(),
-            registered_at: "",
-            updated_at: new Date().toISOString(),
-          },
-        });
-      }
-    } else if (msg.channel === "failure_logs") {
-      const data = msg.data as Record<string, unknown>;
-      if (data.new) {
-        dispatch({ type: "ADD_FAILURE_LOG", payload: data.new as FailureLog });
-      }
-      if (typeof data.resolved === "string") {
-        dispatch({ type: "RESOLVE_FAILURE_LOG", payload: data.resolved });
-      }
-    }
-  }, [fetchAll]);
+    },
+    [fetchAll],
+  );
 
   useWebSocket({
     channels: ["state", "failure_logs", "tower", "heartbeat"],
@@ -468,7 +541,9 @@ export function AppProvider({ children }: AppProviderProps) {
   }, [fetchAll, backendReady]);
 
   return (
-    <AppContext.Provider value={{ state, dispatch, fetchAll, backendReady, backendError }}>
+    <AppContext.Provider
+      value={{ state, dispatch, fetchAll, backendReady, backendError }}
+    >
       {children}
     </AppContext.Provider>
   );

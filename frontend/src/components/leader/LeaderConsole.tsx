@@ -1,11 +1,19 @@
 import { useState, useEffect, useRef } from "react";
 import { api } from "../../utils/api";
-import { useTerminal } from "../../hooks/useTerminal";
+import {
+  TerminalSlot,
+  ExpandTerminalButton,
+} from "../terminal/TerminalWorkspace";
 import { useAppContext } from "../../context/AppContext";
 import StatusBadge from "../common/StatusBadge";
 import ConfirmPopover from "../common/ConfirmPopover";
 import GitHubPanel from "../dashboard/GitHubPanel";
-import type { DeliveryStatusResponse, Leader, LeaderRuntimeHealth, Project } from "../../types";
+import type {
+  DeliveryStatusResponse,
+  Leader,
+  LeaderRuntimeHealth,
+  Project,
+} from "../../types";
 import "./LeaderConsole.css";
 
 interface LeaderConsoleProps {
@@ -17,9 +25,7 @@ interface LeaderConsoleProps {
 
 type Tab = "github";
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "github", label: "GitHub" },
-];
+const TABS: { id: Tab; label: string }[] = [{ id: "github", label: "GitHub" }];
 
 export default function LeaderConsole({
   projectId,
@@ -31,14 +37,17 @@ export default function LeaderConsole({
   const [goal, setGoal] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [deliveryStatus, setDeliveryStatus] = useState<DeliveryStatusResponse | null>(null);
+  const [deliveryStatus, setDeliveryStatus] =
+    useState<DeliveryStatusResponse | null>(null);
   const [health, setHealth] = useState<LeaderRuntimeHealth | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<Tab>("github");
   const autoStarted = useRef(false);
   const userStopped = useRef(false);
 
-  const isTerminalProvider = project?.agent_provider === "claude_code" || project?.agent_provider === "codex";
+  const isTerminalProvider =
+    project?.agent_provider === "claude_code" ||
+    project?.agent_provider === "codex";
 
   const isRunning =
     leader?.status === "planning" || leader?.status === "managing";
@@ -48,11 +57,6 @@ export default function LeaderConsole({
   const terminalChannel = leader?.session_id
     ? `terminal:${leader.session_id}`
     : undefined;
-
-  const { attachRef } = useTerminal({
-    channel: terminalChannel,
-    enabled: (isRunning || (isTerminalProvider && !!terminalChannel)) && !!terminalChannel,
-  });
 
   // Reset auto-start flag when the project changes so Leader
   // can auto-start for a newly navigated-to project.
@@ -65,7 +69,13 @@ export default function LeaderConsole({
   // Respects userStopped ref to prevent re-starting after manual Stop.
   // Note: does NOT require `leader` to exist — handleStart() creates one if needed.
   useEffect(() => {
-    if (isTerminalProvider && isIdle && !loading && !autoStarted.current && !userStopped.current) {
+    if (
+      isTerminalProvider &&
+      isIdle &&
+      !loading &&
+      !autoStarted.current &&
+      !userStopped.current
+    ) {
       autoStarted.current = true;
       void handleStart();
     }
@@ -86,8 +96,15 @@ export default function LeaderConsole({
   async function refreshHealth() {
     setHealthLoading(true);
     try {
-      const res = await api.get<LeaderRuntimeHealth>(`/projects/${projectId}/leader/health`);
-      if (res && !Array.isArray(res) && typeof res === "object" && "runtime_state" in res) {
+      const res = await api.get<LeaderRuntimeHealth>(
+        `/projects/${projectId}/leader/health`,
+      );
+      if (
+        res &&
+        !Array.isArray(res) &&
+        typeof res === "object" &&
+        "runtime_state" in res
+      ) {
         setHealth(res);
       }
     } catch (err) {
@@ -108,7 +125,8 @@ export default function LeaderConsole({
       setDeliveryStatus(res);
       await refreshHealth();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to inspect recovery";
+      const msg =
+        err instanceof Error ? err.message : "Failed to inspect recovery";
       setError(msg);
     } finally {
       setLoading(false);
@@ -148,8 +166,7 @@ export default function LeaderConsole({
       }
       await onRefresh();
     } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to start leader";
+      const msg = err instanceof Error ? err.message : "Failed to start leader";
       setError(msg);
       console.error("Failed to start leader:", err);
     } finally {
@@ -188,13 +205,21 @@ export default function LeaderConsole({
     recommended_action: "none" as const,
     command: null,
   };
-  const leaderHealthState = health?.leader_state ?? health?.kickoff_state.kickoff_state ?? "unknown";
-  const recommendedCommand = health?.recommended_command ?? healthGuidance.command;
+  const leaderHealthState =
+    health?.leader_state ?? health?.kickoff_state.kickoff_state ?? "unknown";
+  const recommendedCommand =
+    health?.recommended_command ?? healthGuidance.command;
 
   return (
     <div className="leader-console" data-testid="leader-console">
       <div className="leader-console__header">
-        <h3>Leader</h3>
+        <h3>
+          <ExpandTerminalButton
+            projectId={projectId}
+            agentId="leader"
+            label="Leader"
+          />
+        </h3>
         <div className="leader-console__controls">
           {leader && <StatusBadge status={leader.status} size="sm" />}
           {!isRunning ? (
@@ -227,10 +252,15 @@ export default function LeaderConsole({
       )}
 
       {deliveryStatus && (
-        <div className="leader-console__error" data-testid="leader-delivery-state">
+        <div
+          className="leader-console__error"
+          data-testid="leader-delivery-state"
+        >
           Delivery state: <strong>{deliveryStatus.delivery_state}</strong>
           {deliveryStatus.message ? ` — ${deliveryStatus.message}` : ""}
-          {deliveryStatus.recovery ? ` Recovery: ${deliveryStatus.recovery}` : ""}
+          {deliveryStatus.recovery
+            ? ` Recovery: ${deliveryStatus.recovery}`
+            : ""}
         </div>
       )}
 
@@ -249,7 +279,9 @@ export default function LeaderConsole({
             <span>Tasks: {health.task_graph_state.total ?? 0}</span>
           </div>
           {health.current_blocker && (
-            <div className="leader-console__health-blocker">Blocker: {health.current_blocker}</div>
+            <div className="leader-console__health-blocker">
+              Blocker: {health.current_blocker}
+            </div>
           )}
           {healthGuidance.recommended_action !== "none" && (
             <div className="leader-console__health-action">
@@ -258,11 +290,19 @@ export default function LeaderConsole({
             </div>
           )}
           <div className="leader-console__health-controls">
-            <button className="btn btn-secondary btn-sm" onClick={refreshHealth} disabled={healthLoading}>
+            <button
+              className="btn btn-secondary btn-sm"
+              onClick={refreshHealth}
+              disabled={healthLoading}
+            >
               {healthLoading ? "Refreshing..." : "Refresh health"}
             </button>
             {healthGuidance.severity === "blocked" && (
-              <button className="btn btn-secondary btn-sm" onClick={handleRecoveryDryRun} disabled={loading}>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={handleRecoveryDryRun}
+                disabled={loading}
+              >
                 Inspect recovery
               </button>
             )}
@@ -294,7 +334,9 @@ export default function LeaderConsole({
 
       {/* Terminal — always keep alive when running */}
       {(isRunning || (isTerminalProvider && !!terminalChannel)) && (
-        <div className="leader-console__terminal" ref={attachRef} />
+        <div className="leader-console__terminal">
+          <TerminalSlot channel={terminalChannel} />
+        </div>
       )}
 
       {/* Tab bar */}
@@ -312,9 +354,7 @@ export default function LeaderConsole({
 
       {/* Tab content */}
       <div className="leader-console__tab-content">
-        {activeTab === "github" && (
-          <GitHubPanel projectId={projectId} />
-        )}
+        {activeTab === "github" && <GitHubPanel projectId={projectId} />}
       </div>
     </div>
   );

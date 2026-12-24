@@ -1,4 +1,4 @@
-import { useTerminal } from "../../hooks/useTerminal";
+import { TerminalSlot } from "../terminal/TerminalWorkspace";
 import type { Session } from "../../types";
 import "./AceTerminal.css";
 
@@ -16,14 +16,13 @@ export default function AceTerminal({ session }: AceTerminalProps) {
   // Keep terminal enabled even for error state so past output remains visible
   const showTerminal = isActive || session.status === "error";
 
-  const { attachRef } = useTerminal({
-    channel: `terminal:${session.id}`,
-    enabled: showTerminal,
-  });
-
   return (
     <div className="ace-terminal" data-testid="ace-terminal">
-      <div className="ace-terminal__view" ref={attachRef} />
+      <div className="ace-terminal__view">
+        <TerminalSlot
+          channel={showTerminal ? `terminal:${session.id}` : undefined}
+        />
+      </div>
     </div>
   );
 }

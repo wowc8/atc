@@ -16,6 +16,25 @@ User → Tower → Leader → Ace
 - **Leader** (one per project): owns context, decomposes goals into task graphs, spawns and manages Aces
 - **Ace** (many per project): task-scoped Claude Code session, executes work, reports via hooks
 
+## Expanded terminal presentation ownership
+
+The persistent frontend shell owns `TerminalWorkspaceProvider`, a channel-keyed
+pool of actual xterm/socket owners. Embedded and expanded `TerminalSlot`s are
+destinations, not independent terminal instances: a stable host moves between
+them and off-screen parking. The original route remains mounted/inert while
+expanded. ResizeObserver refits the moved terminal; expansion does not request
+replacement history or invoke provider/session lifecycle operations.
+
+Pool lifetime follows visited retained records, not every session ever seen:
+retained/stopped Aces keep history until record deletion or app-shell teardown;
+deleted projects/Aces and superseded Tower/Leader identities dispose owners.
+Provider-specific mechanics stay in existing adapters/hooks. Project selection
+uses TanStack Query to refresh `/projects/{id}/manager` and `/aces`, then a scoped
+reducer update; global polling and WebSocket updates remain in AppContext. Failed
+inventory reads retain previous records rather than masquerading as deletion.
+See [decision 021](design_logs/021-expanded-terminal-workspace.md) for lifetime,
+accessibility, retention limits and deterministic browser acceptance scope.
+
 ## Backend Architecture
 
 ### Current release scope
