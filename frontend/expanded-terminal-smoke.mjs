@@ -158,6 +158,33 @@ try {
   const home = page.getByTestId("leader-console").locator(".xterm");
   await expect(home).toHaveCount(1);
   await page.waitForTimeout(200);
+  for (const [role, selector, channel] of [
+    ["Tower", ".tower-panel__terminal", "terminal:tower-session"],
+    ["Leader", ".leader-console__terminal", "terminal:leader-session-alpha"],
+    ["Ace", ".ace-terminal", "terminal:ace-alpha"],
+  ]) {
+    const pane = page.locator(selector).first();
+    await expect(pane.locator(".xterm")).toBeVisible();
+    const before = report.inputs.length;
+    await pane.locator("textarea").fill("BLOCKED-REGULAR");
+    check(`${role} regular view blocks input before click`, report.inputs.length === before);
+    await pane.locator(".terminal-workspace__xterm").click({ position: { x: 80, y: 70 } });
+    await pane.locator("textarea").fill(`REGULAR-${role}`);
+    await expect.poll(() => report.inputs.length).toBe(before + 1);
+    check(`${role} regular click routes only to selected channel`, report.inputs.at(-1).channel === channel);
+    // Exercise the window-blur handler without claiming native desktop focus coverage.
+    await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+    await pane.locator("textarea").fill("BLOCKED-WINDOW-BLUR");
+    await page.waitForTimeout(60);
+    check(`${role} regular window blur revokes input`, report.inputs.length === before + 1 &&
+      await pane.locator(".terminal-workspace__xterm").getAttribute("data-terminal-active") === "false");
+    await pane.locator(".terminal-workspace__xterm").click({ position: { x: 80, y: 70 } });
+    await page.mouse.click(5, 5);
+    await pane.locator("textarea").fill("BLOCKED-OUTSIDE");
+    check(`${role} regular outside click revokes input`, report.inputs.length === before + 1);
+  }
+  report.regularInputs = [...report.inputs];
+  report.inputs.length = 0;
   await home.evaluate((e) => {
     window.originalLeader = e;
   });
@@ -172,9 +199,29 @@ try {
     .getByRole("button", { name: "Expand Leader", exact: true })
     .scrollIntoViewIfNeeded();
   const routeScrollBefore = await projectScroll.evaluate((e) => e.scrollTop);
+  const leaderViewport = home.locator(".xterm-viewport");
+  await leaderViewport.evaluate((e) => { e.scrollTop = 1000; });
+  await page.waitForTimeout(150);
+  const manualAnchor = await leaderViewport.evaluate((e) => e.scrollTop);
+  const anchorText = await home.locator(".xterm-rows > div").first().textContent();
   await page
     .getByRole("button", { name: "Expand Leader", exact: true })
     .click();
+  await expect(region().getByRole("tabpanel")).toBeVisible();
+  await page.waitForTimeout(150);
+  report.manualAnchor = {
+    before: manualAnchor,
+    expanded: await region().locator(".xterm-viewport").evaluate(e => e.scrollTop),
+    beforeText: anchorText,
+    expandedText: await region().locator(".xterm-rows > div").first().textContent(),
+  };
+  check("manual history anchor survives expansion", Math.abs(report.manualAnchor.expanded - manualAnchor) < 20 && report.manualAnchor.expandedText === anchorText);
+  await page.getByRole("button", { name: "Restore view" }).click();
+  await page.waitForTimeout(150);
+  report.manualAnchor.restored = await leaderViewport.evaluate(e => e.scrollTop);
+  report.manualAnchor.restoredText = await home.locator(".xterm-rows > div").first().textContent();
+  check("manual history anchor survives restore", Math.abs(report.manualAnchor.restored - manualAnchor) < 20 && report.manualAnchor.restoredText === anchorText);
+  await page.getByRole("button", { name: "Expand Leader", exact: true }).click();
   await expect(region().getByRole("tabpanel")).toBeVisible();
   check(
     "Leader directly selected, original route unchanged",
@@ -264,6 +311,10 @@ try {
       (e) => Math.abs(e.scrollHeight - e.clientHeight - e.scrollTop) < 20,
     ),
   );
+  const inputBeforeActivation = report.inputs.length;
+  await region().locator("textarea").fill("BLOCKED-BEFORE-CLICK");
+  check("expanded programmatic input blocked before click", report.inputs.length === inputBeforeActivation);
+  await region().locator(".terminal-workspace__xterm").click({ position: { x: 100, y: 80 } });
   await region().locator("textarea").fill("UNSENT-DRAFT");
   const readsBeforeBeta = report.reads.length;
   betaBrowsed = true;
@@ -288,6 +339,13 @@ try {
       .locator(".xterm")
       .evaluate((e) => e === window.originalAce),
   );
+  const inputBeforeRestoreClick = report.inputs.length;
+  await page.keyboard.type("BLOCKED-AFTER-SWITCH");
+  check("switching projects does not focus or authorize restored terminal", report.inputs.length === inputBeforeRestoreClick &&
+    await region().locator(".terminal-workspace__xterm").getAttribute("data-terminal-active") === "false");
+  check("parked terminal has no keyboard focus", await page.locator(".terminal-workspace__parking textarea:focus").count() === 0);
+  check("parked terminals have no input authorization", await page.locator('.terminal-workspace__parking [data-terminal-active="true"]').count() === 0);
+  await region().locator(".terminal-workspace__xterm").click({ position: { x: 100, y: 80 } });
   await region().locator("textarea").pressSequentially("-CONTINUED");
   await page.waitForTimeout(100);
   await screenshot("ace-draft-restored");

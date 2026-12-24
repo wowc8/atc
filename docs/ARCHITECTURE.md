@@ -44,6 +44,13 @@ without discarding unrelated inventory progress. Fresh successful
 inventories remain authoritative for deletion; cached query data is not replayed.
 See [decision 021](design_logs/021-expanded-terminal-workspace.md) for lifetime,
 accessibility, retention limits and deterministic browser acceptance scope.
+All role terminals require an intentional inside pointer click before accepting
+xterm input; outside interaction and host moves revoke activation. Wheel input
+stays within the terminal even while typing is inactive. Initial asynchronous
+history hydration lands at the latest prompt; subsequent output/reconnect and
+expanded restore preserve manual scroll anchors. These are shared hook/CSS
+contracts, not backend/session lifecycle changes. See
+[decision 023](design_logs/023-terminal-pointer-activation.md).
 
 ## Backend Architecture
 

@@ -22,6 +22,7 @@ const probes = vi.hoisted(() => ({
   onMessage: (_message: WsMessage) => {},
   created: [] as string[],
   disposed: [] as string[],
+  deactivate: vi.fn(),
 }));
 vi.mock("../../hooks/useBackendReady", () => ({
   useBackendReady: () => ({ ready: true, error: null }),
@@ -44,6 +45,7 @@ vi.mock("../../hooks/useTerminal", () => ({
       };
     }, [channel]);
     return {
+      deactivate: probes.deactivate,
       attachRef: (node: HTMLDivElement | null) => {
         if (node) node.dataset.channel = channel;
       },
