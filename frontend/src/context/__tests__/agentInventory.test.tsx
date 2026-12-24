@@ -216,7 +216,8 @@ describe("shared global/workspace inventory freshness", () => {
       oldAces.resolve([]);
       oldManager.resolve(leader);
     });
-    expect(context.state.sessions.map((s) => s.id)).toEqual(["a1", "a-new"]);
+    // The unchanged old Ace is deleted; only the newer live creation is protected.
+    expect(context.state.sessions.map((s) => s.id)).toEqual(["a-new"]);
     expect(context.state.leaders.p1).toEqual(newLeader);
     expect(view.container.contains(aceHost)).toBe(true);
     expect(view.container.contains(leaderHost)).toBe(true);

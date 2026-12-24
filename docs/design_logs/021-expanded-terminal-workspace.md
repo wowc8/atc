@@ -48,15 +48,24 @@ identities rather than leaking sockets, WebGL contexts and history buffers.
 The workspace does not rely solely on globally preloaded fixtures: selecting a
 project mounts a keyed TanStack Query for those same two read-only endpoints,
 refetches even cached projects on entry, and refreshes every 15 seconds while
-selected. Both paths use the same request-start token and per-project revision
-protocol. A reducer revision advances for relevant session, leader, and project
-membership updates (including WebSocket snapshots and accepted inventory responses).
-Only the latest request can publish, and only while its start revision is still
-current. This prevents late reads from deleting newer Aces, reverting Leader
-identity, or disposing their terminal owners; unrelated projects do not invalidate
-each other. Cached query results are never republished: only actual requests may
-dispatch inventory responses. Fresh successful reads still authoritatively delete
-missing records.
+selected. Both paths use shared request IDs, with independent last-applied
+watermarks for Ace and Leader inventories. Starting a newer request does not
+invalidate a pending completion: repeated overlapping polls still make progress
+when response latency exceeds the polling interval. A newer successful completion
+supersedes older responses only for its own resource; failures do not advance that
+resource's watermark.
+
+Each BEGIN captures reducer-owned live revisions for project membership, Leader,
+and individual session IDs (including deletion tombstones). Completions preserve
+only entities changed by live/non-inventory actions since their own BEGIN, while
+merging and authoritatively deleting unchanged Aces. Leader reconciliation uses
+its own revision, so continuous Ace activity cannot starve Leader replacement or
+deletion. Inventory completions do not advance live revisions: request watermarks
+order them without causing overlapping reads to invalidate each other. Project
+removal/recreation invalidates pre-removal requests; completed request snapshots
+are released. This protects newer identities and terminal owners without
+retaining unrelated stale records. Cached query results are never republished:
+only actual requests may dispatch inventory responses.
 
 The scoped action independently publishes successful endpoint inventories without
 replacing other projects or non-Ace roles. Missing manager (`null` or HTTP 404)
@@ -85,7 +94,15 @@ the provider interaction, not to workspace dismissal.
   Regression coverage also exercises manager 404/500, independent endpoint
   success/failure, batched WebSocket creation/Leader replacement versus late
   inventories (preserving terminal DOM/owners), fresh deletion disposal, and
-  overlapping global/workspace reads in both orderings.
+  overlapping global/workspace reads in both orderings. Liveness regressions
+  model repeated 15-second-poll/16-second-response overlap, continuous Ace status
+  activity with Leader replacement/deletion, selective Ace merge/deletion with
+  live tombstones, independent success watermarks, and project recreation.
+- Freshness follow-up validation: all 232 frontend tests (30 files), production
+  TypeScript/Vite build, formatting checks, and all 28 deterministic browser checks
+  passed. Existing test-harness `act`/canvas/localStorage warnings and Vite's large
+  chunk warning remain. ESLint could not run because the repository has no ESLint
+  9 flat configuration; this is not claimed as a lint pass.
 - `frontend/expanded-terminal-smoke.mjs`: actual app + actual pooled xterm with
   deterministic mocked REST/WebSocket. Beta has no agents in the initial global
   load; only a fresh selection read reveals them. Assert both tab-row overflow,

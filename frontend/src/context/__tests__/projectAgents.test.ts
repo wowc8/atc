@@ -75,7 +75,7 @@ describe("project agent refresh", () => {
     ).toBe(initialState);
   });
 
-  it("rejects an older response even while the newest request is still pending", () => {
+  it("accepts a completion while a newer request is pending, then accepts the newer completion", () => {
     let state = reducer(
       {
         ...initialState,
@@ -92,21 +92,21 @@ describe("project agent refresh", () => {
       type: "BEGIN_PROJECT_AGENTS",
       payload: { projectId: "p1", requestId: 2 },
     });
-    expect(
-      reducer(state, {
-        type: "SET_PROJECT_AGENTS",
-        payload: { projectId: "p1", requestId: 1, sessions: [], leader: null },
-      }),
-    ).toBe(state);
+    state = reducer(state, {
+      type: "SET_PROJECT_AGENTS",
+      payload: { projectId: "p1", requestId: 1, sessions: [], leader: null },
+    });
+    expect(state.sessions).toEqual([]);
+    expect(state.leaders.p1).toBeUndefined();
     const fresh = reducer(state, {
       type: "SET_PROJECT_AGENTS",
-      payload: { projectId: "p1", requestId: 2, sessions: [], leader: null },
+      payload: { projectId: "p1", requestId: 2, sessions: [session], leader },
     });
-    expect(fresh.sessions).toEqual([]);
-    expect(fresh.leaders.p1).toBeUndefined();
+    expect(fresh.sessions).toEqual([session]);
+    expect(fresh.leaders.p1).toEqual(leader);
   });
 
-  it("invalidates on live status changes but not unrelated project updates", () => {
+  it("preserves live status changes without invalidating unrelated project updates", () => {
     let state = reducer(
       { ...initialState, projects: [project], sessions: [session] },
       {
@@ -131,11 +131,11 @@ describe("project agent refresh", () => {
       type: "UPDATE_SESSION_STATUS",
       payload: { session_id: "a1", status: "error" },
     });
-    expect(
-      reducer(state, {
-        type: "SET_PROJECT_AGENTS",
-        payload: { projectId: "p1", requestId: 1, sessions: [] },
-      }),
-    ).toBe(state);
+    const reconciled = reducer(state, {
+      type: "SET_PROJECT_AGENTS",
+      payload: { projectId: "p1", requestId: 1, sessions: [] },
+    });
+    expect(reconciled.sessions).toEqual(state.sessions);
+    expect(reconciled.agentInventory?.p1?.requests).toEqual({});
   });
 });

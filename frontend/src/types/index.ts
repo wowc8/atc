@@ -296,16 +296,26 @@ export interface LeaderRuntimeHealth {
   operator_guidance: RuntimeOperatorGuidance;
 }
 
-export interface AppState {
-  /** Client-only ordering for REST inventories versus live identity updates. */
-  agentInventory?: Record<
-    string,
+export interface AgentInventoryState {
+  projectRevision: number;
+  leaderRevision: number;
+  /** Includes tombstones so a late read cannot resurrect a removed Ace. */
+  sessionRevisions: Record<string, number>;
+  appliedSessions: number;
+  appliedLeader: number;
+  requests: Record<
+    number,
     {
-      revision: number;
-      requestId?: number;
-      requestRevision?: number;
+      projectRevision: number;
+      leaderRevision: number;
+      sessionRevisions: Record<string, number>;
     }
   >;
+}
+
+export interface AppState {
+  /** Client-only live revisions and per-resource applied-request ordering. */
+  agentInventory?: Record<string, AgentInventoryState>;
   projects: Project[];
   leaders: Record<string, Leader>;
   sessions: Session[];

@@ -8,6 +8,7 @@ import {
 } from "react";
 import type {
   AppState,
+  AgentInventoryState,
   Project,
   Leader,
   Session,
@@ -145,18 +146,28 @@ type Action =
       payload: { projectId: string; taskGraphs: TaskGraph[] };
     };
 
+const emptyInventory = (): AgentInventoryState => ({
+  projectRevision: 0,
+  leaderRevision: 0,
+  sessionRevisions: {},
+  appliedSessions: 0,
+  appliedLeader: 0,
+  requests: {},
+});
+
 export function reducer(state: AppState, action: Action): AppState {
   const next = reduceState(state, action);
   if (
     next === state ||
     action.type === "BEGIN_PROJECT_AGENTS" ||
+    action.type === "SET_PROJECT_AGENTS" ||
     (next.projects === state.projects &&
       next.leaders === state.leaders &&
       next.sessions === state.sessions)
   )
     return next;
-  // Track relevant changes in the reducer, not a render-time ref: batched WS and
-  // HTTP actions must see each other's revisions before React commits a render.
+  // Only live/non-inventory changes advance revisions. Inventory completions use
+  // applied watermarks instead, so an earlier completion cannot starve a later one.
   const ids = new Set([
     ...state.projects.map((p) => p.id),
     ...next.projects.map((p) => p.id),
@@ -167,18 +178,31 @@ export function reducer(state: AppState, action: Action): AppState {
   ]);
   const agentInventory = { ...state.agentInventory };
   for (const id of ids) {
-    const before = state.sessions.filter((s) => s.project_id === id);
-    const after = next.sessions.filter((s) => s.project_id === id);
-    if (
-      state.projects.some((p) => p.id === id) !==
-        next.projects.some((p) => p.id === id) ||
-      state.leaders[id] !== next.leaders[id] ||
-      before.length !== after.length ||
-      before.some((s, i) => s !== after[i])
-    ) {
-      const previous = agentInventory[id] ?? { revision: 0 };
-      agentInventory[id] = { ...previous, revision: previous.revision + 1 };
+    const previous = agentInventory[id] ?? emptyInventory();
+    const sessionRevisions = { ...previous.sessionRevisions };
+    const before = new Map(
+      state.sessions.filter((s) => s.project_id === id).map((s) => [s.id, s]),
+    );
+    const after = new Map(
+      next.sessions.filter((s) => s.project_id === id).map((s) => [s.id, s]),
+    );
+    for (const sessionId of new Set([...before.keys(), ...after.keys()])) {
+      if (before.get(sessionId) !== after.get(sessionId))
+        sessionRevisions[sessionId] = (sessionRevisions[sessionId] ?? 0) + 1;
     }
+    agentInventory[id] = {
+      ...previous,
+      projectRevision:
+        previous.projectRevision +
+        Number(
+          state.projects.some((p) => p.id === id) !==
+            next.projects.some((p) => p.id === id),
+        ),
+      leaderRevision:
+        previous.leaderRevision +
+        Number(state.leaders[id] !== next.leaders[id]),
+      sessionRevisions,
+    };
   }
   return { ...next, agentInventory };
 }
@@ -187,53 +211,76 @@ function reduceState(state: AppState, action: Action): AppState {
   switch (action.type) {
     case "BEGIN_PROJECT_AGENTS": {
       const { projectId, requestId } = action.payload;
-      const previous = state.agentInventory?.[projectId] ?? { revision: 0 };
+      const previous = state.agentInventory?.[projectId] ?? emptyInventory();
       return {
         ...state,
         agentInventory: {
           ...state.agentInventory,
           [projectId]: {
             ...previous,
-            requestId,
-            requestRevision: previous.revision,
+            requests: {
+              ...previous.requests,
+              [requestId]: {
+                projectRevision: previous.projectRevision,
+                leaderRevision: previous.leaderRevision,
+                sessionRevisions: previous.sessionRevisions,
+              },
+            },
           },
         },
       };
     }
     case "SET_PROJECT_AGENTS": {
       const { projectId, requestId, leader, sessions } = action.payload;
-      const request = state.agentInventory?.[projectId];
-      // Only the latest request may publish, and only if no relevant live or
-      // inventory update has happened since it started. Absence remains evidence
-      // of deletion only for a fresh successful response.
+      const inventory = state.agentInventory?.[projectId];
+      const request = inventory?.requests[requestId];
+      if (!inventory || !request) return state;
+      const requests = { ...inventory.requests };
+      delete requests[requestId];
+      const nextInventory = { ...inventory, requests };
+      const result = {
+        ...state,
+        agentInventory: { ...state.agentInventory, [projectId]: nextInventory },
+      };
       if (
         !state.projects.some((project) => project.id === projectId) ||
-        request?.requestId !== requestId ||
-        request.requestRevision !== request.revision
+        request.projectRevision !== inventory.projectRevision
       )
-        return state;
-      const leaders = { ...state.leaders };
-      if (leader) leaders[projectId] = leader;
-      else if (leader === null) delete leaders[projectId];
-      return {
-        ...state,
-        leaders: leader === undefined ? state.leaders : leaders,
-        sessions:
-          sessions === undefined
-            ? state.sessions
-            : [
-                ...state.sessions.filter(
-                  (session) =>
-                    session.project_id !== projectId ||
-                    session.session_type !== "ace",
-                ),
-                ...sessions.filter(
-                  (session) =>
-                    session.project_id === projectId &&
-                    session.session_type === "ace",
-                ),
-              ],
-      };
+        return result;
+
+      // Starting another read is not evidence of freshness. Only successful
+      // applied inventories supersede older reads, independently per resource.
+      if (leader !== undefined && requestId > inventory.appliedLeader) {
+        nextInventory.appliedLeader = requestId;
+        if (request.leaderRevision === inventory.leaderRevision) {
+          result.leaders = { ...state.leaders };
+          if (leader) result.leaders[projectId] = leader;
+          else delete result.leaders[projectId];
+        }
+      }
+      if (sessions !== undefined && requestId > inventory.appliedSessions) {
+        nextInventory.appliedSessions = requestId;
+        const unchanged = (id: string) =>
+          (request.sessionRevisions[id] ?? 0) ===
+          (inventory.sessionRevisions[id] ?? 0);
+        // Preserve only entities changed since BEGIN (including deletion
+        // tombstones). Unchanged entities can be refreshed/deleted immediately.
+        result.sessions = [
+          ...state.sessions.filter(
+            (session) =>
+              session.project_id !== projectId ||
+              session.session_type !== "ace" ||
+              !unchanged(session.id),
+          ),
+          ...sessions.filter(
+            (session) =>
+              session.project_id === projectId &&
+              session.session_type === "ace" &&
+              unchanged(session.id),
+          ),
+        ];
+      }
+      return result;
     }
     case "SET_STATE":
       return { ...state, ...action.payload };

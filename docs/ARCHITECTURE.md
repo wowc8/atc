@@ -33,9 +33,14 @@ uses TanStack Query to refresh `/projects/{id}/manager` and `/aces`, then a scop
 reducer update; global polling and WebSocket updates remain in AppContext. Failed
 inventory reads retain previous records rather than masquerading as deletion.
 Both refresh paths independently accept successful Ace/manager reads and normalize
-manager HTTP 404 to absence. Shared request-start tokens and per-project reducer
-revisions reject stale inventories after live updates or newer requests, protecting
-new session identities and their pooled terminal/history owners. Fresh successful
+manager HTTP 404 to absence. Independent Ace/Leader last-applied request watermarks
+allow overlapping polls to progress without accepting out-of-order regressions.
+Each request captures live per-entity revisions/tombstones: changed entities are
+preserved while unchanged records are merged/deleted. Leader revisions are
+independent of Ace activity, and inventory completions do not advance live
+revisions. Project membership revisions also reject pre-removal requests after
+recreation. These guards protect new identities and pooled terminal/history owners
+without discarding unrelated inventory progress. Fresh successful
 inventories remain authoritative for deletion; cached query data is not replayed.
 See [decision 021](design_logs/021-expanded-terminal-workspace.md) for lifetime,
 accessibility, retention limits and deterministic browser acceptance scope.
