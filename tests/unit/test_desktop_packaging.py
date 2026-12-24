@@ -2,6 +2,7 @@
 
 import json
 import os
+import plistlib
 import shutil
 import subprocess
 import tomllib
@@ -29,6 +30,16 @@ def test_tauri_graph_and_bundle_configuration() -> None:
     assert config["bundle"]["active"] is True
     assert config["bundle"]["macOS"]["signingIdentity"] == "-"
     assert all(icon.endswith(".png") for icon in config["bundle"]["icon"])
+
+
+def test_macos_python_loader_entitlement_is_bundle_scoped() -> None:
+    config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())
+    macos = config["bundle"]["macOS"]
+    assert macos["hardenedRuntime"] is True
+    assert macos["entitlements"] == "entitlements.plist"
+    entitlements = plistlib.loads((ROOT / "src-tauri" / macos["entitlements"]).read_bytes())
+    # No JIT, unsigned-executable-memory, DYLD environment, or debugger exceptions.
+    assert entitlements == {"com.apple.security.cs.disable-library-validation": True}
 
 
 @pytest.mark.parametrize(

@@ -21,7 +21,11 @@
   },
   "bundle": {
     "active": true,
-    "macOS": { "signingIdentity": "-" },
+    "macOS": {
+      "signingIdentity": "-",
+      "hardenedRuntime": true,
+      "entitlements": "entitlements.plist"
+    },
     "createUpdaterArtifacts": false,
     "externalBin": ["binaries/atc-server"],
     "icon": [

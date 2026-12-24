@@ -84,7 +84,10 @@ to the startup gate, and stops its child on normal application exit. See
 [desktop runtime policy](design_logs/016-desktop-backend-home.md).
 Desktop packaging shares a native-only sidecar recipe between local builds and
 CI, locks the coherent Tauri dependency graph, and bundles with PNG-derived icons
-and macOS ad-hoc signing before DMG creation. See
+and macOS ad-hoc signing before DMG creation. Hardened runtime remains enabled;
+a bundle-scoped library-validation entitlement allows PyInstaller's extracted
+ad-hoc Python libraries to load (applied to shell and sidecar by the pinned bundler).
+No host security settings are changed. See
 [packaging inputs and trust limits](design_logs/022-reproducible-desktop-packaging.md).
 
 ### Domain Layer

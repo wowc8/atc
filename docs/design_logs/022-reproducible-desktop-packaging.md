@@ -28,6 +28,27 @@ not Developer ID signing or notarization and does not establish Gatekeeper trust
 A future signed distribution may override this setting with its authorized
 Developer ID identity and credentials.
 
+## macOS embedded Python signing
+
+Deep strict signature verification alone did not prove runtime loadability: the
+ad-hoc signed sidecar carried the hardened-runtime flag, but no entitlements.
+PyInstaller's extracted Python library has no matching Team ID, so macOS rejected
+`dlopen` before Python could import ATC. Keep `hardenedRuntime: true` and supply
+`entitlements.plist` through the tracked Tauri bundle configuration. Its sole key
+is `com.apple.security.cs.disable-library-validation`, required for the extracted
+Python shared library and extension modules in this ad-hoc onefile build.
+
+This is a per-signed-process exception, not a host-wide security change. The pinned
+Tauri bundler 2.11.1 uses one entitlement file for all signing targets, so both the
+ATC shell and sidecar receive it; it is not sidecar-only. No SIP/Gatekeeper changes,
+JIT/unsigned executable memory, DYLD environment or debugging entitlements are
+added. The exception permits other libraries in those processes too, so a future
+Developer ID distribution should evaluate signing all embedded Python libraries
+with its identity and removing the exception. PyInstaller-only entitlements would
+be overwritten by Tauri's final nested signing. Do not manually re-sign the final
+app/DMG or substitute a source backend for native acceptance. Existing process-group
+shutdown logic is unchanged.
+
 ## Repeatable local command
 
 Install application/PyInstaller dependencies into an isolated virtualenv and
