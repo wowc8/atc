@@ -59,8 +59,10 @@ function PooledTerminal({
 }) {
   const [host] = useState(() => document.createElement("div"));
   const parking = useRef<HTMLDivElement>(null);
-  const { attachRef } = useTerminal({ channel });
+  const { attachRef, deactivate } = useTerminal({ channel });
   useLayoutEffect(() => {
+    // Presentation changes do not carry keyboard authorization along.
+    deactivate();
     host.className = "terminal-workspace__host";
     const target = [...targets].sort((a, b) => b.priority - a.priority)[0];
     if (target) {
@@ -73,7 +75,7 @@ function PooledTerminal({
       host.style.height = `${bounds.height || 400}px`;
       parking.current?.appendChild(host);
     }
-  }, [host, targets]);
+  }, [host, targets, deactivate]);
   useEffect(() => () => host.remove(), [host]);
   return (
     <>

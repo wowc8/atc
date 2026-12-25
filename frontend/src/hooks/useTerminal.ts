@@ -2,6 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import "./terminalInteraction.css";
 import {
   acceptTerminalFrame,
   TERMINAL_SCROLLBACK_LINES,
@@ -59,6 +60,28 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   const termOpenRef = useRef(false);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const fitFrameRef = useRef<number | null>(null);
+  const activeRef = useRef(false);
+  // Only bootstrap may explicitly position at the prompt. Pointer scrolling
+  // cancels this even if the first asynchronous write has not finished yet.
+  const initialPromptRef = useRef(true);
+
+  const deactivate = useCallback(() => {
+    activeRef.current = false;
+    const term = termRef.current;
+    if (term) {
+      term.options.disableStdin = true;
+      term.blur();
+    }
+    containerRef.current?.setAttribute("data-terminal-active", "false");
+  }, []);
+
+  const canAcceptInput = useCallback(() => {
+    const el = containerRef.current;
+    if (!activeRef.current || !el || el.closest("[inert], [aria-hidden='true']")) return false;
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 &&
+      rect.top < window.innerHeight && getComputedStyle(el).visibility !== "hidden";
+  }, []);
 
   const sendTerminalResize = useCallback((term: Terminal) => {
     const ws = wsRef.current;
@@ -83,11 +106,20 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     const fit = fitRef.current;
     const term = termRef.current;
     if (!fit || !term || !containerRef.current) return;
+    // xterm's row resize otherwise moves a scrolled-up viewport by the row
+    // delta. A marker also follows line reflow when the pane width changes.
+    const buffer = term.buffer.active;
+    const anchor = !isTerminalViewportAtBottom(term)
+      ? term.registerMarker(buffer.viewportY - buffer.baseY - buffer.cursorY)
+      : undefined;
     try {
       fit.fit();
+      if (anchor && !anchor.isDisposed) term.scrollToLine(anchor.line);
       sendTerminalResize(term);
     } catch {
       // Terminal renderer may not be fully initialized
+    } finally {
+      anchor?.dispose();
     }
   }, [sendTerminalResize]);
 
@@ -104,13 +136,19 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   const writeToTerminal = useCallback((term: Terminal, data: string) => {
     try {
       // xterm preserves a scrolled-up viewport and follows at the bottom itself.
-      // A queued completion callback must not override a user's later scroll.
-      term.write(data);
+      // Only initial hydration is positioned explicitly. Wheel intent cancels
+      // even that callback; subsequent output uses xterm's own bottom follow.
+      term.write(data, () => {
+        if (term !== termRef.current || !initialPromptRef.current) return;
+        initialPromptRef.current = false;
+        fitTerminal();
+        term.scrollToBottom();
+      });
     } catch {
       // If xterm is between open/renderer states, retry after attach settles.
       pendingWritesRef.current.push(data);
     }
-  }, []);
+  }, [fitTerminal]);
 
   const flushPendingWrites = useCallback(() => {
     const term = termRef.current;
@@ -131,6 +169,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     if (!enabled) return;
 
     const term = new Terminal({
+      disableStdin: true,
       cursorBlink: true,
       fontSize: 13,
       fontFamily:
@@ -159,6 +198,34 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     termRef.current = term;
     fitRef.current = fit;
 
+    const pointer = (event: PointerEvent) => {
+      if (!event.isTrusted) return;
+      const el = containerRef.current;
+      if (!el?.contains(event.target as Node) || event.button !== 0 ||
+          el.closest("[inert], [aria-hidden='true']")) {
+        deactivate();
+        return;
+      }
+      activeRef.current = true;
+      term.options.disableStdin = false;
+      el.setAttribute("data-terminal-active", "true");
+      term.focus();
+    };
+    const focus = (event: FocusEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) deactivate();
+    };
+    const wheel = (event: WheelEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) return;
+      initialPromptRef.current = false;
+      // xterm handles the wheel first; cancel the browser's outer default
+      // action even at boundaries and before typing activation.
+      event.preventDefault();
+    };
+    document.addEventListener("pointerdown", pointer, true);
+    document.addEventListener("focusin", focus);
+    document.addEventListener("wheel", wheel, { passive: false });
+    window.addEventListener("blur", deactivate);
+
     // If container already mounted, open immediately. Mark the terminal as
     // writable only after xterm has had a chance to initialize dimensions.
     if (containerRef.current) {
@@ -182,6 +249,12 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     }
 
     return () => {
+      document.removeEventListener("pointerdown", pointer, true);
+      document.removeEventListener("focusin", focus);
+      document.removeEventListener("wheel", wheel);
+      window.removeEventListener("blur", deactivate);
+      deactivate();
+      initialPromptRef.current = true;
       if (fitFrameRef.current !== null) {
         cancelAnimationFrame(fitFrameRef.current);
         fitFrameRef.current = null;
@@ -195,7 +268,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
       pendingWritesRef.current = [];
       cursorRef.current = null;
     };
-  }, [enabled, fitTerminal, flushPendingWrites, scheduleFit]);
+  }, [enabled, fitTerminal, flushPendingWrites, scheduleFit, deactivate]);
 
   // Fit on browser resize. Container-level resize is handled in attachRef via
   // ResizeObserver so flex split dragging also refits the xterm dimensions.
@@ -218,7 +291,9 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
       cursorChannelRef.current = channel;
       cursorRef.current = null;
       pendingWritesRef.current = [];
-      if (termRef.current) writeToTerminal(termRef.current, "\x1bc");
+      initialPromptRef.current = true;
+      deactivate();
+      if (termRef.current && termOpenRef.current) termRef.current.write("\x1bc");
     }
     let cancelled = false;
     let recovering = false;
@@ -335,7 +410,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [channel, enabled, sendTerminalResize, writeToTerminal]);
+  }, [channel, enabled, sendTerminalResize, writeToTerminal, deactivate]);
 
   // Handle user input → send to backend via WebSocket
   useEffect(() => {
@@ -344,6 +419,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
     if (!term) return;
 
     const dataDisposable = term.onData((data) => {
+      if (!canAcceptInput()) return;
       const ws = wsRef.current;
       if (ws?.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ channel, data }));
@@ -368,13 +444,15 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
       dataDisposable.dispose();
       resizeDisposable.dispose();
     };
-  }, [channel, enabled]);
+  }, [channel, enabled, canAcceptInput]);
 
   // Ref callback for container div — handles initial open and re-attach
   // after the container is re-mounted (e.g. minimize → restore).
   const attachRef = useCallback(
     (el: HTMLDivElement | null) => {
+      deactivate();
       containerRef.current = el;
+      el?.setAttribute("data-terminal-active", "false");
       if (!el) {
         resizeObserverRef.current?.disconnect();
         resizeObserverRef.current = null;
@@ -415,7 +493,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
         });
       }
     },
-    [fitTerminal, flushPendingWrites, scheduleFit, sendTerminalResize],
+    [fitTerminal, flushPendingWrites, scheduleFit, sendTerminalResize, deactivate],
   );
 
   const writeLine = useCallback((text: string) => {
@@ -457,6 +535,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
   );
 
   return {
+    deactivate,
     attachRef,
     terminal: termRef,
     writeLine,

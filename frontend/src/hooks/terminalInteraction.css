@@ -1,0 +1,29 @@
+/* Shared by embedded, expanded and standalone terminal owners. */
+[data-terminal-active] {
+  position: relative;
+  overscroll-behavior: contain;
+  box-shadow: inset 0 0 0 1px transparent;
+}
+[data-terminal-active="true"] {
+  box-shadow: inset 0 0 0 1px #58a6ff99;
+}
+[data-terminal-active]::after {
+  content: "Click to type";
+  position: absolute;
+  right: 8px;
+  top: 4px;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font: 10px/1.4 system-ui, sans-serif;
+  color: #9ca3af;
+  background: #0d1117e6;
+  pointer-events: none;
+}
+[data-terminal-active="true"]::after {
+  content: "Input active";
+  color: #79b8ff;
+}
+[data-terminal-active] .xterm-viewport {
+  overscroll-behavior: contain;
+}

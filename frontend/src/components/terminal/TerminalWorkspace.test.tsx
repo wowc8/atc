@@ -14,6 +14,7 @@ const probes = vi.hoisted(() => ({
   disposed: [] as string[],
   patch: {} as Record<string, unknown>,
   dispatch: vi.fn(),
+  deactivate: vi.fn(),
   get: vi.fn(async () => null),
 }));
 vi.mock("../../utils/api", async (load) => ({
@@ -29,6 +30,7 @@ vi.mock("../../hooks/useTerminal", () => ({
       };
     }, [channel]);
     return {
+      deactivate: probes.deactivate,
       attachRef: (node: HTMLDivElement | null) => {
         if (node) node.dataset.channel = channel;
       },
@@ -98,6 +100,7 @@ describe("expanded terminal workspace", () => {
     probes.disposed.length = 0;
     probes.get.mockClear();
     probes.dispatch.mockClear();
+    probes.deactivate.mockClear();
   });
   it("moves the same terminal DOM, remembers project agent, and restores the mounted route", async () => {
     probes.created.length = 0;
@@ -106,7 +109,9 @@ describe("expanded terminal workspace", () => {
     const original = view.container.querySelector(
       '[data-channel="terminal:a1"]',
     );
+    const beforeMove = probes.deactivate.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Expand Ace One" }));
+    expect(probes.deactivate.mock.calls.length).toBeGreaterThan(beforeMove);
     const workspace = screen.getByRole("region", {
       name: "Expanded terminal workspace",
     });
@@ -126,8 +131,10 @@ describe("expanded terminal workspace", () => {
     expect(
       screen.getByRole("tab", { name: "Ace One · working" }),
     ).toHaveAttribute("aria-selected", "true");
+    const beforeRestore = probes.deactivate.mock.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Restore view" }));
     expect(screen.getByTestId("original-route").contains(original)).toBe(true);
+    expect(probes.deactivate.mock.calls.length).toBeGreaterThan(beforeRestore);
     expect(screen.getByLabelText("Route draft")).toHaveValue("keep this");
     expect(probes.created.filter((c) => c === "terminal:a1")).toHaveLength(1);
     expect(probes.disposed).toHaveLength(0);
