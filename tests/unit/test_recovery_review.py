@@ -83,6 +83,12 @@ async def test_review_zero_runtime_persistent_identity_inventory(home, monkeypat
             identities.append(report["health"])
             assert report["health"]["mode"] == "review"
             assert report["health"]["runtime_enabled"] is False
+            readiness = client.get("/api/readiness")
+            assert readiness.status_code == 503
+            owner = readiness.json()
+            query = {k: owner[k] for k in ("instance_id", "generation")}
+            assert client.get("/api/readiness", params=query).json()["ready"] is True
+            assert owner["runtime_enabled"] is False
             assert report["tables"]["tower_memory"]["row_count"] == 1
             assert report["projects"][0]["repository_availability"] == "not_checked"
             assert report["context"][0]["availability"] == "external_not_checked"
@@ -101,7 +107,7 @@ async def test_every_normal_route_and_method_denied_and_ws_closed(home, monkeypa
     # Construct (but never start) normal app to enumerate its entire route surface.
     monkeypatch.delenv("ATC_HOME")
     monkeypatch.setattr(app_module, "init_sentry", Mock())
-    normal = app_module.create_app(Settings())
+    normal = app_module._create_app(Settings())
     paths = set(normal.openapi()["paths"]) | {
         "/ws",
         "/docs",

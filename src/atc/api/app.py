@@ -653,6 +653,34 @@ def _resolve_claude_binary(settings: Settings) -> None:
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Acquire ownership before configuration or migrations on every server entry."""
+    from pathlib import Path
+
+    from atc.backup.review import create_review_app, review_home
+    from atc.core.home_ownership import HomeLease, own_app
+
+    home = review_home()
+    if home is not None:
+        return create_review_app(home)
+    lease = HomeLease(Path(os.environ.get("ATC_HOME", os.getcwd())))
+    try:
+        if review_home() is not None:
+            raise ValueError("Backend home changed to review mode during startup")
+        if settings is None:
+            settings = load_settings(lease.home)
+        db_path = Path(settings.database.path)
+        db_path = (lease.home / db_path).resolve()
+        if not db_path.is_relative_to(lease.home):
+            raise ValueError("Database must be inside the owned backend home")
+        settings = settings.model_copy(deep=True)
+        settings.database.path = str(db_path)
+        return own_app(_create_app(settings), lease, mode="normal")
+    except BaseException:
+        lease.close()
+        raise
+
+
+def _create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application."""
     from atc.backup.review import create_review_app, review_home
 
@@ -789,7 +817,8 @@ def main() -> None:
         uvicorn.run(create_review_app(home), host="127.0.0.1", port=8420)
         return
 
-    settings = load_settings()
+    app = create_app()
+    settings = app.state.settings
     logging.basicConfig(level=getattr(logging, settings.logging.level))
 
     # Check if port is already in use before starting
@@ -811,7 +840,6 @@ def main() -> None:
     finally:
         sock.close()
 
-    app = create_app(settings)
     uvicorn.run(
         app,
         host=host,
