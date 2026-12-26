@@ -98,8 +98,13 @@ Only an empty retained-session inventory is supported. Under that
 retained lease, explicitly bound single-file sidecar/config sources can now be
 durably preserved without clobber; restore checkpoint metadata remains review-only
 and nonactivating. This is not a complete bundle checkpoint or persistent recovery
-review marker. Candidate startup/readiness, rollback and durable finish still
-refuse; signed installation/live restore remain disabled. See
+review marker. The dependent paused-candidate slice now starts the existing
+restricted review app lifespan in a real private child inheriting the retained
+canonical lease, persists its review marker before spawn and verifies exact private
+generation-bound readiness; orderly stop requires reaped exit/group absence.
+This worker does not yet expose HTTP or launch a packaged selected sidecar.
+Rollback and durable finish still refuse; signed installation/live restore remain
+disabled. See [paused candidate boundary](design_logs/038-paused-review-candidate.md) and
 [operational handoff](design_logs/036-operational-lease-transfer.md),
 [payload checkpoint continuation](design_logs/037-native-payload-checkpoint.md)
 and [database checkpoint decision](design_logs/034-native-database-checkpoint.md).

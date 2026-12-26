@@ -1,0 +1,72 @@
+"""Private native-selected review child. No normal runtime or provider startup."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import socket
+import stat
+import sys
+from pathlib import Path
+
+from atc.backup.review import _create_review_app, _marker
+
+
+async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, object]) -> None:
+    home = home.resolve(strict=True)
+    lock = home.parent / (".atc-backend-" + home.name + ".lock")
+    info = os.fstat(lease_fd)
+    canonical = lock.lstat()
+    if (
+        not stat.S_ISREG(info.st_mode)
+        or info.st_nlink != 1
+        or (info.st_dev, info.st_ino) != (canonical.st_dev, canonical.st_ino)
+    ):
+        raise ValueError("candidate_lease_invalid")
+    if not (home / ".atc/maintenance-intent.json").is_file():
+        raise ValueError("candidate_intent_missing")
+    native = expected.get("native_generation")
+    review = expected.get("review")
+    if (
+        type(native) is not int
+        or not 0 < native <= 0xFFFFFFFFFFFF
+        or not isinstance(review, dict)
+        or review.get("generation") != f"00000000-0000-4000-8000-{native:012x}"
+    ):
+        raise ValueError("candidate_generation_mismatch")
+    if _marker(home) != review:
+        raise ValueError("candidate_marker_mismatch")
+    app = _create_review_app(home)
+    # The existing review lifespan performs exact-schema, immutable inventory;
+    # no normal application factory/settings/migrations/services are constructed.
+    with socket.socket(fileno=channel_fd) as channel:
+        channel.settimeout(2)
+        async with app.router.lifespan_context(app):
+            if _marker(home) != review:
+                raise ValueError("candidate_marker_changed")
+            ready = {
+                **expected,
+                "ready": True,
+                "admission_fenced": True,
+                "agents_paused": True,
+                "recovery_review": True,
+            }
+            channel.sendall(json.dumps(ready).encode() + b"\n")
+            # EOF/crash never clears the persistent marker or intent.
+            channel.settimeout(None)
+            request = await asyncio.to_thread(channel.recv, 4096)
+            if request != b"stop\n":
+                raise ValueError("candidate_stop_invalid")
+        channel.sendall(b"stopped\n")
+    os.close(lease_fd)
+
+
+def main() -> None:
+    asyncio.run(
+        serve(Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]), json.loads(sys.argv[4]))
+    )
+
+
+if __name__ == "__main__":
+    main()

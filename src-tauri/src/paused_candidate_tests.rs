@@ -1,0 +1,75 @@
+use super::*;
+
+// Exact independent trusted-command fault injection: the direct worker exits
+// during receive, while a real descendant retains and answers on its socket.
+#[test]
+fn dead_direct_worker_with_descendant_socket_is_reaped_and_refused() {
+    exercise("dead");
+}
+
+#[test]
+fn trickled_stop_ack_uses_total_transaction_deadline() {
+    exercise("trickle");
+}
+
+fn exercise(mode: &str) {
+    let home = std::env::temp_dir().join(format!("candidate-fix-{}-{mode}", std::process::id()));
+    std::fs::create_dir_all(&home).unwrap();
+    let lease = std::fs::File::create(home.join("lease")).unwrap();
+    let script = r#"import os,socket,sys,json,time
+home,lease,ipc,expected=sys.argv[1:]
+s=socket.socket(fileno=int(ipc)); e=json.loads(expected)
+e.update(ready=True,admission_fenced=True,agents_paused=True,recovery_review=True)
+mode=MODE
+if mode=='dead':
+ if os.fork():
+  time.sleep(.1); os._exit(0)
+ time.sleep(.4); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(.8); s.close(); os._exit(0)
+elif mode=='trickle':
+ s.sendall(json.dumps(e).encode()+b'\n')
+ s.recv(4096)
+ for b in b'stopped\n':
+  s.sendall(bytes([b]));time.sleep(.5)
+"#
+    .replace("MODE", &format!("{mode:?}"));
+    let mut candidate = Candidate::start(
+        Path::new("/usr/bin/python3"),
+        &["-c".into(), script],
+        &home,
+        lease.as_raw_fd(),
+        Generation(8),
+        "00000000-0000-4000-8000-000000000001",
+    )
+    .unwrap();
+    let ready = candidate.readiness(Generation(8));
+    if mode == "dead" {
+        assert_eq!(ready.unwrap_err(), "candidate_exited");
+        let mut status = 0;
+        assert_eq!(
+            unsafe { libc::waitpid(candidate.child.id() as i32, &mut status, libc::WNOHANG) },
+            -1
+        );
+        assert_eq!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ECHILD)
+        );
+        assert!(candidate.child.try_wait().unwrap().unwrap().success());
+        // Let the finite socket holder exit before removing its disposable home.
+        std::thread::sleep(Duration::from_millis(900));
+    } else {
+        assert!(ready.is_ok());
+        let now = Instant::now();
+        assert!(candidate.stop(Generation(8)).is_err());
+        assert!(now.elapsed() < Duration::from_millis(2500));
+        unsafe {
+            libc::kill(-(candidate.child.id() as i32), libc::SIGKILL);
+        }
+        candidate.child.wait().unwrap();
+    }
+    // Refusal and stop timeout must leave durable blockers untouched.
+    assert!(home.join(".atc-review.json").is_file());
+    assert!(lease.metadata().is_ok());
+    drop(candidate);
+    drop(lease);
+    std::fs::remove_dir_all(home).unwrap();
+}

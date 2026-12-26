@@ -1,0 +1,85 @@
+"""Disposable real review children; canonical lock and persistent refusal."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from atc.core.home_ownership import HomeLease
+from atc.state.db import run_migrations
+
+
+@pytest.mark.parametrize("mode", ["normal", "wrong-generation", "corrupt-marker", "crash"])
+async def test_real_paused_candidate(tmp_path, mode):
+    await run_migrations(str(tmp_path / "atc.db"))
+    lease = HomeLease(tmp_path)
+    (tmp_path / ".atc").mkdir()
+    (tmp_path / ".atc/maintenance-intent.json").write_text("{}")
+    review = {
+        "version": 1,
+        "mode": "review",
+        "instance_id": lease.instance_id,
+        "generation": "00000000-0000-4000-8000-000000000008",
+    }
+    marker = tmp_path / ".atc-review.json"
+    marker.write_text("{" if mode == "corrupt-marker" else json.dumps(review))
+    expected = {
+        "protocol_version": 1,
+        "native_generation": 9 if mode == "wrong-generation" else 8,
+        "review": review,
+    }
+    parent, child_socket = socket.socketpair()
+    parent.settimeout(3)
+    child = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "atc.core.paused_candidate",
+            str(tmp_path),
+            str(lease.fd),
+            str(child_socket.fileno()),
+            json.dumps(expected),
+        ],
+        pass_fds=(lease.fd, child_socket.fileno()),
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "src")},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    child_socket.close()
+    try:
+        if mode in ("corrupt-marker", "wrong-generation"):
+            assert parent.recv(4096) == b""
+            assert child.wait(timeout=3) != 0
+        else:
+            actual = json.loads(parent.recv(4096))
+            assert actual == {
+                **expected,
+                "ready": True,
+                "admission_fenced": True,
+                "agents_paused": True,
+                "recovery_review": True,
+            }
+            with pytest.raises(BlockingIOError):
+                HomeLease(tmp_path)
+            if mode == "crash":
+                child.kill()
+                assert child.wait(timeout=3) != 0
+            else:
+                parent.sendall(b"stop\n")
+                assert parent.recv(4096) == b"stopped\n"
+                assert child.wait(timeout=3) == 0
+        assert marker.exists()
+        lease.close()
+        # Even after all process descriptors close, unresolved recovery refuses.
+        with pytest.raises(ValueError, match="maintenance_intent_unresolved"):
+            HomeLease(tmp_path)
+    finally:
+        if child.poll() is None:
+            child.kill()
+        child.communicate(timeout=3)
+        parent.close()
+        lease.close()

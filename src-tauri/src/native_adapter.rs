@@ -17,6 +17,10 @@ pub struct NativeAdapter {
     fenced: bool,
     journal: Option<std::path::PathBuf>,
     checkpoint_sources: Option<(std::path::PathBuf, std::path::PathBuf)>,
+    #[cfg(unix)]
+    candidate_command: Option<(std::path::PathBuf, Vec<String>)>,
+    #[cfg(unix)]
+    candidate: Option<paused_candidate::Candidate>,
 }
 
 #[derive(Deserialize)]
@@ -48,6 +52,10 @@ impl NativeAdapter {
             fenced: false,
             journal: None,
             checkpoint_sources: None,
+            #[cfg(unix)]
+            candidate_command: None,
+            #[cfg(unix)]
+            candidate: None,
         })
     }
 
@@ -87,6 +95,21 @@ impl NativeAdapter {
             return Err("maintenance_checkpoint_sources_invalid");
         }
         self.checkpoint_sources = Some((payload, config));
+        Ok(())
+    }
+
+    /// Trusted controller-only command for the restricted review worker protocol.
+    /// Not a webview/IPC install surface; packaged invocation remains unbound.
+    #[cfg(unix)]
+    pub fn bind_candidate_command(
+        &mut self,
+        program: std::path::PathBuf,
+        args: Vec<String>,
+    ) -> Result<(), &'static str> {
+        if !program.is_absolute() || self.candidate_command.is_some() {
+            return Err("candidate_command_invalid");
+        }
+        self.candidate_command = Some((program, args));
         Ok(())
     }
 
@@ -338,13 +361,72 @@ impl Backend for NativeAdapter {
             .ok_or("maintenance_checkpoint_sources_missing")?;
         payload_checkpoint::save(parent, self.current, purpose, payload, config)
     }
-    fn start_paused(&mut self, _: Generation) -> Result<(), &'static str> {
+    fn start_paused(&mut self, generation: Generation) -> Result<(), &'static str> {
+        self.acquire_home_lease()?;
+        #[cfg(unix)]
+        {
+            if generation.0
+                != self
+                    .current
+                    .0
+                    .checked_add(1)
+                    .ok_or("candidate_generation_invalid")?
+                || self.candidate.is_some()
+            {
+                return Err("candidate_generation_mismatch");
+            }
+            let (program, args) = self
+                .candidate_command
+                .as_ref()
+                .ok_or("candidate_command_missing")?;
+            let home = self
+                .journal
+                .as_ref()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent())
+                .ok_or("maintenance_home_invalid")?;
+            let instance = &self
+                .identity
+                .as_ref()
+                .ok_or("maintenance_identity_missing")?
+                .0;
+            let fd = self
+                .owned
+                .as_ref()
+                .ok_or("native_home_lease_unavailable")?
+                .retained_fd()?;
+            self.candidate = Some(paused_candidate::Candidate::start(
+                program, args, home, fd, generation, instance,
+            )?);
+            return Ok(());
+        }
+        #[cfg(not(unix))]
         Err("paused_startup_unavailable")
     }
-    fn readiness(&mut self, _: Generation) -> Result<Readiness, &'static str> {
+    fn readiness(&mut self, generation: Generation) -> Result<Readiness, &'static str> {
+        self.acquire_home_lease()?;
+        #[cfg(unix)]
+        {
+            return self
+                .candidate
+                .as_mut()
+                .ok_or("candidate_missing")?
+                .readiness(generation);
+        }
+        #[cfg(not(unix))]
         Err("paused_readiness_unavailable")
     }
-    fn stop_candidate(&mut self, _: Generation) -> Result<(), &'static str> {
+    fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
+        #[cfg(unix)]
+        {
+            self.candidate
+                .as_mut()
+                .ok_or("candidate_missing")?
+                .stop(generation)?;
+            self.candidate = None;
+            return Ok(());
+        }
+        #[cfg(not(unix))]
         Err("owned_tree_exit_wait_unavailable")
     }
     fn rollback(&mut self) -> Result<(), &'static str> {
@@ -354,6 +436,10 @@ impl Backend for NativeAdapter {
         Err("durable_handoff_unavailable")
     }
 }
+
+#[cfg(unix)]
+#[path = "paused_candidate.rs"]
+mod paused_candidate;
 
 #[path = "payload_checkpoint.rs"]
 mod payload_checkpoint;
