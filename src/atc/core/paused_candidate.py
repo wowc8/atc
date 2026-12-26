@@ -58,7 +58,10 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
         port = listener.getsockname()[1]
         if expected.get("http_port", port) != port:
             raise ValueError("candidate_listener_mismatch")
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False))
+        from atc.core.review_http_boundary import ReviewHTTPBoundary
+
+        boundary = ReviewHTTPBoundary(app, port, review["instance_id"], review["generation"])
+        server = uvicorn.Server(uvicorn.Config(boundary, log_level="warning", access_log=False))
         task = asyncio.create_task(server.serve(sockets=[listener]))
         try:
             while not server.started:
@@ -72,6 +75,7 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
                 **expected,
                 "ready": True,
                 "http_port": port,
+                "http_capability": boundary.capability,
                 "admission_fenced": True,
                 "agents_paused": True,
                 "recovery_review": True,
@@ -83,6 +87,7 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
             if request != b"stop\n":
                 raise ValueError("candidate_stop_invalid")
         finally:
+            boundary.revoke()
             server.should_exit = True
             await task
             listener.close()

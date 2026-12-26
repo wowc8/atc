@@ -18,6 +18,7 @@ pub struct Candidate {
     channel: UnixStream,
     expected: serde_json::Value,
     generation: Generation,
+    http_capability: Option<String>,
 }
 
 fn marker(home: &Path, review: &serde_json::Value) -> Result<(), &'static str> {
@@ -138,6 +139,7 @@ impl Candidate {
             channel,
             expected,
             generation,
+            http_capability: None,
         })
     }
     pub fn readiness(&mut self, expected: Generation) -> Result<Readiness, &'static str> {
@@ -174,8 +176,14 @@ impl Candidate {
                 return Err("candidate_readiness_invalid");
             }
         }
-        let actual: serde_json::Value =
+        let mut actual: serde_json::Value =
             serde_json::from_slice(&bytes).map_err(|_| "candidate_readiness_invalid")?;
+        let capability = actual
+            .as_object_mut()
+            .and_then(|v| v.remove("http_capability"))
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or("candidate_capability_invalid")?;
         let mut wanted = self.expected.clone();
         for key in [
             "ready",
@@ -198,6 +206,7 @@ impl Candidate {
         {
             return Err("candidate_exited");
         }
+        self.http_capability = Some(capability);
         Ok(Readiness {
             generation: expected,
             admission_fenced: true,
@@ -205,11 +214,54 @@ impl Candidate {
             recovery_review: true,
         })
     }
+    /// Native-only read: no caller URL or credential export, no proxy/discovery.
+    pub fn review_inventory(&mut self, generation: Generation) -> Result<String, &'static str> {
+        self.validate_alive(generation)?;
+        let capability = self
+            .http_capability
+            .as_ref()
+            .ok_or("candidate_capability_revoked")?;
+        let port = self.expected["http_port"]
+            .as_u64()
+            .ok_or("candidate_listener_invalid")? as u16;
+        let mut stream = std::net::TcpStream::connect_timeout(
+            &std::net::SocketAddr::from(([127, 0, 0, 1], port)),
+            Duration::from_secs(1),
+        )
+        .map_err(|_| "candidate_http_failed")?;
+        stream
+            .set_read_timeout(Some(Duration::from_secs(1)))
+            .map_err(|_| "candidate_http_failed")?;
+        stream
+            .set_write_timeout(Some(Duration::from_secs(1)))
+            .map_err(|_| "candidate_http_failed")?;
+        let instance = self.expected["review"]["instance_id"]
+            .as_str()
+            .ok_or("candidate_identity_mismatch")?;
+        let review_generation = self.expected["review"]["generation"]
+            .as_str()
+            .ok_or("candidate_identity_mismatch")?;
+        let request = format!("GET /api/review HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: tauri://localhost\r\nAuthorization: Bearer {capability}\r\nX-ATC-Instance: {instance}\r\nX-ATC-Generation: {review_generation}\r\nConnection: close\r\n\r\n");
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|_| "candidate_http_failed")?;
+        let mut response = String::new();
+        stream
+            .take(4 * 1024 * 1024)
+            .read_to_string(&mut response)
+            .map_err(|_| "candidate_http_failed")?;
+        if !response.starts_with("HTTP/1.1 200 ") {
+            return Err("candidate_http_refused");
+        }
+        self.validate_alive(generation)?;
+        Ok(response)
+    }
     pub fn stop(&mut self, generation: Generation) -> Result<(), &'static str> {
         if generation != self.generation {
             return Err("candidate_generation_mismatch");
         }
         // One transaction budget covers send, acknowledgement and reaping.
+        self.http_capability = None;
         let deadline = Instant::now() + Duration::from_secs(2);
         self.channel
             .set_nonblocking(true)

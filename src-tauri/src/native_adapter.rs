@@ -469,6 +469,11 @@ impl Backend for NativeAdapter {
                 .as_mut()
                 .ok_or("candidate_missing")?
                 .readiness(generation)?;
+            // Exercise the exact owned HTTP boundary from native without exporting credentials.
+            self.candidate
+                .as_mut()
+                .ok_or("candidate_missing")?
+                .review_inventory(generation)?;
             self.ready = Some(generation);
             transaction_files::phase(
                 self.journal.as_ref().unwrap().parent().unwrap(),

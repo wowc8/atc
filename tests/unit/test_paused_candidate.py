@@ -56,6 +56,8 @@ async def test_real_paused_candidate(tmp_path, mode):
             assert child.wait(timeout=3) != 0
         else:
             actual = json.loads(parent.recv(4096))
+            capability = actual.pop("http_capability")
+            assert len(capability) == 64
             port = actual["http_port"]
             assert actual == {
                 **expected,
@@ -68,6 +70,54 @@ async def test_real_paused_candidate(tmp_path, mode):
             import httpx
 
             with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+                assert client.get("/api/review").status_code == 401
+                client.headers.update(
+                    {
+                        "Authorization": "Bearer " + capability,
+                        "X-ATC-Instance": review["instance_id"],
+                        "X-ATC-Generation": review["generation"],
+                    }
+                )
+                assert (
+                    client.get("/api/review", headers={"Host": "evil.invalid"}).status_code == 403
+                )
+                assert client.get("/api/review", headers={"Origin": "null"}).status_code == 403
+                assert (
+                    client.get(
+                        "/api/review", headers={"Origin": "https://evil.invalid"}
+                    ).status_code
+                    == 403
+                )
+                assert (
+                    client.get("/api/review", headers={"X-ATC-Generation": "foreign"}).status_code
+                    == 401
+                )
+                assert (
+                    client.get("/api/review", headers={"X-ATC-Instance": "foreign"}).status_code
+                    == 401
+                )
+                assert (
+                    client.get(
+                        "/api/review", headers={"Authorization": "Bearer foreign"}
+                    ).status_code
+                    == 401
+                )
+                desktop = client.get("/api/review", headers={"Origin": "tauri://localhost"})
+                assert desktop.status_code == 200
+                assert desktop.headers["access-control-allow-origin"] == "tauri://localhost"
+                assert (
+                    client.options(
+                        "/api/review",
+                        headers={
+                            "Origin": "tauri://localhost",
+                            "Access-Control-Request-Method": "GET",
+                            "Access-Control-Request-Headers": (
+                                "authorization,x-atc-instance,x-atc-generation"
+                            ),
+                        },
+                    ).status_code
+                    == 204
+                )
                 health = client.get("/api/health").json()
                 assert health["instance_id"] == review["instance_id"]
                 assert health["generation"] == review["generation"]
@@ -84,6 +134,11 @@ async def test_real_paused_candidate(tmp_path, mode):
                 parent.sendall(b"stop\n")
                 assert parent.recv(4096) == b"stopped\n"
                 assert child.wait(timeout=3) == 0
+                with (
+                    httpx.Client(trust_env=False) as stopped_client,
+                    pytest.raises(httpx.ConnectError),
+                ):
+                    stopped_client.get(f"http://127.0.0.1:{port}/api/review", timeout=1)
         assert marker.exists()
         lease.close()
         # Even after all process descriptors close, unresolved recovery refuses.

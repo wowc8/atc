@@ -20,6 +20,7 @@ fn exercise(mode: &str) {
 home,lease,ipc,expected,http=sys.argv[1:]
 s=socket.socket(fileno=int(ipc)); e=json.loads(expected)
 e.update(ready=True,admission_fenced=True,agents_paused=True,recovery_review=True)
+e['http_capability']='a'*64
 mode=MODE
 if mode=='dead':
  if os.fork():
