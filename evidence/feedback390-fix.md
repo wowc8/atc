@@ -28,3 +28,5 @@ See `fix390-*.log` alongside this report. Final counts and exact remote CI readb
 - Full frontend: **40 files / 280 tests passed**, including the two original independent regressions; TypeScript noEmit exit0.
 - Packaging: **16 tests passed** on supported Python. cargo fmt --check and git diff --check pass.
 - New remote CI runs are pending at publication; no green-CI or approval claim.
+
+Final both-manifest rerun: native harness **55 passed, 0 failed** (15.88s). All final native/desktop runs exited0. Source correction commit: ed970d5c872f16fb6525b9408eaf367199c9c4fa.

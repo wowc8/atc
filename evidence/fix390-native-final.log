@@ -83,3 +83,13 @@ test native_adapter::paused_candidate::tests::dead_direct_worker_with_descendant
 /private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-82948-true-true/Fixture.app: replacing existing signature
 test native_adapter::transaction_finish_tests::actual_execute_success_and_stopped_candidate_rollback ... ok
 test native_adapter::bundle_checkpoint::tests::metadata_damage_links_and_large_file_bound ... ok
+test native_adapter::transaction_finish_tests::checkpoint_corruption_refuses_before_first_restore_write ... ok
+
+test result: ok. 55 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.88s
+
+   Doc-tests atc_native_maintenance_contract
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
