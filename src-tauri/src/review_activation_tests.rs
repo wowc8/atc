@@ -4,10 +4,26 @@ mod tests {
     use std::process::Command;
     #[test]
     fn real_review_http_preserves_both_homes_and_rejects_changed_stage() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
+        // This module is compiled by both src-tauri/ and tests/native-maintenance/.
+        // Anchor discovery to the compiling manifest, never the process cwd or an
+        // installed Python package, and validate the fixture's source inputs.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
             .canonicalize()
-            .unwrap();
+            .expect("compiling manifest directory must exist");
+        let root = manifest
+            .ancestors()
+            .find(|candidate| {
+                candidate.join("src/atc/backup/staging.py").is_file()
+                    && candidate
+                        .join("scripts/restore_wizard_fixture.py")
+                        .is_file()
+                    && candidate.join("src-tauri/Cargo.toml").is_file()
+                    && candidate
+                        .join("tests/native-maintenance/Cargo.toml")
+                        .is_file()
+            })
+            .expect("manifest must be inside an ATC source root with review fixtures")
+            .to_path_buf();
         let base = std::env::temp_dir().join(format!("activation-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         let base = base.canonicalize().unwrap();
@@ -50,7 +66,16 @@ with sqlite3.connect(h/'atc.db') as db:
             .output()
             .unwrap();
         let program = std::path::PathBuf::from(String::from_utf8(python.stdout).unwrap().trim());
-        let args = vec!["-m".into(), "atc.core.paused_candidate".into()];
+        let (program, args) = match std::env::var_os("ATC_TEST_SIDECAR") {
+            Some(binary) => (
+                std::path::PathBuf::from(binary),
+                vec!["--maintenance-review-worker".into()],
+            ),
+            None => (
+                program,
+                vec!["-m".into(), "atc.core.paused_candidate".into()],
+            ),
+        };
         let before = std::fs::read(home.join("atc.db")).unwrap();
         let marker = std::fs::read(home.join(".atc-review.json")).unwrap();
         let mut session =
@@ -77,6 +102,17 @@ with sqlite3.connect(h/'atc.db') as db:
             std::fs::read(home.join(".atc-review.json")).unwrap()
         );
         assert_eq!(std::fs::read(source.join("atc.db")).unwrap(), source_bytes);
+        let mut reopened =
+            ReviewSession::open(&program, &args, &source, &home, Generation(4)).unwrap();
+        assert!(!reopened.inventory().unwrap().activation_allowed);
+        reopened.close().unwrap();
+        drop(reopened);
+        assert!(probe(), "destination remained locked after reopen/close");
+        assert_eq!(before, std::fs::read(home.join("atc.db")).unwrap());
+        assert_eq!(
+            marker,
+            std::fs::read(home.join(".atc-review.json")).unwrap()
+        );
         std::fs::write(home.join("mapping-audit.json"), b"changed").unwrap();
         assert!(matches!(
             ReviewSession::open(&program, &args, &source, &home, Generation(4)),
