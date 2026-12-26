@@ -110,6 +110,10 @@ def test_absent_marker_ordinary_startup_and_native_bootstrap(homes, monkeypatch)
     monkeypatch.setattr(app_module, "load_settings", load)
     monkeypatch.setattr(app_module, "init_sentry", Mock())
     app = app_module.create_app()
-    assert app.state.settings is settings
-    assert "/api/health" in app.openapi()["paths"]
-    load.assert_called_once_with()
+    try:
+        assert app.state.settings is settings
+        assert "/api/health" in app.openapi()["paths"]
+        load.assert_called_once_with()
+    finally:
+        # Construction-only fixture: no lifespan resources were started.
+        app.state.home_lease.close()
