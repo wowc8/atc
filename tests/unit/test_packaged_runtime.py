@@ -9,6 +9,7 @@ import subprocess
 import time
 
 import httpx
+import psutil
 import pytest
 
 from atc.core.home_ownership import HomeLease
@@ -52,10 +53,27 @@ def test_frozen_normal_start_stop(tmp_path):
                 time.sleep(0.1)
             else:
                 pytest.fail("normal sidecar health timeout")
+        workers = psutil.Process(child.pid).children(recursive=True)
+        assert workers, "expected the actual PyInstaller one-file worker"
         child.send_signal(signal.SIGTERM)
         # Uvicorn re-raises SIGTERM after awaited lifespan shutdown; the
         # PyInstaller parent propagates that expected signal exit status.
         assert child.wait(timeout=15) in (0, -signal.SIGTERM)
+        _, alive = psutil.wait_procs(workers, timeout=5)
+        assert not alive, f"surviving PyInstaller workers: {alive}"
+        (tmp_path / "result.json").write_text(
+            json.dumps(
+                {
+                    "mode": "normal",
+                    "pid": child.pid,
+                    "workers": [p.pid for p in workers],
+                    "port": port,
+                    "health_status": response.status_code,
+                    "exit": child.returncode,
+                    "surviving_workers": [],
+                }
+            )
+        )
         log.seek(0)
         assert "Application shutdown complete." in log.read()
         with httpx.Client(trust_env=False) as client, pytest.raises(httpx.ConnectError):
@@ -107,6 +125,8 @@ async def test_frozen_worker_inherited_fds_authenticated_http(tmp_path):
     try:
         ready = json.loads(await asyncio.to_thread(parent.recv, 8192))
         assert ready["ready"] and ready["http_port"] == port
+        workers = psutil.Process(child.pid).children(recursive=True)
+        assert workers, "expected the actual PyInstaller one-file worker"
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
             assert client.get("/api/review").status_code == 401
             client.headers.update(
@@ -117,17 +137,52 @@ async def test_frozen_worker_inherited_fds_authenticated_http(tmp_path):
                 }
             )
             assert client.get("/api/review").status_code == 200
+            assert (
+                client.get(
+                    "/api/review", headers={"Authorization": "Bearer not-the-private-capability"}
+                ).status_code
+                == 401
+            )
+            assert (
+                client.get(
+                    "/api/review", headers={"X-ATC-Generation": "stale-generation"}
+                ).status_code
+                == 401
+            )
             assert client.get("/api/health").json()["runtime_enabled"] is False
             assert client.post("/api/projects").status_code == 403
         parent.sendall(b"stop\n")
         assert await asyncio.to_thread(parent.recv, 8192) == b"stopped\n"
         assert child.wait(timeout=15) == 0
+        _, alive = psutil.wait_procs(workers, timeout=5)
+        assert not alive, f"surviving PyInstaller workers: {alive}"
+        assert json.loads((tmp_path / ".atc-review.json").read_text()) == review
+        assert (tmp_path / ".atc/maintenance-intent.json").is_file()
+        (tmp_path / "result.json").write_text(
+            json.dumps(
+                {
+                    "mode": "maintenance",
+                    "pid": child.pid,
+                    "workers": [p.pid for p in workers],
+                    "port": port,
+                    "unauthenticated": 401,
+                    "authenticated": 200,
+                    "mutation": 403,
+                    "runtime_enabled": False,
+                    "exit": child.returncode,
+                    "surviving_workers": [],
+                    "review_marker_retained": True,
+                }
+            )
+        )
         with httpx.Client(trust_env=False) as client, pytest.raises(httpx.ConnectError):
             client.get(f"http://127.0.0.1:{port}/api/review", timeout=1)
     finally:
         if child.poll() is None:
             child.kill()
         out, err = child.communicate(timeout=5)
+        (tmp_path / "worker.stdout.log").write_bytes(out)
+        (tmp_path / "worker.stderr.log").write_bytes(err)
         parent.close()
         lease.close()
     assert child.returncode == 0, (out, err)
