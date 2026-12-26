@@ -106,7 +106,10 @@ review marker. The dependent paused-candidate slice now starts the existing
 restricted review app lifespan in a real private child inheriting the retained
 canonical lease, persists its review marker before spawn and verifies exact private
 generation-bound readiness; orderly stop requires reaped exit/group absence.
-This worker does not yet expose HTTP or launch a packaged selected sidecar.
+The worker now serves restricted HTTP on an exact native-bound inherited loopback
+listener, with packaged entry dispatch and a confirmed preflight-only lifecycle
+command. See [decision 040](design_logs/040-packaged-review-http.md) for the remaining
+packaged execution and staged-home invocation gates.
 Rollback and durable finish still refuse; signed installation/live restore remain
 disabled. See [paused candidate boundary](design_logs/038-paused-review-candidate.md) and
 [operational handoff](design_logs/036-operational-lease-transfer.md),

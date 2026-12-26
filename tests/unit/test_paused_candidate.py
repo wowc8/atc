@@ -56,13 +56,25 @@ async def test_real_paused_candidate(tmp_path, mode):
             assert child.wait(timeout=3) != 0
         else:
             actual = json.loads(parent.recv(4096))
+            port = actual["http_port"]
             assert actual == {
                 **expected,
+                "http_port": port,
                 "ready": True,
                 "admission_fenced": True,
                 "agents_paused": True,
                 "recovery_review": True,
             }
+            import httpx
+
+            with httpx.Client(base_url=f"http://127.0.0.1:{port}", trust_env=False) as client:
+                health = client.get("/api/health").json()
+                assert health["instance_id"] == review["instance_id"]
+                assert health["generation"] == review["generation"]
+                assert health["runtime_enabled"] is False
+                assert client.get("/api/review").status_code == 200
+                assert client.post("/api/projects").status_code == 403
+                assert client.get("/api/projects").status_code == 403
             with pytest.raises(BlockingIOError):
                 HomeLease(tmp_path)
             if mode == "crash":

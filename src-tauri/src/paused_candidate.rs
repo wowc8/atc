@@ -88,7 +88,14 @@ impl Candidate {
             return Err("candidate_generation_invalid");
         }
         marker(home, &review)?;
-        let expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review});
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
+            .map_err(|_| "candidate_listener_failed")?;
+        let port = listener
+            .local_addr()
+            .map_err(|_| "candidate_listener_failed")?
+            .port();
+        let http = listener.as_raw_fd();
+        let expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review,"http_port":port});
         let (channel, child_channel) =
             UnixStream::pair().map_err(|_| "candidate_channel_failed")?;
         channel
@@ -105,6 +112,7 @@ impl Candidate {
             .arg(lease.to_string())
             .arg(ipc.to_string())
             .arg(expected.to_string())
+            .arg(http.to_string())
             .current_dir(home)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -114,6 +122,7 @@ impl Candidate {
             command.pre_exec(move || {
                 if libc::fcntl(lease, libc::F_SETFD, 0) < 0
                     || libc::fcntl(ipc, libc::F_SETFD, 0) < 0
+                    || libc::fcntl(http, libc::F_SETFD, 0) < 0
                 {
                     return Err(std::io::Error::last_os_error());
                 }
