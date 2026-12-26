@@ -654,6 +654,12 @@ def _resolve_claude_binary(settings: Settings) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Create and configure the FastAPI application."""
+    from atc.backup.review import create_review_app, review_home
+
+    home = review_home()
+    if home is not None:
+        return create_review_app(home)
+
     if settings is None:
         settings = load_settings()
 
@@ -774,6 +780,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 def main() -> None:
     """Entry point for the ATC server."""
     import socket
+
+    from atc.backup.review import create_review_app, review_home
+
+    home = review_home()
+    if home is not None:
+        # Review transport uses safe fixed defaults, never restored source settings.
+        uvicorn.run(create_review_app(home), host="127.0.0.1", port=8420)
+        return
 
     settings = load_settings()
     logging.basicConfig(level=getattr(logging, settings.logging.level))

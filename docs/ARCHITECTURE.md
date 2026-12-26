@@ -255,6 +255,14 @@ page remain active. Provider context/output token limits are unrelated and remai
 
 ## Startup Sequence
 
+Before normal settings or startup, a persistent review-home marker selects a
+separate restricted read-only app. Malformed markers and non-exact database schemas
+fail closed; no normal runtime routers, WebSockets, migrations, cleanup or agents
+are started. See [recovery review-home contract](design_logs/029-recovery-review-home.md).
+This is a new-home recovery foundation, not an enabled restore/activation workflow.
+
+Normal startup (without a review marker):
+
 1. Run DB migrations
 2. Start event bus
 3. Start state manager
