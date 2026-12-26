@@ -40,7 +40,13 @@ os.environ["PATH"] = extra + (":" + current_path if current_path else "")
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    from atc.api.app import create_app
-    from atc.core.maintenance_shutdown import run
+    # Dispatch before constructing normal settings, services, or database state.
+    # The frozen executable is also the native-selected maintenance worker.
+    if sys.argv[1:2] == ["--maintenance-review-worker"]:
+        from atc.core.paused_candidate import main
 
-    run(create_app(), host="127.0.0.1", port=8420, log_level="info")
+        del sys.argv[1]
+    else:
+        from atc.api.app import main
+
+    main()
