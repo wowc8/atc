@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../utils/api";
 import { validateInventory, type Inventory } from "./RestoreInventory";
+import { RecoveryActivation } from "./RecoveryActivation";
 import "./RestoreWizard.css";
 
 interface Plan {
@@ -408,6 +409,7 @@ export function RestoreWizard() {
           <p>
             Verified {stage.data.project_count} projects in the staged database.
           </p>
+          <RecoveryActivation home={stage.data.home} />
           <p>
             Your current installation is unchanged. Activation is not available.
           </p>

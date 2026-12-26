@@ -24,7 +24,8 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
         or (info.st_dev, info.st_ino) != (canonical.st_dev, canonical.st_ino)
     ):
         raise ValueError("candidate_lease_invalid")
-    if not (home / ".atc/maintenance-intent.json").is_file():
+    staged = expected.get("staged_review") is True
+    if not staged and not (home / ".atc/maintenance-intent.json").is_file():
         raise ValueError("candidate_intent_missing")
     native = expected.get("native_generation")
     review = expected.get("review")
@@ -32,7 +33,7 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
         type(native) is not int
         or not 0 < native <= 0xFFFFFFFFFFFF
         or not isinstance(review, dict)
-        or review.get("generation") != f"00000000-0000-4000-8000-{native:012x}"
+        or (not staged and review.get("generation") != f"00000000-0000-4000-8000-{native:012x}")
     ):
         raise ValueError("candidate_generation_mismatch")
     if _marker(home) != review:

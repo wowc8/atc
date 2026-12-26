@@ -1,6 +1,54 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
 mod confirmed_maintenance;
+#[cfg(unix)]
+mod review_activation;
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_review_open(
+    app: tauri::AppHandle,
+    home: String,
+    confirmed: bool,
+) -> Result<native_adapter::paused_candidate::inventory::ReviewInventory, String> {
+    if !confirmed {
+        return Err("explicit_confirmation_required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut session = state.review.lock().map_err(|_| "review_busy")?;
+        if session.is_some() {
+            return Err("review_already_open".to_string());
+        }
+        let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+        let mut opened = owner
+            .as_mut()
+            .ok_or("maintenance_owner_missing")?
+            .open_review(std::path::Path::new(&home))
+            .map_err(str::to_string)?;
+        let inventory = opened.inventory().map_err(str::to_string)?;
+        *session = Some(opened);
+        Ok(inventory)
+    })
+    .await
+    .map_err(|_| "review_worker_failed".to_string())?
+}
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_review_close(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut session = state.review.lock().map_err(|_| "review_busy")?;
+        if let Some(ref mut owned) = *session {
+            owned.close().map_err(str::to_owned)?;
+        }
+        session.take();
+        Ok(())
+    })
+    .await
+    .map_err(|_| "review_close_worker_failed".to_string())?
+}
 pub mod maintenance;
 
 #[tauri::command]
@@ -38,6 +86,8 @@ use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt}
 #[derive(Default)]
 struct BackendState {
     error: Mutex<Option<String>>,
+    #[cfg(unix)]
+    review: Mutex<Option<review_activation::ReviewSession>>,
     child: Mutex<OwnedBackend<CommandChild>>,
     // Private trusted adapter only; no maintenance/install IPC is registered.
     maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
@@ -96,7 +146,9 @@ pub fn run() {
             .invoke_handler(tauri::generate_handler![
                 backend_startup_error,
                 updater_availability,
-                maintenance_confirmed
+                maintenance_confirmed,
+                recovery_review_open,
+                recovery_review_close
             ])
             .setup(|app| {
                 #[cfg(desktop)]

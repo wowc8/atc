@@ -1,5 +1,7 @@
 //! Private inherited-descriptor review worker; never installs or resumes providers.
 use crate::maintenance::{Generation, Readiness};
+#[path = "review_inventory.rs"]
+pub mod inventory;
 use std::{
     io::{Read, Write},
     os::fd::AsRawFd,
@@ -19,6 +21,9 @@ pub struct Candidate {
     expected: serde_json::Value,
     generation: Generation,
     http_capability: Option<String>,
+    // Independent duplicate survives the enclosing session even on failed startup.
+    retained_lease: Option<std::fs::File>,
+    teardown_verified: bool,
 }
 
 fn marker(home: &Path, review: &serde_json::Value) -> Result<(), &'static str> {
@@ -89,6 +94,18 @@ impl Candidate {
             return Err("candidate_generation_invalid");
         }
         marker(home, &review)?;
+        Self::start_existing(program, args, home, lease, generation, review)
+    }
+
+    /// Open a verified staged home without replacing its persistent identity.
+    pub fn start_existing(
+        program: &Path,
+        args: &[String],
+        home: &Path,
+        lease: i32,
+        generation: Generation,
+        review: serde_json::Value,
+    ) -> Result<Self, &'static str> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|_| "candidate_listener_failed")?;
         let port = listener
@@ -96,7 +113,10 @@ impl Candidate {
             .map_err(|_| "candidate_listener_failed")?
             .port();
         let http = listener.as_raw_fd();
-        let expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review,"http_port":port});
+        let mut expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review,"http_port":port});
+        if home.join("activation-receipt.json").is_file() {
+            expected["staged_review"] = true.into();
+        }
         let (channel, child_channel) =
             UnixStream::pair().map_err(|_| "candidate_channel_failed")?;
         channel
@@ -133,6 +153,12 @@ impl Candidate {
                 Ok(())
             });
         }
+        use std::os::fd::FromRawFd;
+        let duplicate = unsafe { libc::fcntl(lease, libc::F_DUPFD_CLOEXEC, 0) };
+        if duplicate < 0 {
+            return Err("candidate_lease_failed");
+        }
+        let retained_lease = unsafe { std::fs::File::from_raw_fd(duplicate) };
         let child = command.spawn().map_err(|_| "candidate_spawn_failed")?;
         Ok(Self {
             child,
@@ -140,6 +166,8 @@ impl Candidate {
             expected,
             generation,
             http_capability: None,
+            retained_lease: Some(retained_lease),
+            teardown_verified: false,
         })
     }
     pub fn readiness(&mut self, expected: Generation) -> Result<Readiness, &'static str> {
@@ -215,7 +243,10 @@ impl Candidate {
         })
     }
     /// Native-only read: no caller URL or credential export, no proxy/discovery.
-    pub fn review_inventory(&mut self, generation: Generation) -> Result<String, &'static str> {
+    pub fn review_inventory(
+        &mut self,
+        generation: Generation,
+    ) -> Result<inventory::ReviewInventory, &'static str> {
         self.validate_alive(generation)?;
         let capability = self
             .http_capability
@@ -245,14 +276,7 @@ impl Candidate {
         stream
             .write_all(request.as_bytes())
             .map_err(|_| "candidate_http_failed")?;
-        let mut response = String::new();
-        stream
-            .take(4 * 1024 * 1024)
-            .read_to_string(&mut response)
-            .map_err(|_| "candidate_http_failed")?;
-        if !response.starts_with("HTTP/1.1 200 ") {
-            return Err("candidate_http_refused");
-        }
+        let response = inventory::read_http(&mut stream)?;
         self.validate_alive(generation)?;
         Ok(response)
     }
@@ -312,6 +336,7 @@ impl Candidate {
                     && unsafe { libc::kill(-(self.child.id() as i32), 0) } == -1
                     && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
                 {
+                    self.teardown_verified = true;
                     return Ok(());
                 }
                 return Err("candidate_group_not_absent");
@@ -319,6 +344,67 @@ impl Candidate {
             std::thread::sleep(Duration::from_millis(5));
         }
         Err("candidate_stop_timeout")
+    }
+}
+
+impl Candidate {
+    /// Reap the exact child and require group absence before relinquishing ownership.
+    pub fn terminate_verified(&mut self) -> Result<(), &'static str> {
+        if self.teardown_verified {
+            return Ok(());
+        }
+        self.http_capability = None;
+        let pid = self.child.id() as i32;
+        // Only an unreaped, exclusively owned Child anchors this numeric PID.
+        // Once try_wait has reaped it (including cached status), never signal:
+        // a later group with the same number is not ours. A zombie still anchors
+        // the PID between this check and kill; no other code reaps this Child.
+        if self
+            .child
+            .try_wait()
+            .map_err(|_| "candidate_wait_failed")?
+            .is_none()
+        {
+            let group = unsafe { libc::getpgid(pid) };
+            let vanished =
+                group == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if pid <= 0 || (!vanished && group != pid) || pid == unsafe { libc::getpgrp() } {
+                return Err("candidate_group_uncertain_lease_retained");
+            }
+            if !vanished
+                && unsafe { libc::kill(-pid, libc::SIGKILL) } != 0
+                && std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+            {
+                return Err("candidate_group_uncertain_lease_retained");
+            }
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let reaped = self
+                .child
+                .try_wait()
+                .map_err(|_| "candidate_wait_failed")?
+                .is_some();
+            let absent = unsafe { libc::kill(-pid, 0) } == -1
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if reaped && absent {
+                self.teardown_verified = true;
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("candidate_group_uncertain_lease_retained")
+    }
+}
+impl Drop for Candidate {
+    fn drop(&mut self) {
+        if self.terminate_verified().is_err() {
+            // Fail closed for the remaining application lifetime. Do not unlock
+            // merely because a signal was sent or an exact-child wait failed.
+            if let Some(lease) = self.retained_lease.take() {
+                std::mem::forget(lease);
+            }
+        }
     }
 }
 

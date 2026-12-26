@@ -12,6 +12,19 @@ fn trickled_stop_ack_uses_total_transaction_deadline() {
     exercise("trickle");
 }
 
+#[test]
+fn startup_die_retains_ownership_until_reaped() {
+    exercise("startupdie");
+}
+#[test]
+fn startup_hang_retains_ownership_until_reaped() {
+    exercise("hang");
+}
+#[test]
+fn foreign_readiness_is_refused_and_reaped() {
+    exercise("foreignready");
+}
+
 fn exercise(mode: &str) {
     let home = std::env::temp_dir().join(format!("candidate-fix-{}-{mode}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
@@ -22,10 +35,15 @@ s=socket.socket(fileno=int(ipc)); e=json.loads(expected)
 e.update(ready=True,admission_fenced=True,agents_paused=True,recovery_review=True)
 e['http_capability']='a'*64
 mode=MODE
+if mode=='startupdie': os._exit(7)
+if mode=='hang': time.sleep(30)
+if mode=='foreignready':
+ e['native_generation']=999
+ s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(30)
 if mode=='dead':
  if os.fork():
   time.sleep(.1); os._exit(0)
- time.sleep(.4); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(.8); s.close(); os._exit(0)
+ time.sleep(.4); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(3); s.close(); os._exit(0)
 elif mode=='trickle':
  s.sendall(json.dumps(e).encode()+b'\n')
  s.recv(4096)
@@ -55,9 +73,18 @@ elif mode=='trickle':
             Some(libc::ECHILD)
         );
         assert!(candidate.child.try_wait().unwrap().unwrap().success());
-        // Let the finite socket holder exit before removing its disposable home.
-        std::thread::sleep(Duration::from_millis(900));
-    } else {
+        // A cached, reaped Child conveys NO authority to signal its old number.
+        // The original implementation killed this surviving descendant here.
+        assert_eq!(
+            candidate.terminate_verified(),
+            Err("candidate_group_uncertain_lease_retained")
+        );
+        assert_eq!(unsafe { libc::kill(-(candidate.child.id() as i32), 0) }, 0);
+        assert!(candidate.retained_lease.is_some());
+        // Retry must also refuse rather than signaling on Drop/second teardown.
+        // Let this finite descendant exit naturally before final verification.
+        std::thread::sleep(Duration::from_millis(1200));
+    } else if mode == "trickle" {
         assert!(ready.is_ok());
         let now = Instant::now();
         assert!(candidate.stop(Generation(8)).is_err());
@@ -66,7 +93,21 @@ elif mode=='trickle':
             libc::kill(-(candidate.child.id() as i32), libc::SIGKILL);
         }
         candidate.child.wait().unwrap();
+    } else {
+        assert!(ready.is_err());
     }
+    let pid = candidate.child.id() as i32;
+    candidate.terminate_verified().unwrap();
+    let mut status = 0;
+    assert_eq!(
+        unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
+        -1
+    );
+    assert_eq!(
+        std::io::Error::last_os_error().raw_os_error(),
+        Some(libc::ECHILD)
+    );
+    assert_eq!(unsafe { libc::kill(-pid, 0) }, -1);
     // Refusal and stop timeout must leave durable blockers untouched.
     assert!(home.join(".atc-review.json").is_file());
     assert!(lease.metadata().is_ok());

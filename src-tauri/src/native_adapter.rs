@@ -133,6 +133,36 @@ impl NativeAdapter {
             "remaining_gate":"complete_bundle_and_checkpoint"}))
     }
 
+    #[cfg(unix)]
+    pub(crate) fn open_review(
+        &mut self,
+        home: &std::path::Path,
+    ) -> Result<crate::review_activation::ReviewSession, &'static str> {
+        self.preflight()?;
+        let source = self
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_home_invalid")?;
+        let (program, args) = self
+            .candidate_command
+            .as_ref()
+            .ok_or("candidate_command_missing")?;
+        crate::review_activation::ReviewSession::open(
+            program,
+            args,
+            source,
+            home,
+            Generation(
+                self.current
+                    .0
+                    .checked_add(1)
+                    .ok_or("candidate_generation_invalid")?,
+            ),
+        )
+    }
+
     pub fn current_generation(&self) -> Generation {
         self.current
     }
@@ -602,7 +632,7 @@ impl Backend for NativeAdapter {
 
 #[cfg(unix)]
 #[path = "paused_candidate.rs"]
-mod paused_candidate;
+pub(crate) mod paused_candidate;
 
 #[path = "bundle_checkpoint.rs"]
 mod bundle_checkpoint;
