@@ -36,9 +36,32 @@ def guard_incomplete(home: Path) -> None:
         raise ValueError("Incomplete offline staging home; normal startup prohibited")
 
 
+def guard_maintenance_intent(home: Path) -> None:
+    """Consume native crash state without adopting, parsing or clearing it.
+
+    Native uses the user's home, independently of ATC_HOME/cwd. Check both so
+    choosing another Python working directory cannot evade that same blocker.
+    This is not ownership admission and grants no transport-identity exemption.
+    """
+    for root in (Path.home(), home):
+        marker = root / ".atc" / "maintenance-intent.json"
+        try:
+            marker.lstat()
+        except FileNotFoundError:
+            # A missing marker is clear, but a dangling .atc parent is uncertain.
+            if not marker.parent.is_symlink():
+                continue
+            if marker.parent.is_dir():
+                continue
+        except OSError as exc:
+            raise ValueError("maintenance_recovery_required") from exc
+        raise ValueError("maintenance_recovery_required")
+
+
 def review_home() -> Path | None:
     """Check before settings; explicit homes must exist, including on restart."""
     home = Path(os.environ.get("ATC_HOME", os.getcwd())).absolute()
+    guard_maintenance_intent(home)
     guard_incomplete(home)
     if not home.is_dir():
         raise ValueError("ATC_HOME must be an existing directory")

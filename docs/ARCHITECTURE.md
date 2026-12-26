@@ -54,6 +54,12 @@ contracts, not backend/session lifecycle changes. See
 
 ## Offline recovery staging boundary
 
+The existing pre-settings recovery startup gate also consumes native maintenance
+intent for every supported Python server starter. It checks both the native user
+home and selected runtime home; inherited owned-channel identity never bypasses
+unresolved crash state. See [maintenance intent](native-maintenance-journal.md).
+This is a crash blocker, not a universal ownership lease or activation authority.
+
 `backup.staging` provides library-only complete artifact inspection, SHA-bound
 path approval, and private never-existing-home publication under a trusted offline
 parent. It preserves the original DB and full working copy plus mapping audit.
