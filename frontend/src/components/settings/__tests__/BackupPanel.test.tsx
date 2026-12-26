@@ -41,9 +41,27 @@ beforeEach(() => {
 });
 
 describe("BackupPanel safety contract", () => {
-  it("describes database-only coverage and warns that secrets may remain", async () => {
+  it("uses brief descriptions and keeps technical limitations in optional details", async () => {
+    const user = userEvent.setup();
     render(<BackupPanel />);
     await screen.findByTestId("backup-log-entry");
+    expect(screen.getByTestId("backup-description").textContent).toBe(
+      "Backs up your data and context.",
+    );
+    expect(screen.getByTestId("backup-restore-description").textContent).toBe(
+      "Restores your data and context from a backup.",
+    );
+    expect(screen.getByTestId("backup-coverage")).not.toBeVisible();
+    expect(screen.getByTestId("backup-security-warning")).not.toBeVisible();
+    expect(screen.getByTestId("backup-restore-details")).not.toBeVisible();
+    await user.click(screen.getByText("Backup details"));
+    expect(screen.getByTestId("backup-coverage")).toBeVisible();
+    expect(screen.getByTestId("backup-security-warning")).toBeVisible();
+    await user.click(screen.getByText("Restore details"));
+    expect(screen.getByTestId("backup-restore-details")).toBeVisible();
+    expect(screen.getByTestId("backup-restore-details")).toHaveTextContent(
+      "coordinated shutdown/restart",
+    );
     expect(screen.getByTestId("backup-coverage")).toHaveTextContent(
       "complete SQLite database snapshot",
     );
@@ -71,10 +89,7 @@ describe("BackupPanel safety contract", () => {
     const restore = screen.getByRole("button", { name: "Restore unavailable" });
     expect(restore).toBeDisabled();
     expect(restore).toHaveAccessibleDescription(
-      /Safe portable restore is not available/,
-    );
-    expect(restore).toHaveAccessibleDescription(
-      /coordinated shutdown\/restart/,
+      "Restore is currently unavailable for safety.",
     );
     expect(screen.queryByTestId("backup-restore-path")).not.toBeInTheDocument();
     await user.click(restore);
@@ -145,7 +160,7 @@ describe("BackupPanel safety contract", () => {
     );
     expect(screen.getByTestId("backup-restore-btn")).toBeDisabled();
     expect(screen.getByTestId("backup-restore-unavailable")).toHaveTextContent(
-      "Safe portable restore is not available",
+      "Restore is currently unavailable for safety.",
     );
   });
 });
