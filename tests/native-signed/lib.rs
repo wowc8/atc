@@ -118,6 +118,54 @@ mod tests {
             .unwrap()
     }
 
+    // PR-safe coverage: public production configuration only, never signing custody.
+    #[test]
+    fn native_unsigned_rejection_preserves_bundle() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../src-tauri/tauri.conf.json")).unwrap();
+        let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+        context
+            .config_mut()
+            .plugins
+            .0
+            .insert("updater".into(), config["plugins"]["updater"].clone());
+        let app = tauri::test::mock_builder()
+            .plugin(
+                tauri_plugin_updater::Builder::new()
+                    .pubkey(config["plugins"]["updater"]["pubkey"].as_str().unwrap())
+                    .build(),
+            )
+            .build(context)
+            .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let temp = tempfile::Builder::new()
+            .prefix("atc-native-unsigned-")
+            .tempdir()
+            .unwrap();
+        let home = temp.path().canonicalize().unwrap();
+        let installed = bundle(&home);
+        let original = snapshot(&installed);
+        let journal = home.join(".atc/maintenance-intent.json");
+        let bytes = b"unsigned disposable updater payload".to_vec();
+        for signature in ["", "invalid"] {
+            let bad = update(&app, &installed, "http://127.0.0.1:1/unused", signature);
+            assert!(bad.verify(&bytes).is_err());
+            assert!(bad.install(&bytes).is_err());
+            assert_eq!(snapshot(&installed), original);
+            assert!(!journal.exists());
+        }
+        let (url, worker) = serve(bytes, true);
+        let interrupted = update(&app, &installed, &url, "invalid");
+        assert!(runtime
+            .block_on(interrupted.download(|_, _| {}, || {}))
+            .is_err());
+        worker.join().unwrap();
+        assert_eq!(snapshot(&installed), original);
+        assert!(!journal.exists());
+        drop(temp);
+        assert!(!home.exists());
+    }
+
     #[test]
     #[ignore = "explicit existing authorized signing custody required; disposable native app only"]
     fn native_signed_install_health_and_rollback() {
