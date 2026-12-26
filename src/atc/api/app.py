@@ -91,8 +91,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     async def _on_ws_input(channel: str, data: str) -> None:
         # channel is "terminal:{session_id}"
         session_id = channel.removeprefix("terminal:")
-        try:
+        from atc.core.maintenance import MaintenanceRefused, runtime_admission
+
+        @runtime_admission
+        async def deliver() -> None:
             await pty_pool.send_keys(session_id, data)
+
+        try:
+            await deliver()
+        except MaintenanceRefused:
+            logger.info("Terminal input refused by maintenance fence")
         except ValueError:
             logger.debug("No PTY reader for session %s (input dropped)", session_id)
 
@@ -774,7 +782,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         hub: WsHub = app.state.ws_hub
         await hub.handle(ws)
 
-    return app
+    from atc.core.maintenance_lifecycle import install
+
+    return install(app)
 
 
 def main() -> None:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
+from atc.core.maintenance import runtime_admission
 from atc.providers.registry import create_provider_runtime, runtime_kwargs_for_provider
 from atc.runtime.errors import RuntimeInvocationError
 from atc.runtime.models import (
@@ -119,12 +120,14 @@ class RuntimeService:
         )
         return self.remember_handle(handle)
 
+    @runtime_admission
     async def prepare_workspace(self, request: StartRoleRequest) -> None:
         """Run provider-owned workspace/bootstrap preparation for a role request."""
 
         provider = self.get_provider(request.provider_name)
         await provider.prepare_workspace(request)
 
+    @runtime_admission
     async def start_tower(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         if request.role is not RoleKind.TOWER:
             raise ValueError("start_tower requires role=tower")
@@ -139,6 +142,7 @@ class RuntimeService:
             raise ValueError("stop_tower requires tower handle")
         await self._stop_role(handle, request)
 
+    @runtime_admission
     async def start_leader(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         if request.role is not RoleKind.LEADER:
             raise ValueError("start_leader requires role=leader")
@@ -153,6 +157,7 @@ class RuntimeService:
             raise ValueError("stop_leader requires leader handle")
         await self._stop_role(handle, request)
 
+    @runtime_admission
     async def start_ace(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         if request.role is not RoleKind.ACE:
             raise ValueError("start_ace requires role=ace")
@@ -167,6 +172,7 @@ class RuntimeService:
             raise ValueError("stop_ace requires ace handle")
         await self._stop_role(handle, request)
 
+    @runtime_admission
     async def spawn_existing_session(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         """Materialize an already-created DB session row into a live runtime session."""
 
@@ -205,6 +211,7 @@ class RuntimeService:
         await self._initialize_spawned_session(request, handle, trace_id, provider)
         return handle
 
+    @runtime_admission
     async def send_instruction(
         self,
         handle: RuntimeSessionHandle,
@@ -265,6 +272,7 @@ class RuntimeService:
             raise ValueError("assign_project_to_leader requires leader handle")
         return await self.send_instruction(handle, request)
 
+    @runtime_admission
     async def assign_task_to_ace(
         self,
         handle: RuntimeSessionHandle,
@@ -299,9 +307,7 @@ class RuntimeService:
             handle, request, trace_id, readiness, phase="initial"
         )
         if readiness.readiness is not ReadinessState.READY:
-            request.metadata["runtime_truth"] = self._runtime_truth_from_inspection(
-                readiness
-            )
+            request.metadata["runtime_truth"] = self._runtime_truth_from_inspection(readiness)
             return self._result_from_metadata(
                 handle,
                 request.metadata,
@@ -321,9 +327,7 @@ class RuntimeService:
                 handle, request, trace_id, readiness, phase="post_ready_settle"
             )
             if readiness.readiness is not ReadinessState.READY:
-                request.metadata["runtime_truth"] = self._runtime_truth_from_inspection(
-                    readiness
-                )
+                request.metadata["runtime_truth"] = self._runtime_truth_from_inspection(readiness)
                 return self._result_from_metadata(
                     handle,
                     request.metadata,
@@ -373,6 +377,7 @@ class RuntimeService:
         provider = self.get_provider(handle.provider_name)
         return await provider.inspect_session(handle)
 
+    @runtime_admission
     async def restore_session(self, handle: RuntimeSessionHandle) -> RuntimeInspection:
         provider = self.get_provider(handle.provider_name)
         return await provider.restore_session(handle)
@@ -389,6 +394,7 @@ class RuntimeService:
 
         return await self.inspect_session(self.handle_from_session_record(session))
 
+    @runtime_admission
     async def submit_pending_prompt(
         self,
         handle: RuntimeSessionHandle,

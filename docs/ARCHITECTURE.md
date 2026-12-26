@@ -68,11 +68,17 @@ with monotonic owner-local generations; stale process events cannot clear a newe
 handle or overwrite its startup error. The shared native maintenance transaction
 orders admission fence/drain, owned shutdown, exclusive home lease, checkpoint,
 mutation and paused generation-bound restart/readiness, with guarded rollback.
-Its trusted production backend adapter is **not implemented**: the shipped
-`Unavailable` adapter denies before mutation, and generation tracking is neither
-a DB lease nor health/readiness proof. Signed installation and live restore remain
-disabled. Restored-home readiness must retain persistent REVIEW MODE, never resume
-old agents. See [decision 031](design_logs/031-native-maintenance-lifecycle.md).
+The production adapter now connects owned-channel fence/drain to authoritative
+normal-runtime admission; see [bounded integration](native-maintenance-integration.md).
+Startup exceptions/cancellation (including owned-channel creation failure) fence
+and retain the exact process admission owner. Channel stop or resource teardown
+failure also retains ownership; only successful channel/resource closure releases
+it. Channel cancellation is awaited before resources close.
+Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
+Generation tracking is neither a DB lease nor health/readiness proof. Signed
+installation and live restore remain disabled. Restored-home readiness must retain
+persistent REVIEW MODE, never resume old agents. See
+[decision 031](design_logs/031-native-maintenance-lifecycle.md).
 
 ## Backend Architecture
 
