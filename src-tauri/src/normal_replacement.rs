@@ -74,8 +74,10 @@ impl NativeAdapter {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::from(
-                std::fs::File::create(home.join(".atc/replacement-startup.log"))
-                    .map_err(|_| "replacement_log_failed")?,
+                std::fs::File::create(
+                    home.join(format!(".atc/replacement-startup-{}.log", generation.0)),
+                )
+                .map_err(|_| "replacement_log_failed")?,
             ));
         unsafe {
             command.pre_exec(move || {

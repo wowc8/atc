@@ -436,6 +436,31 @@ impl OwnedTransport {
         }
     }
 }
+#[cfg(all(test, unix))]
+mod startup_tests {
+    use super::*;
+    #[test]
+    fn startup_expiry_and_cancellation_preserve_listener() {
+        let mut transport = OwnedTransport::create().unwrap();
+        assert_eq!(
+            transport.await_startup_peer(Instant::now(), || Ok(())),
+            Err("replacement_startup_timeout")
+        );
+        assert!(!transport.failed);
+        assert_eq!(
+            transport.await_startup_peer(Instant::now() + Duration::from_secs(30), || Err(
+                "startup_cancelled"
+            )),
+            Err("startup_cancelled")
+        );
+        assert!(!transport.failed);
+        let _peer = UnixStream::connect(transport.path()).unwrap();
+        transport
+            .await_startup_peer(Instant::now() + Duration::from_secs(1), || Ok(()))
+            .unwrap();
+        assert!(transport.stream.is_some());
+    }
+}
 impl Drop for OwnedTransport {
     fn drop(&mut self) {
         #[cfg(unix)]

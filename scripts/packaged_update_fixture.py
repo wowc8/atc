@@ -38,6 +38,7 @@ def replace(path, old, new):
 
 def main():
     p = argparse.ArgumentParser()
+    p.add_argument('--frontend-dist', type=Path)
     p.add_argument('--app', type=Path, required=True)
     p.add_argument('--provenance', type=Path, required=True)
     p.add_argument('--target', type=Path, required=True)
@@ -47,6 +48,10 @@ def main():
     p.add_argument('--run', action='store_true')
     p.add_argument('--rollback', action='store_true', help='Inject candidate generation-2 startup refusal in generated acceptance source only')
     a = p.parse_args()
+    # Cross-checkout acceptance serialization; a bind probe alone is not a lock.
+    import fcntl
+    exclusive = open('/private/tmp/atc-packaged-update-8420.acceptance.lock', 'a')
+    fcntl.flock(exclusive.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
     a.output.mkdir(parents=True, exist_ok=True)
     assert snapshot(a.app) == json.loads(a.provenance.read_text()), 'prior artifact mismatch'
     production = ROOT / 'src-tauri/src/signed_update.rs'
@@ -70,7 +75,7 @@ def main():
     cfgpath = source / 'src-tauri/tauri.conf.json'
     cfg = json.loads(cfgpath.read_text())
     assert cfg['plugins']['updater']['pubkey'].strip() == (a.custody / 'updater.key.pub').read_text().strip()
-    dist = a.app.parents[5] / 'frontend/dist'
+    dist = a.frontend_dist or a.app.parents[5] / 'frontend/dist'
     assert dist.is_dir(), dist
     cfg['build']['frontendDist'] = str(dist)
     cfg['bundle']['externalBin'] = []
@@ -87,6 +92,7 @@ def main():
     text = text.replace('update.download_url.scheme() != "https"', 'update.download_url.scheme() != "http" || update.download_url.host_str() != Some("127.0.0.1")')
     text = text.replace('.https_only(true)', '.https_only(false)')
     text = text.replace('.map_err(|_| "updater_configuration_invalid")?', '.map_err(|e| { eprintln!("fixture updater builder: {e}"); "updater_configuration_invalid" })?')
+    text = text.replace('.map_err(|_| "signed_install_failed")', '.map_err(|_| "signed_install_failed").inspect(|_| { if let Ok(home) = std::env::var("ATC_HOME") { let _ = std::fs::write(std::path::Path::new(&home).join(".atc/fixture-signed-installed"), b"verified installer returned success"); } })')
     su.write_text(text)
     lib = source / 'src-tauri/src/lib.rs'
     replace(lib, 'pub fn run() {', '''pub fn run() {''')
@@ -102,6 +108,7 @@ def main():
           catch(e) { if(n === 59) throw e; await new Promise(r => setTimeout(r, 500)); }
         }
         await record('baseline_ready', baseline);
+        if (window.__ATC_RESTART_ONLY__) { await record('restart_ready', baseline); return; }
         const prepared = await invoke('updater_prepare'); await record('prepared', prepared);
         try { await invoke('updater_install_confirmed', {confirmed:false,candidateId:prepared.candidate_id}); throw Error('unconfirmed accepted'); }
         catch(e) { if(String(e)!=='maintenance_confirmation_required') throw e; await record('confirmation_rejected', String(e)); }
@@ -118,7 +125,7 @@ def main():
         f.write('''\nimpl NativeAdapter {\n pub fn acceptance_private_ready(&mut self) -> Result<(), &'static str> {\n   self.owned_request("identity").map(|_| ())\n }\n}\n''')
     with lib.open('a') as f:
         f.write('''\n#[tauri::command]\nasync fn acceptance_baseline(app: tauri::AppHandle) -> Result<serde_json::Value, String> {\n let health = reqwest::Client::new().get("http://127.0.0.1:8420/api/health").send().await.map_err(|_| "fixture_health_unready")?.error_for_status().map_err(|_| "fixture_health_failed")?.text().await.map_err(|_| "fixture_health_body")?;\n let state = app.state::<BackendState>();\n let mut owner = state.maintenance.lock().map_err(|_| "fixture_owner_busy")?;\n let adapter = owner.as_mut().ok_or("fixture_owner_missing")?;\n adapter.acceptance_private_ready()?;\n Ok(serde_json::json!({"health": health, "private_channel_ready": true, "generation": adapter.current_generation().0}))\n}\n''')
-    replace(lib, '            .setup(|app| {', '            .on_page_load(|window, _| { let _ = window.eval(' + json.dumps(js) + '); })\n            .setup(|app| {')
+    replace(lib, '            .setup(|app| {', '            .on_page_load(|window, _| { if std::env::var_os("ATC_FIXTURE_RESTART").is_some() { let _ = window.eval("window.__ATC_RESTART_ONLY__ = true;"); } let _ = window.eval(' + json.dumps(js) + '); })\n            .setup(|app| {')
     text = lib.read_text()
     text += '''\n#[tauri::command]\nfn acceptance_record(app: tauri::AppHandle, stage: String, value: String) -> Result<(), String> {\n use std::io::Write;\n let generation = app.state::<BackendState>().maintenance.lock().ok().and_then(|owner| owner.as_ref().map(|adapter| adapter.current_generation().0));\n let home = std::env::var("ATC_HOME").map_err(|_| "fixture_home_missing")?;\n let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&home).join("ipc.jsonl")).map_err(|_| "fixture_record_failed")?;\n writeln!(f, "{}", serde_json::json!({"stage":stage,"value":value,"generation":generation})).map_err(|_| "fixture_record_failed".into())\n}\n'''
     lib.write_text(text)
@@ -161,6 +168,8 @@ def main():
     shutil.copy2(a.config, home/'config.local.yaml')
     # Checkpoint config must exist at the authoritative production path.
     (home/'config.yaml').write_text('{}\n')
+    (home/'retained-byte-sentinel').write_bytes(bytes(range(256)) * 4)
+    retained = {name: (home/name).read_bytes() for name in ('config.local.yaml', 'config.yaml', 'retained-byte-sentinel')}
     tmux = work/'tmux'
     tmux.mkdir()
     with (a.output/'native.log').open('w') as log:
@@ -193,6 +202,24 @@ def main():
                 result['native_exit'] = app.wait(timeout=35)
             except subprocess.TimeoutExpired:
                 result['native_exit'] = None
+            result['normal_restart_ready'] = False
+            if result['native_exit'] == 0 and not (home/'.atc/maintenance-intent.json').exists():
+                restart_env = {'HOME':str(home),'ATC_HOME':str(home),'TMUX_TMPDIR':str(tmux),'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','ATC_FIXTURE_RESTART':'1'}
+                restarted = subprocess.Popen([str(installed/'Contents/MacOS/atc')], cwd='/', env=restart_env, stdout=log, stderr=subprocess.STDOUT)
+                for _ in range(80):
+                    restart_records = [json.loads(x) for x in (home/'ipc.jsonl').read_text().splitlines()]
+                    if any(x['stage']=='restart_ready' for x in restart_records):
+                        result['normal_restart_ready'] = True
+                        break
+                    if restarted.poll() is not None:
+                        break
+                    time.sleep(.5)
+                subprocess.run(['/usr/bin/osascript','-e', 'tell application "System Events" to tell process "atc" to set frontmost to true','-e','tell application "System Events" to keystroke "q" using command down'], capture_output=True)
+                try:
+                    result['restart_quit_exit'] = restarted.wait(timeout=35)
+                except subprocess.TimeoutExpired:
+                    result['restart_quit_exit'] = None
+            result['retained_home_bytes_match'] = all((home/name).read_bytes() == data for name, data in retained.items())
             result['journal_remaining'] = (home/'.atc/maintenance-intent.json').exists()
             processes = subprocess.check_output(['/bin/ps', '-axo', 'pid=,command='], text=True)
             result['owned_processes_remaining'] = [line.strip() for line in processes.splitlines() if str(work) in line]
@@ -221,11 +248,15 @@ def main():
             if a.rollback:
                 result['original_files_restored'] = snapshot(installed) == baseline
                 result['rollback_injection'] = 'generated acceptance source refuses candidate generation 2 before spawning; real frozen backend rollback startup'
-                result['complete'] = bool(result['original_files_restored'] and result.get('health') and result.get('native_exit') == 0 and any(x['stage']=='install_error' and 'rolled_back' in x['value'] for x in result.get('ipc', [])))
+                result['signed_install_returned_success'] = (home/'.atc/fixture-signed-installed').is_file()
+                result['complete'] = bool(result['original_files_restored'] and result['signed_install_returned_success'] and result.get('health') and result.get('native_exit') == 0 and any(x['stage']=='install_error' and x['generation']==3 for x in result.get('ipc', [])))
             expected_generation = 3 if a.rollback else 2
             terminal = next((x for x in result.get('ipc', []) if x['stage'] in ('installed', 'install_error')), {})
             result['selected_generation_verified'] = terminal.get('generation') == expected_generation
             result['complete'] = bool(result['complete'] and result['selected_generation_verified']
+                                      and result['normal_restart_ready']
+                                      and result.get('restart_quit_exit') == 0
+                                      and result['retained_home_bytes_match']
                                       and not result['journal_remaining']
                                       and not result['owned_processes_remaining']
                                       and not result['backend_listener_remaining']
