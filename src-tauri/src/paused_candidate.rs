@@ -1,5 +1,7 @@
 //! Private inherited-descriptor review worker; never installs or resumes providers.
 use crate::maintenance::{Generation, Readiness};
+#[path = "review_inventory.rs"]
+pub mod inventory;
 use std::{
     io::{Read, Write},
     os::fd::AsRawFd,
@@ -241,7 +243,10 @@ impl Candidate {
         })
     }
     /// Native-only read: no caller URL or credential export, no proxy/discovery.
-    pub fn review_inventory(&mut self, generation: Generation) -> Result<String, &'static str> {
+    pub fn review_inventory(
+        &mut self,
+        generation: Generation,
+    ) -> Result<inventory::ReviewInventory, &'static str> {
         self.validate_alive(generation)?;
         let capability = self
             .http_capability
@@ -271,14 +276,7 @@ impl Candidate {
         stream
             .write_all(request.as_bytes())
             .map_err(|_| "candidate_http_failed")?;
-        let mut response = String::new();
-        stream
-            .take(4 * 1024 * 1024)
-            .read_to_string(&mut response)
-            .map_err(|_| "candidate_http_failed")?;
-        if !response.starts_with("HTTP/1.1 200 ") {
-            return Err("candidate_http_refused");
-        }
+        let response = inventory::read_http(&mut stream)?;
         self.validate_alive(generation)?;
         Ok(response)
     }
@@ -357,9 +355,28 @@ impl Candidate {
         }
         self.http_capability = None;
         let pid = self.child.id() as i32;
-        // Includes descendants left after the direct child exited.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
+        // Only an unreaped, exclusively owned Child anchors this numeric PID.
+        // Once try_wait has reaped it (including cached status), never signal:
+        // a later group with the same number is not ours. A zombie still anchors
+        // the PID between this check and kill; no other code reaps this Child.
+        if self
+            .child
+            .try_wait()
+            .map_err(|_| "candidate_wait_failed")?
+            .is_none()
+        {
+            let group = unsafe { libc::getpgid(pid) };
+            let vanished =
+                group == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if pid <= 0 || (!vanished && group != pid) || pid == unsafe { libc::getpgrp() } {
+                return Err("candidate_group_uncertain_lease_retained");
+            }
+            if !vanished
+                && unsafe { libc::kill(-pid, libc::SIGKILL) } != 0
+                && std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+            {
+                return Err("candidate_group_uncertain_lease_retained");
+            }
         }
         let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {

@@ -170,7 +170,10 @@ impl ReviewSession {
             Err(_) => self.candidate.terminate_verified(),
         }
     }
-    pub fn inventory(&mut self) -> Result<String, &'static str> {
+    pub fn inventory(
+        &mut self,
+    ) -> Result<crate::native_adapter::paused_candidate::inventory::ReviewInventory, &'static str>
+    {
         self.candidate.review_inventory(self.generation)
     }
 }

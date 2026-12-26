@@ -2,19 +2,29 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+export async function openRecoveryInventory(home: string, confirmed: boolean) {
+  const inventory = await invoke<{
+    activation_allowed: false;
+    schema: string;
+    tables: Record<string, unknown>;
+    projects: unknown[];
+    context: unknown[];
+  }>("recovery_review_open", { home, confirmed });
+  if (
+    !inventory ||
+    inventory.activation_allowed !== false ||
+    inventory.schema !== "supported_exact_schema" ||
+    !Array.isArray(inventory.projects) ||
+    !Array.isArray(inventory.context)
+  )
+    throw new Error("Invalid restricted inventory");
+  return inventory;
+}
+
 export function RecoveryActivation({ home }: { home: string }) {
   const [confirmed, setConfirmed] = useState(false);
   const open = useMutation({
-    mutationFn: async () => {
-      const result = await invoke<string>("recovery_review_open", {
-        home,
-        confirmed,
-      });
-      const inventory = JSON.parse(result);
-      if (inventory.activation_allowed !== false)
-        throw new Error("Invalid restricted inventory");
-      return inventory;
-    },
+    mutationFn: () => openRecoveryInventory(home, confirmed),
   });
   // Source command is implemented; packaged descriptor inheritance/trust remains unaccepted.
   const accepted = false;
