@@ -69,6 +69,18 @@ controlled runtime execution. Native Codex subagents, provider helper runtime/au
 contracts and storage, and token/usage telemetry are unchanged. See
 [settings removal](design_logs/020-remove-helper-settings.md).
 
+### Database backup and offline recovery
+
+`.atcb` backups use SQLite's online backup API to preserve the complete database,
+including committed WAL data, projects, and stored context. External repositories
+and context-referenced files are not bundled. Archives are private, unencrypted
+files; optional filtered YAML is reference-only. The live restore endpoint fails
+closed with HTTP 409: replacing an open database and coordinating service restart
+are not implemented. Service-level recovery validates strict archive members and
+SQLite integrity, then publishes only to a new, unused offline database path,
+never overwriting existing DBs or sidecars. See [backup safety and portability
+limits](design_logs/026-backup-safety.md) before recovery.
+
 ### Application Layer (`src/atc/api/`)
 
 FastAPI application with:

@@ -1,12 +1,13 @@
 """ATC backup service — full-system .atcb archives + legacy project zip exports.
 
 The .atcb format is a gzipped tar archive containing:
-  - atc.db         (SQLite database — everything lives here)
-  - config.yaml    (settings, minus secrets)
-  - manifest.json  (ATC version, created_at, db_schema_version, embedding_model)
+  - atc.db         (complete SQLite database, not external/repository files)
+  - config.yaml    (optional settings reference, secret-named keys removed)
+  - manifest.json  (version, timestamp, SQLite user_version, migration ledger)
 
-Secrets (API keys in config.local.yaml) are NOT included — user re-enters them
-on restore.
+config.local.yaml is not included. The database is copied in full and may
+contain sensitive data; archives are private files, not encrypted. Configuration
+is not automatically applied on restore. See design log 026 for recovery limits.
 
 The legacy ``export_project`` / ``import_project`` functions are preserved for
 backwards-compatibility with existing callers.
@@ -18,12 +19,14 @@ import asyncio
 import io
 import json
 import logging
+import os
 import shutil
 import sqlite3
 import tarfile
 import tempfile
 import uuid
 import zipfile
+from contextlib import closing, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -84,24 +87,114 @@ def _strip_secrets(data: Any) -> Any:
     return data
 
 
-def _checkpoint_wal(db_path: str) -> None:
-    """Run WAL checkpoint (sync) before copying the database file."""
-    conn = sqlite3.connect(db_path)
-    try:
-        conn.execute("PRAGMA wal_checkpoint(FULL)")
-    finally:
-        conn.close()
+def _read_database(path: Path) -> sqlite3.Connection:
+    """Open an existing SQLite file read-only; never create a missing source."""
+    if not path.is_file():
+        raise FileNotFoundError(path)
+    with path.open("rb") as source:
+        if source.read(16) != b"SQLite format 3\x00":
+            raise ValueError("Invalid backup database: missing SQLite header")
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)
 
 
-def _count_table(db_path: str, table: str) -> int:
-    """Return the row count for *table* in the given on-disk database."""
-    conn = sqlite3.connect(db_path)
+def _database_metadata(path: Path) -> tuple[dict[str, int], int, list[str]]:
+    with closing(_read_database(path)) as conn:
+        conn.execute("PRAGMA trusted_schema=OFF")
+        if conn.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+            raise ValueError("Invalid backup database: integrity check failed")
+        if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise ValueError("Invalid backup database: foreign key check failed")
+        tables = [
+            row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+        ]
+        if "projects" not in tables:
+            raise ValueError("Invalid backup database: missing projects table")
+        counts = {}
+        for table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            counts[table] = int(conn.execute(f"SELECT COUNT(*) FROM {quoted}").fetchone()[0])  # noqa: S608
+        user_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        migrations = (
+            [
+                str(r[0])
+                for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version")
+            ]
+            if "schema_migrations" in tables
+            else []
+        )
+        return counts, user_version, migrations
+
+
+def _snapshot_database(source: Path, target: Path) -> None:
+    # Dedicated worker-thread connections: the live ConnectionFactory sets WAL
+    # and writes pragmas, which a read-only backup source must not do.
+    with closing(_read_database(source)) as src, closing(sqlite3.connect(target)) as dst:
+        src.backup(dst, pages=256)
+        # A self-contained snapshot must not depend on copied WAL/SHM files.
+        dst.execute("PRAGMA journal_mode=DELETE")
+
+
+_ALLOWED_MEMBERS = frozenset({"atc.db", "config.yaml", "manifest.json"})
+_MAX_ARCHIVE_BYTES = 8 * 1024**3
+_MAX_METADATA_BYTES = 1024**2
+
+
+def _unpack_backup(archive: Path, target: Path) -> None:
+    """Validate the complete member list, then copy bytes (never extract paths)."""
     try:
-        cursor = conn.execute(f"SELECT COUNT(*) FROM {table}")  # noqa: S608
-        row = cursor.fetchone()
-        return int(row[0]) if row else 0
-    finally:
-        conn.close()
+        with tarfile.open(archive, "r:gz") as tar:
+            members = {}
+            total = 0
+            for member in tar:
+                if (
+                    member.name not in _ALLOWED_MEMBERS
+                    or not member.isreg()
+                    or member.issparse()
+                    or member.name in members
+                ):
+                    raise ValueError(f"Invalid .atcb member: {member.name!r}")
+                limit = _MAX_ARCHIVE_BYTES if member.name == "atc.db" else _MAX_METADATA_BYTES
+                total += member.size
+                if member.size < 0 or member.size > limit or total > _MAX_ARCHIVE_BYTES:
+                    raise ValueError("Invalid .atcb: archive size limit exceeded")
+                members[member.name] = member
+            if "manifest.json" not in members:
+                raise ValueError("Invalid .atcb: missing manifest.json")
+            manifest_file = tar.extractfile(members["manifest.json"])
+            assert manifest_file is not None
+            with manifest_file:
+                manifest = json.load(manifest_file)
+            if not isinstance(manifest, dict):
+                raise ValueError("Invalid .atcb: manifest must be an object")
+            if (
+                type(manifest.get("format_version")) is not int
+                or manifest["format_version"] != ATCB_FORMAT_VERSION
+            ):
+                raise ValueError("Incompatible backup format version")
+            if "atc.db" not in members:
+                raise ValueError("Invalid .atcb: missing atc.db")
+            for name, member in members.items():
+                content = tar.extractfile(member)
+                assert content is not None
+                with content, (target / name).open("xb") as output:
+                    shutil.copyfileobj(content, output)
+            _database_metadata(target / "atc.db")
+    except (
+        tarfile.TarError,
+        EOFError,
+        UnicodeError,
+        json.JSONDecodeError,
+        sqlite3.DatabaseError,
+    ) as exc:
+        raise ValueError(f"Invalid .atcb archive: {exc}") from exc
+
+
+def _guard_restore_target(path: Path) -> None:
+    if any(os.path.lexists(str(path) + suffix) for suffix in ("", "-wal", "-shm", "-journal")):
+        raise RuntimeError(
+            "Refusing to restore over an existing database or SQLite sidecars. "
+            "Live restore is disabled; restore only to a new, unused offline path."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -137,11 +230,9 @@ class BackupService:
         timestamp-based filename.
         """
         if output_path is None:
-            ts = datetime.now(UTC).strftime("%Y-%m-%d-%H")
-            await asyncio.to_thread(
-                lambda: self._backup_dir.mkdir(parents=True, exist_ok=True)
-            )
-            output_path = self._backup_dir / f"atc-backup-{ts}.atcb"
+            ts = datetime.now(UTC).strftime("%Y-%m-%d-%H%M%S-%f")
+            await asyncio.to_thread(lambda: self._backup_dir.mkdir(parents=True, exist_ok=True))
+            output_path = self._backup_dir / f"atc-backup-{ts}-{uuid.uuid4().hex}.atcb"
 
         if output_path.suffix != ".atcb":
             output_path = output_path.with_suffix(".atcb")
@@ -152,25 +243,10 @@ class BackupService:
         version = __version__
 
         def _do_create() -> tuple[int, dict[str, int]]:
-            # 1. Checkpoint WAL
-            if Path(db_path_str).exists():
-                _checkpoint_wal(db_path_str)
-
-            entry_counts: dict[str, int] = {}
-
             with tempfile.TemporaryDirectory() as tmpdir:
                 tmp = Path(tmpdir)
-
-                # 2. Copy atc.db
-                if Path(db_path_str).exists():
-                    shutil.copy2(db_path_str, tmp / "atc.db")
-                    for table in ("projects", "sessions", "tower_memory"):
-                        try:
-                            entry_counts[table] = _count_table(
-                                str(tmp / "atc.db"), table
-                            )
-                        except Exception:  # table may not exist yet
-                            entry_counts[table] = 0
+                _snapshot_database(Path(db_path_str), tmp / "atc.db")
+                entry_counts, user_version, migrations = _database_metadata(tmp / "atc.db")
 
                 # 3. Copy config.yaml (strip secrets)
                 if config_path.exists():
@@ -185,21 +261,38 @@ class BackupService:
                     "atc_version": version,
                     "format_version": ATCB_FORMAT_VERSION,
                     "created_at": created_at,
-                    "db_schema_version": 12,
+                    "db_schema_version": user_version,
+                    "schema_migrations": migrations,
                     "embedding_model": "none",
                     "entry_counts": entry_counts,
                 }
                 with open(tmp / "manifest.json", "w") as f:
                     json.dump(manifest, f, indent=2)
 
-                # 5. Create .atcb (gzipped tar)
+                files = [tmp / name for name in _ALLOWED_MEMBERS if (tmp / name).exists()]
+                if sum(p.stat().st_size for p in files) > _MAX_ARCHIVE_BYTES or any(
+                    p.stat().st_size > _MAX_METADATA_BYTES for p in files if p.name != "atc.db"
+                ):
+                    raise ValueError("Backup exceeds supported archive size limits")
+
+                # Publish a complete, private archive atomically without clobbering
+                # an existing explicit destination (including a symlink).
                 assert output_path is not None
                 output_path.parent.mkdir(parents=True, exist_ok=True)
-                with tarfile.open(str(output_path), "w:gz") as tar:
-                    for name in ("atc.db", "config.yaml", "manifest.json"):
-                        fp = tmp / name
-                        if fp.exists():
-                            tar.add(str(fp), arcname=name)
+                fd, staging_name = tempfile.mkstemp(prefix=".atc-backup-", dir=output_path.parent)
+                staging = Path(staging_name)
+                try:
+                    with os.fdopen(fd, "wb") as output:
+                        with tarfile.open(fileobj=output, mode="w:gz") as tar:
+                            for name in ("atc.db", "config.yaml", "manifest.json"):
+                                fp = tmp / name
+                                if fp.exists():
+                                    tar.add(str(fp), arcname=name)
+                        output.flush()
+                        os.fsync(output.fileno())
+                    os.link(staging, output_path)
+                finally:
+                    staging.unlink(missing_ok=True)
 
             size = int(output_path.stat().st_size) if output_path.exists() else 0
             return size, entry_counts
@@ -225,102 +318,38 @@ class BackupService:
     # ------------------------------------------------------------------
 
     async def restore(self, backup_path: Path) -> RestoreResult:
-        """Restore from a .atcb backup archive.
+        """Restore exact DB bytes to a NEW offline path only.
 
-        Steps:
-          1. Validate format version in manifest.json
-          2. Backup current atc.db to atc.db.pre-restore
-          3. Extract and replace atc.db
-          4. Run migrations (idempotent)
-          5. Rebuild embeddings via LongTermMemory
+        Existing DBs/sidecars are rejected even if apparently closed: we cannot
+        prove absence of live readers/writers. The running API disables restore.
+        Configuration is reference-only; no migrations or embedding mutations
+        are run here. See design log 026 for recovery/portability limitations.
         """
-        from atc.memory.ltm import LongTermMemory
-        from atc.state.db import run_migrations
-
         db_path = self._db_path
 
         def _do_restore() -> dict[str, int]:
-            with tempfile.TemporaryDirectory() as tmpdir:
+            _guard_restore_target(db_path)
+            db_path.parent.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".atc-restore-", dir=db_path.parent) as tmpdir:
                 tmp = Path(tmpdir)
-
-                # Extract archive
-                with tarfile.open(str(backup_path), "r:gz") as tar:
-                    # Safe extraction: only regular files, no path traversal
-                    for member in tar.getmembers():
-                        if not member.isreg():
-                            continue
-                        member_path = Path(member.name)
-                        if member_path.is_absolute() or ".." in member_path.parts:
-                            raise ValueError(
-                                f"Unsafe path in archive: {member.name}"
-                            )
-                    tar.extractall(tmp)  # noqa: S202
-
-                # Validate manifest
-                manifest_path = tmp / "manifest.json"
-                if not manifest_path.exists():
-                    raise ValueError("Invalid .atcb: missing manifest.json")
-
-                with open(manifest_path) as f:
-                    manifest: dict[str, Any] = json.load(f)
-
-                if manifest.get("format_version", 0) != ATCB_FORMAT_VERSION:
-                    raise ValueError(
-                        f"Incompatible backup format version: "
-                        f"{manifest.get('format_version')!r}"
-                    )
-
-                # Safety backup of current DB
-                if db_path.exists():
-                    pre_restore = db_path.with_suffix(".db.pre-restore")
-                    shutil.copy2(db_path, pre_restore)
-                    logger.info("Pre-restore safety copy: %s", pre_restore)
-
-                # Replace atc.db
-                db_copy = tmp / "atc.db"
-                if db_copy.exists():
-                    shutil.copy2(db_copy, db_path)
-
-            # Count restored entries
-            counts: dict[str, int] = {}
-            if db_path.exists():
-                for table in ("projects", "sessions", "tower_memory"):
-                    try:
-                        counts[table] = _count_table(str(db_path), table)
-                    except Exception:
-                        counts[table] = 0
-            return counts
+                _unpack_backup(backup_path, tmp)
+                counts, _, _ = _database_metadata(tmp / "atc.db")
+                staged = tmp / "atc.db"
+                staged.chmod(0o600)
+                with staged.open("rb") as source:
+                    os.fsync(source.fileno())
+                _guard_restore_target(db_path)
+                # Atomic no-clobber publication; never replace an existing inode.
+                os.link(staged, db_path)
+                return counts
 
         entry_counts = await asyncio.to_thread(_do_restore)
-
-        # Run migrations (idempotent — safe to re-run on restored DB)
-        await run_migrations(str(db_path))
-
-        # Rebuild embeddings
-        rebuilt = 0
-        try:
-            import aiosqlite as _aio
-
-            async with _aio.connect(str(db_path)) as emb_db:
-                emb_db.row_factory = _aio.Row
-                rebuilt = await LongTermMemory.rebuild_embeddings(emb_db)
-        except Exception as exc:
-            logger.warning("Embedding rebuild failed (non-fatal): %s", exc)
-
-        logger.info(
-            "Restore complete — projects=%d sessions=%d memories=%d "
-            "rebuilt_embeddings=%d",
-            entry_counts.get("projects", 0),
-            entry_counts.get("sessions", 0),
-            entry_counts.get("tower_memory", 0),
-            rebuilt,
-        )
-
+        logger.info("Database restored to new offline path: %s", db_path)
         return RestoreResult(
             projects_count=entry_counts.get("projects", 0),
             sessions_count=entry_counts.get("sessions", 0),
             memories_count=entry_counts.get("tower_memory", 0),
-            rebuilt_embeddings=rebuilt,
+            rebuilt_embeddings=0,
         )
 
     # ------------------------------------------------------------------
@@ -341,10 +370,8 @@ class BackupService:
         """Cancel the auto-backup background task."""
         if self._auto_task is not None:
             self._auto_task.cancel()
-            try:
+            with suppress(asyncio.CancelledError):
                 await self._auto_task
-            except asyncio.CancelledError:
-                pass
             self._auto_task = None
 
     async def _auto_backup_loop(self, interval_hours: int) -> None:
@@ -414,15 +441,9 @@ async def export_project(db: aiosqlite.Connection, project_id: str) -> bytes:
     }
 
     pid = (project_id,)
-    data["leaders"] = await _export_table_rows(
-        db, "leaders", where="project_id = ?", params=pid
-    )
-    data["sessions"] = await _export_table_rows(
-        db, "sessions", where="project_id = ?", params=pid
-    )
-    data["tasks"] = await _export_table_rows(
-        db, "tasks", where="project_id = ?", params=pid
-    )
+    data["leaders"] = await _export_table_rows(db, "leaders", where="project_id = ?", params=pid)
+    data["sessions"] = await _export_table_rows(db, "sessions", where="project_id = ?", params=pid)
+    data["tasks"] = await _export_table_rows(db, "tasks", where="project_id = ?", params=pid)
     data["task_graphs"] = await _export_table_rows(
         db, "task_graphs", where="project_id = ?", params=pid
     )
@@ -482,9 +503,7 @@ def _parse_zip(raw: bytes) -> dict[str, Any]:
         content = zf.read("backup.json")
     data: dict[str, Any] = json.loads(content)
     if data.get("backup_version") != BACKUP_VERSION:
-        raise ValueError(
-            f"Unsupported backup version: {data.get('backup_version')}"
-        )
+        raise ValueError(f"Unsupported backup version: {data.get('backup_version')}")
     return data
 
 
@@ -492,9 +511,7 @@ async def _auto_backup_project(db: aiosqlite.Connection, project_id: str) -> Pat
     """Create an auto-backup of an existing project before overwriting."""
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
     backup_bytes = await export_project(db, project_id)
-    cursor = await db.execute(
-        "SELECT name FROM projects WHERE id = ?", (project_id,)
-    )
+    cursor = await db.execute("SELECT name FROM projects WHERE id = ?", (project_id,))
     row = await cursor.fetchone()
     name = row["name"] if row else "unknown"
     safe_name = "".join(c if c.isalnum() or c in "-_" else "_" for c in name)
@@ -566,9 +583,7 @@ async def import_project(
     auto_backup_path: str | None = None
 
     if target_project_id:
-        cursor = await db.execute(
-            "SELECT id FROM projects WHERE id = ?", (target_project_id,)
-        )
+        cursor = await db.execute("SELECT id FROM projects WHERE id = ?", (target_project_id,))
         existing = await cursor.fetchone()
         if existing:
             backup_path = await _auto_backup_project(db, target_project_id)
