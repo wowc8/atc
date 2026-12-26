@@ -1,0 +1,42 @@
+name: Signed updater harness
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/signed*'
+      - 'scripts/signed*/**'
+      - 'tests/native-signed/**'
+      - 'tests/native-maintenance/**'
+      - 'tests/fixtures/managed_transfer_child.py'
+      - 'src-tauri/**'
+      - '.github/workflows/signed-harness.yml'
+  workflow_dispatch:
+
+# Deliberately no secrets, environments, pull_request_target or signing steps.
+# Positive authorized-custody validation remains a separate local opt-in.
+permissions:
+  contents: read
+
+jobs:
+  signed-harness-safe:
+    name: Locked compile and unsigned native rejection
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      CARGO_TARGET_DIR: '${{ github.workspace }}/target/signed-harness'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check fixture script syntax (does not execute signing)
+        run: python -m py_compile scripts/signed_artifact_fixture.py
+      - name: Locked verification-only tool build
+        run: cargo build --locked --manifest-path scripts/signed_fixture_verifier/Cargo.toml
+      - name: Locked native signed fixture compile (including ignored positive fixture)
+        run: cargo test --locked --manifest-path tests/native-signed/Cargo.toml --no-run
+      - name: Native invalid and missing signature, interrupted download, no mutation
+        run: cargo test --locked --manifest-path tests/native-signed/Cargo.toml tests::native_unsigned_rejection_preserves_bundle -- --exact --test-threads=1
