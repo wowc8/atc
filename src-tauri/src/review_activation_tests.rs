@@ -4,10 +4,26 @@ mod tests {
     use std::process::Command;
     #[test]
     fn real_review_http_preserves_both_homes_and_rejects_changed_stage() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
+        // This module is compiled by both src-tauri/ and tests/native-maintenance/.
+        // Anchor discovery to the compiling manifest, never the process cwd or an
+        // installed Python package, and validate the fixture's source inputs.
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
             .canonicalize()
-            .unwrap();
+            .expect("compiling manifest directory must exist");
+        let root = manifest
+            .ancestors()
+            .find(|candidate| {
+                candidate.join("src/atc/backup/staging.py").is_file()
+                    && candidate
+                        .join("scripts/restore_wizard_fixture.py")
+                        .is_file()
+                    && candidate.join("src-tauri/Cargo.toml").is_file()
+                    && candidate
+                        .join("tests/native-maintenance/Cargo.toml")
+                        .is_file()
+            })
+            .expect("manifest must be inside an ATC source root with review fixtures")
+            .to_path_buf();
         let base = std::env::temp_dir().join(format!("activation-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
         let base = base.canonicalize().unwrap();
