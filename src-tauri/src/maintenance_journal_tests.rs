@@ -37,7 +37,10 @@ fn parallel_journal_fixture_directories_are_exclusive() {
             })
         })
         .collect();
-    let paths: Vec<_> = workers.into_iter().map(|worker| worker.join().unwrap()).collect();
+    let paths: Vec<_> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
     let unique: std::collections::HashSet<_> = paths.iter().collect();
     assert_eq!(unique.len(), 32);
     for path in paths {
