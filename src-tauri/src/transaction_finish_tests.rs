@@ -50,10 +50,19 @@ fn actual_execute_success_and_stopped_candidate_rollback() {
                 .success());
         }
         fs::create_dir(home.join(".atc")).unwrap();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let root = if manifest.ends_with("src-tauri") {
+                manifest.parent().unwrap().to_path_buf()
+            } else {
+                manifest.join("../..")
+            };
+            let root = root.canonicalize().unwrap();
+            assert!(root
+                .join("tests/fixtures/managed_transfer_child.py")
+                .is_file());
+            root
+        };
         let setup = Command::new("python3").args(["-c","import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))"]).arg(home.join("atc.db")).env("PYTHONPATH",root.join("src")).output().unwrap();
         assert!(
             setup.status.success(),
@@ -228,10 +237,19 @@ fn checkpoint_corruption_refuses_before_first_restore_write() {
         fs::create_dir(&home).unwrap();
         let home = home.canonicalize().unwrap();
         fs::create_dir(home.join(".atc")).unwrap();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let root = if manifest.ends_with("src-tauri") {
+                manifest.parent().unwrap().to_path_buf()
+            } else {
+                manifest.join("../..")
+            };
+            let root = root.canonicalize().unwrap();
+            assert!(root
+                .join("tests/fixtures/managed_transfer_child.py")
+                .is_file());
+            root
+        };
         let setup = Command::new("python3").args(["-c","import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))"]).arg(home.join("atc.db")).env("PYTHONPATH",root.join("src")).output().unwrap();
         assert!(
             setup.status.success(),

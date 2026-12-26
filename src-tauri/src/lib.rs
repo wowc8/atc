@@ -1,9 +1,9 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
 mod confirmed_maintenance;
-mod signed_update;
 #[cfg(unix)]
 mod review_activation;
+mod signed_update;
 
 #[cfg(unix)]
 #[tauri::command]

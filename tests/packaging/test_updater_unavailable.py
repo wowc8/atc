@@ -56,7 +56,15 @@ class UpdaterUnavailableTests(unittest.TestCase):
             self.assertIn(f"pub mod {module};", harness)
         self.assertNotIn("rustc --edition=2021 --test src-tauri/src/maintenance.rs", workflow)
         # This protocol is NOT permission to install or restart from IPC.
-        self.assertNotIn("updater_install", native)
+        self.assertIn("signed_update::updater_install_confirmed", native)
+        signed = (ROOT / "src-tauri/src/signed_update.rs").read_text()
+        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = false;", signed)
+        entry = signed.split("pub(crate) async fn updater_install_confirmed(", 1)[1]
+        self.assertLess(entry.index("install_gate(confirmed)"), entry.index("slot.verified.take()"))
+        self.assertLess(entry.index("install_gate(confirmed)"), entry.index("spawn_blocking"))
+        self.assertIn("fn install_gate_fails_closed_before_any_mutation()", signed)
+        workflow = (ROOT / ".github/workflows/native-maintenance.yml").read_text()
+        self.assertIn("cargo test --manifest-path src-tauri/Cargo.toml --locked --lib", workflow)
         self.assertNotIn("download_and_install", native)
 
     def test_frontend_cannot_install_or_restart(self):
