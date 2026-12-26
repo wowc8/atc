@@ -146,6 +146,43 @@ mod owned_tests {
                         adapter.checkpoint(Purpose::RestoreActivation),
                         Err("maintenance_checkpoint_exists")
                     );
+                    let setup = Command::new("python3").arg("-c").arg("import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))")
+                        .arg(home.join("atc.db")).env("PYTHONPATH", root.join("src")).output().unwrap();
+                    assert!(
+                        setup.status.success(),
+                        "{}",
+                        String::from_utf8_lossy(&setup.stderr)
+                    );
+                    let python = Command::new("python3")
+                        .args(["-c", "import sys; print(sys.executable)"])
+                        .output()
+                        .unwrap();
+                    adapter.bind_candidate_command(std::path::PathBuf::from(String::from_utf8(python.stdout).unwrap().trim()), vec!["-c".into(), format!("import sys,runpy; sys.path.insert(0,{:?}); runpy.run_module('atc.core.paused_candidate',run_name='__main__')", root.join("src").to_str().unwrap())]).unwrap();
+                    assert_eq!(
+                        adapter.start_paused(Generation(9)),
+                        Err("candidate_generation_mismatch")
+                    );
+                    assert_eq!(adapter.start_paused(Generation(8)), Ok(()));
+                    assert_eq!(
+                        adapter.readiness(Generation(9)),
+                        Err("candidate_generation_mismatch")
+                    );
+                    assert_eq!(
+                        adapter.readiness(Generation(8)),
+                        Ok(Readiness {
+                            generation: Generation(8),
+                            admission_fenced: true,
+                            agents_paused: true,
+                            recovery_review: true
+                        })
+                    );
+                    assert_eq!(
+                        adapter.stop_candidate(Generation(9)),
+                        Err("candidate_generation_mismatch")
+                    );
+                    assert_eq!(adapter.stop_candidate(Generation(8)), Ok(()));
+                    assert!(home.join(".atc-review.json").is_file());
+                    assert_eq!(adapter.acquire_home_lease(), Ok(()));
                     assert_eq!(
                         crate::maintenance_journal::ensure_clear(
                             &home.join(".atc/maintenance-intent.json")

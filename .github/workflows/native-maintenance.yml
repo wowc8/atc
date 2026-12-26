@@ -2,6 +2,8 @@ name: Native maintenance integration
 on:
   pull_request:
     paths:
+      - 'src/atc/core/paused_candidate.py'
+      - 'tests/unit/test_paused_candidate.py'
       - 'src/atc/core/home_ownership.py'
       - 'tests/unit/test_operational_ownership.py'
       - 'src/atc/core/maintenance*'
@@ -32,5 +34,5 @@ jobs:
         run: |
           export HOME="$(mktemp -d)" ATC_HOME="$(mktemp -d)" TMUX_TMPDIR="$(mktemp -d)" PYTHONPATH="$PWD/src"
           python -c 'import atc, sys; print(sys.executable, atc.__file__)'
-          python -m pytest --noconftest tests/unit/test_operational_transfer.py tests/unit/test_maintenance_checkpoint.py tests/unit/test_operational_ownership.py tests/unit/test_home_ownership.py tests/unit/test_maintenance_quiescence.py tests/unit/test_maintenance_integration.py tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py -q
+          python -m pytest --noconftest tests/unit/test_paused_candidate.py tests/unit/test_operational_transfer.py tests/unit/test_maintenance_checkpoint.py tests/unit/test_operational_ownership.py tests/unit/test_home_ownership.py tests/unit/test_maintenance_quiescence.py tests/unit/test_maintenance_integration.py tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py -q
           cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked

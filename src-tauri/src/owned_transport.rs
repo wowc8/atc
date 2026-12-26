@@ -78,6 +78,12 @@ impl OwnedTransport {
             String::new()
         }
     }
+    #[cfg(unix)]
+    pub fn retained_fd(&self) -> Result<i32, &'static str> {
+        use std::os::fd::AsRawFd;
+        self.validate_retained_lease()?;
+        Ok(self.retained[0].as_raw_fd())
+    }
     /// Receive only after exact-generation shutdown acknowledgement. Retain every
     /// installed fd even on validation failure; never unlock/reopen the lease.
     pub fn receive_lease(
