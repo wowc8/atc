@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 from contextlib import closing
+from pathlib import Path
 from types import SimpleNamespace
 
 import aiosqlite
@@ -39,6 +40,30 @@ async def test_checkpoint_empty_inventory(tmp_path):
         with pytest.raises(FileExistsError):
             await checkpoint(app, gate)
     lease.close()
+
+
+@pytest.mark.asyncio
+async def test_ordinary_relaunch_retains_prior_generation_checkpoint(tmp_path):
+    path = tmp_path / "state.db"
+    with sqlite3.connect(path) as db:
+        db.execute("CREATE TABLE sessions(status, id, provider, host, tmux_pane)")
+    snapshots = []
+    for _ in range(2):
+        lease = HomeLease(tmp_path)
+        gate = Admission(lease.instance_id, lease.generation)
+        gate.fence(gate.instance_id, gate.generation)
+        try:
+            async with aiosqlite.connect(path) as db:
+                app = SimpleNamespace(state=SimpleNamespace(home_lease=lease, db=db))
+                result = await checkpoint(app, gate)
+                snapshot = Path(result["database_checkpoint"])
+                snapshots.append((snapshot, snapshot.read_bytes()))
+                with pytest.raises(FileExistsError):
+                    await checkpoint(app, gate)
+        finally:
+            lease.close()
+    assert snapshots[0][0] != snapshots[1][0]
+    assert all(path.read_bytes() == data for path, data in snapshots)
 
 
 @pytest.mark.asyncio
@@ -106,7 +131,7 @@ async def test_real_snapshot_cancellation_join(tmp_path, monkeypatch, cancellati
     fsync, snapshot = os.fsync, checkpoint_module._snapshot
 
     def controlled_fsync(fd):
-        if (tmp_path / ".atc/database-checkpoint.sqlite3").exists() and not reached.is_set():
+        if any((tmp_path / ".atc").glob("database-checkpoint-*.sqlite3")) and not reached.is_set():
             reached.set()
             if not release.wait(3):
                 raise TimeoutError("test worker was not released")

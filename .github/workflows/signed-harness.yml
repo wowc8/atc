@@ -3,6 +3,10 @@ name: Signed updater harness
 on:
   pull_request:
     paths:
+      - 'scripts/packaged_update_fixture.py'
+      - 'tests/fixtures/**'
+      - 'src/**/*.py'
+      - 'tests/unit/**/*.py'
       - 'scripts/signed*'
       - 'scripts/signed*/**'
       - 'tests/native-signed/**'

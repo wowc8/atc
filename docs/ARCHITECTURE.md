@@ -64,6 +64,11 @@ validated lease is explicitly passed through repeated pre-resource checks, never
 inferred from owner environment alone. Intent is not removed or rewritten, and
 the replacement remains fenced through the existing private activation protocol.
 
+The normal-server diagnostic port preflight uses the same SO_REUSEADDR policy as
+Uvicorn, avoiding a false competing-owner refusal from an orderly shutdown's TCP
+TIME_WAIT. It does not reserve the port or bypass actual live-listener refusal;
+the server bind remains authoritative.
+
 The `sol/normal-runtime-handoff` draft extends the private native adapter with a
 selected normal-server command and shared desktop runtime ledger. Signed-update
 candidates inherit a duplicate of the retained canonical home lease, start with

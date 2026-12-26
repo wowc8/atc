@@ -1,0 +1,67 @@
+{
+  "production_gate": false,
+  "work": "/private/tmp/atc-pu-opghkua7",
+  "source_head": "8920a1038cdbc1f77967c757865514d2eff2c755",
+  "prior_app": "/private/tmp/atc395-frozen/ATC.app",
+  "prior_manifest_verified": true,
+  "complete": false,
+  "pid": 73659,
+  "ipc": [
+    {
+      "generation": 1,
+      "stage": "startup_error",
+      "value": "null"
+    },
+    {
+      "generation": 1,
+      "stage": "baseline_ready",
+      "value": "{\"generation\":1,\"health\":\"{\\\"status\\\":\\\"ok\\\",\\\"message\\\":\\\"smoke test passed\\\",\\\"duration_ms\\\":545.652875007363,\\\"startup_duration_ms\\\":1196.1264580022544,\\\"version\\\":\\\"0.1.0\\\",\\\"auth_mode\\\":\\\"none\\\"}\",\"private_channel_ready\":true}"
+    },
+    {
+      "generation": 1,
+      "stage": "prepared",
+      "value": "{\"version\":\"9.0.0\",\"state\":\"verified\",\"install_enabled\":true,\"candidate_id\":1}"
+    },
+    {
+      "generation": 1,
+      "stage": "confirmation_rejected",
+      "value": "\"maintenance_confirmation_required\""
+    },
+    {
+      "generation": 1,
+      "stage": "stale_rejected",
+      "value": "\"updater_candidate_changed\""
+    },
+    {
+      "generation": 2,
+      "stage": "installed",
+      "value": "true"
+    }
+  ],
+  "candidate_files_match": true,
+  "codesign": true,
+  "health": {
+    "status": "ok",
+    "message": "replacement startup: agent smoke intentionally paused",
+    "duration_ms": 0.0,
+    "startup_duration_ms": 645.8800409745891,
+    "version": "0.1.0",
+    "auth_mode": "none"
+  },
+  "quit_event_rc": 0,
+  "native_exit": 0,
+  "normal_restart_ready": true,
+  "restart_quit_exit": null,
+  "retained_home_bytes_match": true,
+  "journal_remaining": true,
+  "owned_processes_remaining": [
+    "73749 /private/tmp/atc-pu-opghkua7/installed/ATC.app/Contents/MacOS/atc",
+    "73753 /private/tmp/atc-pu-opghkua7/installed/ATC.app/Contents/MacOS/atc-server",
+    "73755 /private/tmp/atc-pu-opghkua7/installed/ATC.app/Contents/MacOS/atc-server"
+  ],
+  "backend_listener_remaining": true,
+  "home_lease_released": false,
+  "production_source_unchanged": true,
+  "prior_artifact_unchanged": true,
+  "selected_generation_verified": true
+}

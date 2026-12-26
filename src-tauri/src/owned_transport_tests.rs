@@ -220,7 +220,7 @@ mod owned_tests {
                     String::from_utf8_lossy(&probe.stderr)
                 );
                 let snapshot = Command::new("python3").arg("-c").arg("import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); assert c.execute('SELECT value FROM payload').fetchone()==('retained',); c.close()")
-                    .arg(home.join(".atc/database-checkpoint.sqlite3")).output().unwrap();
+                    .arg(home.join(format!(".atc/database-checkpoint-{}.sqlite3", adapter.identity.as_ref().unwrap().1))).output().unwrap();
                 assert!(snapshot.status.success());
             } else {
                 assert!(result.is_err());
