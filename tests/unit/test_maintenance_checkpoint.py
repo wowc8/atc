@@ -1,14 +1,18 @@
 """Disposable SQLite/process tests; never starts production resources."""
 
 import asyncio
+import os
 import sqlite3
 import subprocess
 import sys
+import threading
+from contextlib import closing
 from types import SimpleNamespace
 
 import aiosqlite
 import pytest
 
+import atc.core.maintenance_checkpoint as checkpoint_module
 from atc.core.home_ownership import HomeLease
 from atc.core.maintenance import Admission, MaintenanceRefused
 from atc.core.maintenance_checkpoint import checkpoint
@@ -84,4 +88,83 @@ async def test_retained_unknown_refused(tmp_path):
             with pytest.raises(MaintenanceRefused):
                 await checkpoint(app, gate)
     finally:
+        lease.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancellations", [1, 2, "timeout_teardown"])
+@pytest.mark.parametrize("worker_fails", [False, True])
+async def test_real_snapshot_cancellation_join(tmp_path, monkeypatch, cancellations, worker_fails):
+    path = tmp_path / "state.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.execute("CREATE TABLE sessions(status, id, provider, host, tmux_pane)")
+        db.commit()
+    lease = HomeLease(tmp_path)
+    gate = Admission(lease.instance_id, lease.generation)
+    gate.fence(gate.instance_id, gate.generation)
+    reached, release, finished = (threading.Event() for _ in range(3))
+    fsync, snapshot = os.fsync, checkpoint_module._snapshot
+
+    def controlled_fsync(fd):
+        if (tmp_path / ".atc/database-checkpoint.sqlite3").exists() and not reached.is_set():
+            reached.set()
+            if not release.wait(3):
+                raise TimeoutError("test worker was not released")
+            if worker_fails:
+                raise OSError("injected snapshot fsync failure")
+        return fsync(fd)
+
+    def tracked_snapshot(*args):
+        try:
+            return snapshot(*args)
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(checkpoint_module.os, "fsync", controlled_fsync)
+    monkeypatch.setattr(checkpoint_module, "_snapshot", tracked_snapshot)
+    timeout = asyncio.timeout(None)
+
+    async def channel():
+        async with timeout:
+            return await checkpoint(app, gate)
+
+    task = None
+    try:
+        async with aiosqlite.connect(path) as db:
+            app = SimpleNamespace(state=SimpleNamespace(home_lease=lease, db=db))
+            task = asyncio.create_task(channel())
+            try:
+                assert await asyncio.to_thread(reached.wait, 2)
+                if cancellations == "timeout_teardown":
+                    timeout.reschedule(asyncio.get_running_loop().time())
+                else:
+                    task.cancel("original cancellation")
+                await asyncio.sleep(0.02)
+                assert not task.done()
+                if cancellations != 1:
+                    task.cancel("teardown cancellation")
+                    await asyncio.sleep(0.02)
+                assert not task.done(), "channel returned before real worker completion"
+                assert not finished.is_set()
+                assert lease.fd >= 0
+                with (
+                    closing(sqlite3.connect(path, timeout=0)) as contender,
+                    pytest.raises(sqlite3.OperationalError),
+                ):
+                    contender.execute("BEGIN IMMEDIATE")
+            finally:
+                release.set()
+                if task is not None:
+                    with pytest.raises(asyncio.CancelledError) as cancelled:
+                        await task
+            assert finished.is_set()
+            if cancellations != "timeout_teardown":
+                assert cancelled.value.args == ("original cancellation",)
+            if worker_fails:
+                assert isinstance(cancelled.value.__cause__, OSError)
+            with closing(sqlite3.connect(path, timeout=0)) as contender:
+                contender.execute("BEGIN IMMEDIATE")
+                contender.rollback()
+    finally:
+        release.set()
         lease.close()
