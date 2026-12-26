@@ -1,0 +1,61 @@
+"""Fail-closed updater/release source gates; no credentials or services required."""
+import importlib.util
+import json
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("prepare_release", ROOT / "scripts/prepare_release.py")
+assert spec and spec.loader
+prepare_release = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(prepare_release)
+
+
+class UpdaterUnavailableTests(unittest.TestCase):
+    def test_missing_key_and_feed_cannot_enable_delivery(self):
+        config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())
+        self.assertIs(config["bundle"]["createUpdaterArtifacts"], False)
+        updater = config["plugins"]["updater"]
+        self.assertEqual(updater["pubkey"], "")
+        self.assertEqual(updater["endpoints"], [])
+        self.assertIs(updater["requireSignedVersion"], True)
+        self.assertNotIn("dangerousInsecureTransportProtocol", updater)
+        cargo = (ROOT / "src-tauri/Cargo.toml").read_text()
+        self.assertIn('tauri-plugin-updater = "=2.14.1"', cargo)
+
+    def test_native_registration_has_check_permission_only(self):
+        native = (ROOT / "src-tauri/src/lib.rs").read_text()
+        self.assertIn("available: false", native)
+        self.assertIn("tauri_plugin_updater::Builder::new().build()", native)
+        permissions = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())["permissions"]
+        self.assertEqual([p for p in permissions if p.startswith("updater:")], ["updater:allow-check"])
+
+    def test_frontend_cannot_install_or_restart(self):
+        hook = (ROOT / "frontend/src/hooks/useUpdater.ts").read_text()
+        self.assertIn("canInstall: false", hook)
+        for forbidden in ("@tauri-apps/plugin-updater", "@tauri-apps/plugin-process", "setInterval", "relaunch("):
+            self.assertNotIn(forbidden, hook)
+
+    def test_tag_metadata_handles_all_semver_channels(self):
+        for tag, expected in (("v1.0.0", False), ("v1.0.0+build-rc.1", False),
+                              ("v1.0.0-rc.10", True), ("v1.0.0-beta.2", True)):
+            with self.subTest(tag=tag):
+                self.assertEqual(prepare_release.release_metadata(tag), (tag[1:], expected))
+        for tag in ("v01.0.0", "v1.0.0-rc.01", "v1.0", "1.0.0", "v1.0.0\n"):
+            with self.subTest(tag=tag), self.assertRaises(ValueError):
+                prepare_release.release_metadata(tag)
+
+    def test_workflow_uses_version_and_channel_metadata(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("python3 scripts/prepare_release.py", workflow)
+        self.assertIn("--config ${{ github.workspace }}/.generated-release-config.json", workflow)
+        self.assertIn("steps.release_metadata.outputs.prerelease", workflow)
+        self.assertNotIn("contains(github.ref_name, '-rc')", workflow)
+
+    def test_contract_names_signature_acceptance_gates(self):
+        contract = (ROOT / "docs/signed-updater.md").read_text()
+        for required in ("TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD",
+                         "plugins.updater.pubkey", "invalid/missing/wrong-key signature",
+                         "rc.10 > rc.9", "active work blocks installation"):
+            with self.subTest(required=required):
+                self.assertIn(required, contract)

@@ -146,4 +146,9 @@ def test_local_build_forwards_locked_to_cargo_not_tauri(tmp_path: Path) -> None:
         "--locked",
     ]
     workflow = (ROOT / ".github/workflows/release.yml").read_text()
-    assert "args: ${{ matrix.args }} -- --locked" in workflow
+    # Release builds also bind the native version to the validated release tag.
+    # Keep the config override on Tauri's side of the Cargo argument separator.
+    assert (
+        "args: ${{ matrix.args }} --config "
+        "${{ github.workspace }}/.generated-release-config.json -- --locked"
+    ) in workflow

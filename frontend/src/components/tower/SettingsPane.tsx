@@ -1,5 +1,6 @@
 import { useAppContext } from "../../context/AppContext";
 import { BackupPanel } from "../settings/BackupPanel";
+import { UpdatePanel } from "../settings/UpdatePanel";
 import "./SettingsPane.css";
 
 interface Props {
@@ -38,6 +39,7 @@ export default function SettingsPane({ onClose }: Props) {
             Connected
           </div>
         </section>
+        <UpdatePanel />
         <BackupPanel />
         <section className="panel settings-pane__section">
           <h3>Tower Status</h3>

@@ -1,0 +1,45 @@
+import { useUpdater } from "../../hooks/useUpdater";
+import InstallUpdateButton from "../common/InstallUpdateButton";
+
+export function UpdatePanel() {
+  const updater = useUpdater();
+  const busy =
+    updater.status === "checking" || updater.status === "downloading";
+  return (
+    <section
+      className="panel settings-pane__section"
+      aria-label="Application updates"
+    >
+      <h3>Application Updates</h3>
+      {updater.version && (
+        <p>
+          Installed: {updater.version} ({updater.channel})
+        </p>
+      )}
+      <p role="status">
+        {updater.error ??
+          (busy
+            ? "Checking GitHub releases…"
+            : updater.updateInfo
+              ? `New version available: ${updater.updateInfo.version}`
+              : updater.status === "idle"
+                ? "You’re up to date on your release channel."
+                : "Check GitHub for a newer release.")}
+      </p>
+      <button
+        className="btn"
+        disabled={busy}
+        onClick={() => void updater.checkForUpdates()}
+      >
+        {busy ? "Checking…" : "Check for updates"}
+      </button>
+      <InstallUpdateButton
+        canInstall={updater.canInstall && !!updater.updateInfo}
+        blocker={updater.installBlocker}
+        onInstall={() => void updater.downloadAndInstall()}
+      />
+      <p>{updater.installBlocker}</p>
+      <p>ATC will not install updates or restart automatically.</p>
+    </section>
+  );
+}

@@ -10,6 +10,8 @@ describe("UpdateBanner", () => {
     progress: 0,
     onInstall: vi.fn(),
     onDismiss: vi.fn(),
+    canInstall: true,
+    installBlocker: "Unavailable",
   };
 
   it("shows version when update is available", () => {
@@ -19,14 +21,22 @@ describe("UpdateBanner", () => {
 
   it("shows Install & Restart button when available", () => {
     render(<UpdateBanner {...defaultProps} />);
-    expect(screen.getByTestId("update-install-btn")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Download and install" }),
+    ).toBeInTheDocument();
     expect(screen.getByTestId("update-dismiss-btn")).toBeInTheDocument();
   });
 
   it("calls onInstall when Install button clicked", async () => {
     const onInstall = vi.fn();
     render(<UpdateBanner {...defaultProps} onInstall={onInstall} />);
-    await userEvent.click(screen.getByTestId("update-install-btn"));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Download and install" }),
+    );
+    expect(onInstall).not.toHaveBeenCalled();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Install and restart" }),
+    );
     expect(onInstall).toHaveBeenCalledOnce();
   });
 

@@ -1,5 +1,6 @@
 import type { UpdateInfo } from "../../hooks/useUpdater";
 import "./UpdateBanner.css";
+import InstallUpdateButton from "./InstallUpdateButton";
 
 interface UpdateBannerProps {
   updateInfo: UpdateInfo;
@@ -7,6 +8,8 @@ interface UpdateBannerProps {
   progress: number;
   onInstall: () => void;
   onDismiss: () => void;
+  canInstall: boolean;
+  installBlocker: string;
 }
 
 export default function UpdateBanner({
@@ -15,6 +18,8 @@ export default function UpdateBanner({
   progress,
   onInstall,
   onDismiss,
+  canInstall,
+  installBlocker,
 }: UpdateBannerProps) {
   return (
     <div className="update-banner" data-testid="update-banner">
@@ -26,13 +31,12 @@ export default function UpdateBanner({
         </span>
         {status === "available" && (
           <div className="update-banner__actions">
-            <button
-              className="update-banner__btn update-banner__btn--install"
-              onClick={onInstall}
-              data-testid="update-install-btn"
-            >
-              Install & Restart
-            </button>
+            <InstallUpdateButton
+              canInstall={canInstall}
+              blocker={installBlocker}
+              onInstall={onInstall}
+            />
+            {!canInstall && <span>{installBlocker}</span>}
             <button
               className="update-banner__btn update-banner__btn--dismiss"
               onClick={onDismiss}

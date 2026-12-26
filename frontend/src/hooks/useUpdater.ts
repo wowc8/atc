@@ -1,124 +1,135 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-
-/** How often to poll for updates (6 hours in ms) */
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
-
-export interface UpdateInfo {
-  version: string;
-  date?: string;
-  body?: string;
-}
+import {
+  createContext,
+  createElement,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  githubReleases,
+  newerRelease,
+  type UpdateInfo,
+} from "./releaseUpdates";
+export type { UpdateInfo } from "./releaseUpdates";
 
 export type UpdateStatus =
   | "idle"
   | "checking"
   | "available"
   | "downloading"
+  | "unavailable"
   | "error";
-
 export interface UseUpdaterReturn {
   status: UpdateStatus;
   updateInfo: UpdateInfo | null;
   error: string | null;
   progress: number;
+  version: string | null;
+  channel: "stable" | "prerelease" | null;
+  canInstall: boolean;
+  bannerDismissed: boolean;
+  installBlocker: string;
   checkForUpdates: () => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   dismissUpdate: () => void;
 }
-
-/** Whether we're running inside a Tauri webview */
-function isTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+interface UpdaterAvailability {
+  available: boolean;
+  reason: string;
+  version: string;
+  channel: "stable" | "prerelease";
 }
+export const UPDATER_UNAVAILABLE =
+  "Installation is unavailable: this build has no updater signing key or signed release feed. Restart coordination is not enabled.";
+const UpdaterContext = createContext<UseUpdaterReturn | null>(null);
 
-export function useUpdater(): UseUpdaterReturn {
-  const [status, setStatus] = useState<UpdateStatus>("idle");
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
-  const updateRef = useRef<unknown>(null);
-
-  const checkForUpdates = useCallback(async () => {
-    if (!isTauri()) return;
-
-    setStatus("checking");
-    setError(null);
+/** One shell-owned controller shared by Settings and the banner. No automatic
+ * network polling, install, or restart. Public release discovery is not trust. */
+function useUpdaterController(): UseUpdaterReturn {
+  const desktop =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const [dismissed, setDismissed] = useState(false);
+  const [attemptedInstall, setAttemptedInstall] = useState(false);
+  const native = useQuery({
+    queryKey: ["updater", "native"],
+    enabled: desktop,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async () => {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return invoke<UpdaterAvailability>("updater_availability");
+    },
+  });
+  const releases = useQuery({
+    queryKey: ["updater", "releases"],
+    enabled: false,
+    retry: false,
+    queryFn: async () => githubReleases(AbortSignal.timeout(20_000)),
+  });
+  let updateInfo: UpdateInfo | null = null;
+  let invalidVersion = false;
+  if (native.data && releases.data) {
     try {
-      const { check } = await import("@tauri-apps/plugin-updater");
-      const update = await check();
-      if (update) {
-        updateRef.current = update;
-        setUpdateInfo({
-          version: update.version,
-          date: update.date ?? undefined,
-          body: update.body ?? undefined,
-        });
-        setStatus("available");
-      } else {
-        setStatus("idle");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to check for updates");
-      setStatus("error");
+      updateInfo = newerRelease(native.data.version, releases.data);
+    } catch {
+      invalidVersion = true;
     }
-  }, []);
-
-  const downloadAndInstall = useCallback(async () => {
-    const update = updateRef.current as {
-      downloadAndInstall: (
-        cb?: (event: {
-          event: string;
-          data?: { contentLength?: number; chunkLength?: number };
-        }) => void,
-      ) => Promise<void>;
-    } | null;
-    if (!update) return;
-
-    setStatus("downloading");
-    setProgress(0);
-    try {
-      let totalBytes = 0;
-      let downloadedBytes = 0;
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started" && event.data?.contentLength) {
-          totalBytes = event.data.contentLength;
-        } else if (event.event === "Progress" && event.data?.chunkLength) {
-          downloadedBytes += event.data.chunkLength;
-          if (totalBytes > 0) {
-            setProgress(Math.round((downloadedBytes / totalBytes) * 100));
-          }
-        }
-      });
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to install update");
-      setStatus("error");
+  }
+  const error =
+    native.isError || releases.isError || invalidVersion
+      ? "Unable to check for updates. Check your connection and try again; nothing was installed."
+      : null;
+  const checkForUpdates = async () => {
+    setDismissed(false);
+    setAttemptedInstall(false);
+    if (!desktop || native.isFetching || releases.isFetching) return;
+    if (!native.data) {
+      const result = await native.refetch();
+      if (!result.data) return;
     }
-  }, []);
-
-  const dismissUpdate = useCallback(() => {
-    setStatus("idle");
-    setUpdateInfo(null);
-    updateRef.current = null;
-  }, []);
-
-  // Check on mount + every 6 hours
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    checkForUpdates();
-    const interval = setInterval(checkForUpdates, CHECK_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [checkForUpdates]);
-
-  return {
-    status,
-    updateInfo,
-    error,
-    progress,
-    checkForUpdates,
-    downloadAndInstall,
-    dismissUpdate,
+    await releases.refetch();
   };
+  return {
+    status: !desktop
+      ? "unavailable"
+      : native.isFetching || releases.isFetching
+        ? "checking"
+        : error
+          ? "error"
+          : updateInfo
+            ? "available"
+            : releases.isSuccess
+              ? "idle"
+              : "unavailable",
+    updateInfo,
+    bannerDismissed: dismissed,
+    error: !desktop
+      ? "Update checking is available in the desktop app."
+      : (error ?? (attemptedInstall ? UPDATER_UNAVAILABLE : null)),
+    progress: 0,
+    version: native.data?.version ?? null,
+    channel: native.data?.channel ?? null,
+    // Even a native flag must not bypass signature/feed/lifecycle provisioning.
+    canInstall: false,
+    installBlocker: UPDATER_UNAVAILABLE,
+    checkForUpdates,
+    downloadAndInstall: async () => {
+      setAttemptedInstall(true);
+    },
+    dismissUpdate: () => setDismissed(true),
+  };
+}
+export function UpdaterProvider({ children }: { children: ReactNode }) {
+  const controller = useUpdaterController();
+  return createElement(
+    UpdaterContext.Provider,
+    { value: controller },
+    children,
+  );
+}
+export function useUpdater(): UseUpdaterReturn {
+  const controller = useContext(UpdaterContext);
+  if (!controller) throw new Error("useUpdater requires UpdaterProvider");
+  return controller;
 }

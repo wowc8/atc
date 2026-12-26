@@ -70,7 +70,13 @@ jobs:
       - name: Install pinned Tauri CLI
         run: cargo install tauri-cli --version 2.13.1 --locked
 
+      - name: Bind native version and release channel to tag
+        id: release_metadata
+        run: python3 scripts/prepare_release.py
+
       - name: Build Tauri app
+        # Preparation validates SemVer and generates a version-only config override.
+        # Apple signing is unchanged; updater artifacts remain disabled until provisioned.
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -89,8 +95,8 @@ jobs:
           releaseName: "ATC ${{ github.ref_name }}"
           releaseBody: "Release candidate build."
           releaseDraft: false
-          prerelease: ${{ contains(github.ref_name, '-rc') }}
-          args: ${{ matrix.args }} -- --locked
+          prerelease: ${{ steps.release_metadata.outputs.prerelease == 'true' }}
+          args: ${{ matrix.args }} --config ${{ github.workspace }}/.generated-release-config.json -- --locked
 
       - name: Remove temporary notarization key (including failed or cancelled builds)
         if: always() && runner.os == 'macOS'
