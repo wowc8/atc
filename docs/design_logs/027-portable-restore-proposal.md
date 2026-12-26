@@ -1,6 +1,59 @@
 # 027 — Proposed staged cross-machine restore
 
-**Status: proposal only; not implemented or enabled by PR #353.**
+**Status: slice 1 read-only archive inspection implemented; restore proposal remains
+unimplemented and disabled.** PR #353 supplied only the snapshot foundation.
+
+## Slice 1 implemented contract
+
+`await atc.backup.inspection.inspect_archive(Path("backup.atcb"))` returns a
+JSON-serializable report (`report_version=1`, `coverage_policy_version=1`). This
+is a service-library function, not a new HTTP/CLI/UI restore surface. It reuses
+026's strict v1 member/size/integrity/foreign-key validation and writes only to a
+private disposable scratch directory. It never accepts a destination DB/home,
+opens the runtime DB, applies YAML, runs migrations, fetches repositories, calls
+providers, rewrites paths/IDs, or resets/activates sessions. Scratch is removed on
+success/failure; source archives and all stored tables/IDs/embedding bytes remain
+unchanged. Reports can expose sensitive paths; callers must keep them private.
+
+The report includes source/inspector app versions, SQLite `user_version`, exact
+migration ledger, every table's count/columns (including FTS shadow/extension
+tables), unknown/missing tables/columns and compatibility blockers. Manifest
+metadata is cross-checked against the DB, not trusted as schema proof. A fixed
+reviewed `inspection_schema_v1.json` pins the fresh migrated catalog at this
+slice's base (`93ad9f5`), user_version **0**, and the complete ledger through
+`021_task_graph_completion_metadata.sql`. Catalog SHA-256 covers all SQLite schema
+objects including constraints, indexes and triggers. No migrations are executed
+to derive compatibility during inspection. Tests migrate only disposable fixtures.
+Changing support requires a reviewed policy/fixture update, not relaxing checks.
+
+Support is intentionally **exact-current-schema only**: older/incomplete, newer,
+unknown ledgers, changed user_version, extension tables/fields/objects, or catalog
+drift return `schema_compatibility.status=blocked`; malformed archives/databases
+raise `ValueError`. Even semantically equivalent historical SQL may be blocked.
+A supported schema is only an inventory classification: `activation_allowed` is
+**always false**, independently of schema support. App-home/generation identity,
+persistent paused review mode, runtime reset and restart coordination remain
+blockers. This report is not an approval token or an artifact-bound restore plan.
+
+Coverage is `sqlite-all-tables-v1`, with optional YAML **reference-only, never
+applied**. External repositories, root AGENTS.md/CLAUDE.md, deployment instructions,
+context files/attachments, transcripts and tools/credentials are explicitly
+**NOT bundled**. The typed reference inventory covers project repo paths,
+repo-root instruction *candidates*, global/project/session file/path context
+entries (original serialized value), and task-assignment artifact paths. Each
+reference has `bundled=false`, `availability=not_checked`; no external paths are
+probed, so source-machine existence is never confused with destination readiness.
+Only 1,000 reference details are returned, with total/truncation explicitly
+reported. Unsupported catalogs are inventoried but their path fields are not
+interpreted. Arbitrary text/JSON/config/history and deployment manifests are not
+recursively searched; omissions do not imply absence of dependencies.
+
+Limits: this is a local trusted-operator library gate, not an untrusted-upload
+sandbox. It inherits 026's 8 GiB declared archive/member limit and 1 MiB metadata
+limits; no new hard CPU/decompression deadline, disk quota, operation journal,
+file availability scan, mapping, migration, activation, API, or UI is supplied.
+Do not expose it as an upload service without those separate safeguards. All
+remaining sections describe future restore work, not capabilities of inspection.
 
 The current contract remains [026](026-backup-safety.md): database snapshots,
 reference-only YAML, no bundled external files, an HTTP 409 live-restore endpoint,
