@@ -147,6 +147,7 @@ export interface TowerStatus {
 }
 
 export interface TowerDetail {
+  auto_start_allowed?: boolean;
   state: string;
   current_goal: string | null;
   current_project_id: string | null;

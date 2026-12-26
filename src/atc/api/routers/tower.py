@@ -43,6 +43,7 @@ class TokenReportRequest(BaseModel):
 
 
 class TowerStatusResponse(BaseModel):
+    auto_start_allowed: bool = False
     status: str
     active_projects: int
     total_sessions: int
@@ -108,6 +109,9 @@ async def tower_status(request: Request) -> TowerStatusResponse:
     controller_status = tower.get_status()
 
     return TowerStatusResponse(
+        auto_start_allowed=(
+            request.app.state.settings.tower.enabled and request.app.state.settings.tower.auto_start
+        ),
         status="running",
         active_projects=active_projects,
         total_sessions=total_sessions,
@@ -202,9 +206,7 @@ async def send_message(body: MessageRequest, request: Request) -> dict[str, obje
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except RuntimeError as exc:
-        raise HTTPException(
-            status_code=409, detail=f"Tower pane unavailable: {exc}"
-        ) from exc
+        raise HTTPException(status_code=409, detail=f"Tower pane unavailable: {exc}") from exc
 
     return delivery_response(
         None,
