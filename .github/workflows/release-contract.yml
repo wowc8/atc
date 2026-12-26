@@ -47,3 +47,19 @@ jobs:
       # Isolated packaging contracts do not import/launch ATC or use Apple secrets.
       - run: python -m unittest discover -s tests/packaging -p test_updater_unavailable.py
       - run: python -m pytest --noconftest tests/unit/test_release_signing.py tests/unit/test_release_artifacts.py tests/unit/test_desktop_packaging.py -q
+
+  maintenance:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      # Pure native protocol tests: no sidecar, frontend, signing key or live backend.
+      # Full desktop library compilation is a separate local/package acceptance gate.
+      - run: rustc --edition=2021 --test src-tauri/src/maintenance.rs -o "$RUNNER_TEMP/maintenance-tests"
+      - run: '"$RUNNER_TEMP/maintenance-tests"'

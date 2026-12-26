@@ -1,5 +1,8 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
+pub mod maintenance;
+
+use maintenance::OwnedBackend;
 use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex};
 use tauri::Manager;
 use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt};
@@ -7,7 +10,7 @@ use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt}
 #[derive(Default)]
 struct BackendState {
     error: Mutex<Option<String>>,
-    child: Mutex<Option<CommandChild>>,
+    child: Mutex<OwnedBackend<CommandChild>>,
 }
 
 #[tauri::command]
@@ -86,15 +89,46 @@ pub fn run() {
                         .write(true)
                         .open(&log_path)?;
                     writeln!(log, "Starting atc-server in {}", home.display())?;
-                    let (mut rx, child) = app
+                    let command = app
                         .shell()
                         .sidecar("atc-server")?
                         .current_dir(home)
                         // PyInstaller's bootloader has a worker child; own the
                         // group so normal app exit does not leave that listener.
-                        .set_process_group(true)
-                        .spawn()?;
-                    *app.state::<BackendState>().child.lock().unwrap() = Some(child);
+                        .set_process_group(true);
+                    let generation = app
+                        .state::<BackendState>()
+                        .child
+                        .lock()
+                        .unwrap()
+                        .reserve()
+                        .map_err(std::io::Error::other)?;
+                    let (mut rx, child) = match command.spawn() {
+                        Ok(spawned) => spawned,
+                        Err(error) => {
+                            let _ = app
+                                .state::<BackendState>()
+                                .child
+                                .lock()
+                                .unwrap()
+                                .cancel(generation);
+                            return Err(error.into());
+                        }
+                    };
+                    if let Err(child) = app
+                        .state::<BackendState>()
+                        .child
+                        .lock()
+                        .unwrap()
+                        .attach(generation, child)
+                    {
+                        // Never overwrite an owned handle, even on a rejected attach.
+                        let _ = child.kill();
+                        return Err(std::io::Error::other(
+                            "Backend ownership changed during spawn",
+                        )
+                        .into());
+                    }
                     let handle = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
                         while let Some(event) = rx.recv().await {
@@ -116,8 +150,16 @@ pub fn run() {
                             };
                             if let Some(failure) = failure {
                                 let _ = writeln!(log, "{failure}");
-                                *handle.state::<BackendState>().error.lock().unwrap() =
-                                    Some(format!("{failure}. See {}", log_path.display()));
+                                let state = handle.state::<BackendState>();
+                                let owned = state.child.lock().unwrap();
+                                // Old receivers cannot poison a newer generation.
+                                if owned.owns(generation) {
+                                    // Retain the handle for app-exit group cleanup:
+                                    // bootloader termination alone does not prove
+                                    // that all descendants/DB users have exited.
+                                    *state.error.lock().unwrap() =
+                                        Some(format!("{failure}. See {}", log_path.display()));
+                                }
                             }
                         }
                     });

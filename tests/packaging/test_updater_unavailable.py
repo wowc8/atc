@@ -30,6 +30,18 @@ class UpdaterUnavailableTests(unittest.TestCase):
         permissions = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())["permissions"]
         self.assertEqual([p for p in permissions if p.startswith("updater:")], ["updater:allow-check"])
 
+    def test_maintenance_protocol_is_compiled_and_exercised_in_ci(self):
+        native = (ROOT / "src-tauri/src/lib.rs").read_text()
+        self.assertIn("pub mod maintenance;", native)
+        self.assertIn("Mutex<OwnedBackend<CommandChild>>", native)
+        self.assertIn("owned.owns(generation)", native)
+        workflow = (ROOT / ".github/workflows/release-contract.yml").read_text()
+        self.assertIn("rustc --edition=2021 --test src-tauri/src/maintenance.rs", workflow)
+        self.assertIn('"$RUNNER_TEMP/maintenance-tests"', workflow)
+        # This protocol is NOT permission to install or restart from IPC.
+        self.assertNotIn("updater_install", native)
+        self.assertNotIn("download_and_install", native)
+
     def test_frontend_cannot_install_or_restart(self):
         hook = (ROOT / "frontend/src/hooks/useUpdater.ts").read_text()
         self.assertIn("canInstall: false", hook)
