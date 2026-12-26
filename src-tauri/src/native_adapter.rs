@@ -15,6 +15,7 @@ pub struct NativeAdapter {
     port: u16,
     identity: Option<(String, String)>,
     fenced: bool,
+    journal: Option<std::path::PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -44,11 +45,31 @@ impl NativeAdapter {
             port: 8420,
             identity: None,
             fenced: false,
+            journal: None,
         })
     }
 
     pub fn provision_owned(current: Generation) -> Result<Self, &'static str> {
         let mut adapter = Self::provision(current)?;
+        adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        Ok(adapter)
+    }
+
+    pub fn provision_journaled(
+        current: Generation,
+        path: std::path::PathBuf,
+    ) -> Result<Self, &'static str> {
+        crate::maintenance_journal::ensure_clear(&path)?;
+        let mut adapter = Self::provision(current)?;
+        adapter.journal = Some(path);
+        Ok(adapter)
+    }
+
+    pub fn provision_owned_journaled(
+        current: Generation,
+        path: std::path::PathBuf,
+    ) -> Result<Self, &'static str> {
+        let mut adapter = Self::provision_journaled(current, path)?;
         adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
         Ok(adapter)
     }
@@ -175,6 +196,16 @@ impl NativeAdapter {
 }
 
 impl Backend for NativeAdapter {
+    fn begin(&mut self, current: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        self.check(current)?;
+        crate::maintenance_journal::reserve(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+            current,
+            purpose,
+        )
+    }
     fn fence(&mut self, current: Generation) -> Result<(), &'static str> {
         self.check(current)?;
         if self.identity.is_none() {

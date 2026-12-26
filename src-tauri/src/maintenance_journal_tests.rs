@@ -1,0 +1,84 @@
+use super::*;
+use crate::maintenance::{Backend, Generation, Lifecycle, Phase, Purpose};
+
+fn directory() -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!(
+        "atc-journal-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&path).unwrap();
+    path
+}
+
+#[test]
+fn intent_is_private_bounded_no_clobber_and_blocks_restart() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = directory();
+    let path = dir.join("intent.json");
+    ensure_clear(&path).unwrap();
+    reserve(&path, Generation(7), Purpose::SignedUpdate).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.len() < 1024);
+    assert_eq!(
+        std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["current_generation"], 7);
+    assert_eq!(value["candidate_generation"], 8);
+    assert_eq!(value["rollback_generation"], 9);
+    assert_eq!(value["checkpoint"], "unavailable");
+    assert!(reserve(&path, Generation(8), Purpose::RestoreActivation).is_err());
+    assert_eq!(bytes, std::fs::read(&path).unwrap());
+    assert!(ensure_clear(&path).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn malformed_directory_symlink_and_overflow_fail_closed() {
+    let dir = directory();
+    let path = dir.join("intent.json");
+    std::fs::write(&path, b"{").unwrap();
+    assert!(ensure_clear(&path).is_err());
+    std::fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(dir.join("absent"), &path).unwrap();
+    assert!(ensure_clear(&path).is_err());
+    assert!(reserve(&path, Generation(1), Purpose::SignedUpdate).is_err());
+    std::fs::remove_file(&path).unwrap();
+    assert!(reserve(&path, Generation(u64::MAX), Purpose::SignedUpdate).is_err());
+    assert!(!path.exists());
+    assert!(ensure_clear(&dir).is_err());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn actual_native_lifecycle_journals_before_unavailable_transport() {
+    let dir = directory();
+    let path = dir.join("intent.json");
+    let mut adapter = crate::native_adapter::NativeAdapter::provision_owned_journaled(
+        Generation(1),
+        path.clone(),
+    )
+    .unwrap();
+    let mut lifecycle = Lifecycle::new(Generation(1));
+    // The owned channel has no peer; intent must survive the bounded failure.
+    let result = lifecycle.execute(&mut adapter, Purpose::RestoreActivation, || {
+        panic!("must not mutate")
+    });
+    assert!(result.is_err());
+    assert_eq!(lifecycle.phase(), Phase::Blocked);
+    assert!(path.exists());
+    assert!(
+        crate::native_adapter::NativeAdapter::provision_journaled(Generation(1), path.clone())
+            .is_err()
+    );
+    assert_eq!(
+        adapter.checkpoint(Purpose::RestoreActivation),
+        Err("durable_checkpoint_unavailable")
+    );
+    std::fs::remove_dir_all(dir).unwrap();
+}

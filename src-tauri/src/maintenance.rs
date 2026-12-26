@@ -81,6 +81,11 @@ pub struct Failure {
 /// paused (and restore REVIEW MODE persistent), and never auto-resume old work.
 /// If finish fails, ownership is ambiguous: no further mutation is attempted.
 pub trait Backend {
+    /// Durable intent before any side effect. Legacy/synthetic adapters may keep
+    /// the default; production NativeAdapter requires its startup-bound journal.
+    fn begin(&mut self, _: Generation, _: Purpose) -> Result<(), &'static str> {
+        Ok(())
+    }
     fn fence(&mut self, current: Generation) -> Result<(), &'static str>;
     fn drain(&mut self, current: Generation) -> Result<Work, &'static str>;
     fn stop_owned(&mut self, current: Generation) -> Result<(), &'static str>;
@@ -134,6 +139,9 @@ impl Lifecycle {
         let (Some(next), Some(rollback)) = (next, rollback) else {
             return self.block("generation_exhausted");
         };
+        if let Err(reason) = backend.begin(self.current, purpose) {
+            return self.block(reason);
+        }
         if let Err(reason) = self.prepare(backend, purpose) {
             return self.block(reason);
         }

@@ -66,12 +66,16 @@ fn discovery_cannot_authorize_maintenance_or_mutation() {
         Err("maintenance_fence_required")
     );
     let mut lifecycle = Lifecycle::new(Generation(7));
+    assert_eq!(
+        adapter.fence(Generation(7)),
+        Err("maintenance_owned_transport_unavailable")
+    );
     let result = lifecycle.execute(&mut adapter, Purpose::SignedUpdate, || {
         panic!("mutation reached")
     });
     assert_eq!(
         result.unwrap_err().reason,
-        "maintenance_owned_transport_unavailable"
+        "maintenance_journal_unavailable"
     );
     assert_eq!(lifecycle.phase(), Phase::Blocked);
     assert!(!adapter.fenced);
