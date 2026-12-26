@@ -94,7 +94,13 @@ CI, locks the coherent Tauri dependency graph, and bundles with PNG-derived icon
 and the reviewed Developer ID identity before DMG creation. Release CI requires
 all signing/notarization credentials, then gates uploads on signature identity,
 hardened-runtime/entitlement checks, stapled app tickets and Gatekeeper assessment
-both before packaging verification and inside the read-only DMG. Hardened runtime
+on the app inside the actual read-only DMG (and on a separately retained app, if
+present). DMG-only builds intentionally remove the intermediate standalone app;
+the installer signature and its mounted contents are the release trust boundary.
+Detach runs in `finally`, with a forced retry on failure; tool failures expose
+operation/path/exit status and fixed safe reason labels, not raw output. See
+[final-artifact verification](design_logs/025-final-dmg-trust-verification.md).
+Hardened runtime
 remains enabled; a bundle-scoped library-validation entitlement allows PyInstaller's
 extracted ad-hoc Python libraries to load (applied to shell and sidecar by the
 pinned bundler). No host security settings are changed. See

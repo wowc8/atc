@@ -238,7 +238,8 @@ def test_installer_checks_mounted_app_and_detaches_on_rejection(
 
     def verify_app(app: Path) -> None:
         apps.append(app)
-        if failure and len(apps) == 2:
+        assert app != bundle / "macos/ATC.app", "Tauri removes the intermediate app"
+        if failure:
             raise RuntimeError("installer ticket rejected")
 
     monkeypatch.setattr(release, "checked_output", output)
@@ -250,11 +251,12 @@ def test_installer_checks_mounted_app_and_detaches_on_rejection(
             release.verify_artifacts(args, {"RUNNER_TEMP": str(tmp_path)})
     else:
         release.verify_artifacts(args, {"RUNNER_TEMP": str(tmp_path)})
-    assert apps[0] == bundle / "macos/ATC.app"
+    assert len(apps) == 1
+    assert not (bundle / "macos/ATC.app").exists()
     attach, detach = commands
     assert attach[:4] == ["hdiutil", "attach", "-readonly", "-nobrowse"]
-    assert detach == ["hdiutil", "detach", str(apps[1].parent)]
-    assert not apps[1].parent.exists()
+    assert detach == ["hdiutil", "detach", str(apps[0].parent)]
+    assert not apps[0].parent.exists()
     assert not any("stapler" in command and str(dmg) in command for command in commands)
 
 
