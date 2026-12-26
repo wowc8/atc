@@ -102,6 +102,15 @@ never overwriting existing DBs or sidecars. Settings uses short Backup and Resto
 descriptions, with coverage, security warnings, and technical recovery limitations
 in collapsed optional details. Restore stays disabled with a concise accessible
 safety explanation; backup creation and recent-history controls remain available.
+Settings also provides a collapsed **Review a backup** selection: an absolute,
+symlink-free trusted local `.atcb` path is inspected off the event loop through
+`POST /api/backup/inspect`, using the existing exact-schema offline staging
+inspector. The versioned response contains artifact hashes, project IDs/original
+repository paths and a context count, not context contents or source settings.
+It always denies staging and activation. Editing the selection invalidates the
+visible review. This is inventory review only, not a staged home, path approval,
+external-file availability check, or restored data. See
+[decision 030](design_logs/030-settings-backup-inventory-review.md).
 See [backup safety and portability limits](design_logs/026-backup-safety.md)
 before recovery. Slice 1 of the [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
 adds a library-only, versioned read-only archive coverage/schema report. Exact

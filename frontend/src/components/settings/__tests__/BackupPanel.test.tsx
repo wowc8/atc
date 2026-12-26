@@ -1,7 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BackupPanel } from "../BackupPanel";
+function renderPanel() {
+  return render(
+    <QueryClientProvider client={new QueryClient()}>
+      <BackupPanel />
+    </QueryClientProvider>,
+  );
+}
 import { api } from "../../../utils/api";
 
 vi.mock("../../../utils/api", () => ({
@@ -43,7 +51,7 @@ beforeEach(() => {
 describe("BackupPanel safety contract", () => {
   it("uses brief descriptions and keeps technical limitations in optional details", async () => {
     const user = userEvent.setup();
-    render(<BackupPanel />);
+    renderPanel();
     await screen.findByTestId("backup-log-entry");
     expect(screen.getByTestId("backup-description").textContent).toBe(
       "Backs up your data and context.",
@@ -84,7 +92,7 @@ describe("BackupPanel safety contract", () => {
 
   it("disables restore with an accessible explanation and never posts a restore", async () => {
     const user = userEvent.setup();
-    render(<BackupPanel />);
+    renderPanel();
     await screen.findByTestId("backup-log-entry");
     const restore = screen.getByRole("button", { name: "Restore unavailable" });
     expect(restore).toBeDisabled();
@@ -116,7 +124,7 @@ describe("BackupPanel safety contract", () => {
         entry_counts: { projects: 2 },
       };
     });
-    render(<BackupPanel />);
+    renderPanel();
     await screen.findByTestId("backup-log-entry");
     expect(screen.getByText("test.atcb")).toHaveAttribute("title", entry.path);
     await user.click(screen.getByRole("button", { name: "Create Backup Now" }));
@@ -138,7 +146,7 @@ describe("BackupPanel safety contract", () => {
   it("reports creation failure without claiming success or enabling restore", async () => {
     const user = userEvent.setup();
     vi.mocked(api.post).mockRejectedValue(new Error("Disk full"));
-    render(<BackupPanel />);
+    renderPanel();
     await screen.findByTestId("backup-log-entry");
     await user.click(screen.getByRole("button", { name: "Create Backup Now" }));
     expect(await screen.findByTestId("backup-create-error")).toHaveTextContent(
@@ -154,7 +162,7 @@ describe("BackupPanel safety contract", () => {
 
   it("keeps the restore safety explanation visible when loading status fails", async () => {
     vi.mocked(api.get).mockRejectedValue(new Error("Service unavailable"));
-    render(<BackupPanel />);
+    renderPanel();
     expect(await screen.findByTestId("backup-load-error")).toHaveTextContent(
       "Service unavailable",
     );
