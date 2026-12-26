@@ -77,6 +77,14 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+The draft updater-supervisor follow-up shares exact-child custody between the
+native adapter and desktop generation ledger. Maintenance shutdown requires
+natural successful child exit and group absence while retaining the canonical
+home/DB lease. Restricted paused restore review is explicitly not a normal
+signed-update restart; normal-update finish remains refused until that replacement
+handoff exists. This does not establish graceful normal Quit or packaged lifecycle
+acceptance. See `evidence/feedback-updater-supervisor.md`.
+
 Signed updater preparation now retains the exact Tauri Update object and verified
 bytes in native custody, with epoch-based discard and a source-gated final lifecycle
 install seam. No installation or shell restart is enabled; see the
