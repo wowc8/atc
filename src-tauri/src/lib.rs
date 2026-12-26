@@ -68,6 +68,10 @@ pub fn run() {
             {
                 app.handle().plugin(tauri_plugin_process::init())?;
                 app.handle().plugin(tauri_plugin_shell::init())?;
+                // Registration is safe without a key/feed. Check-only permission;
+                // install IPC remains denied until lifecycle/signing acceptance.
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
 
                 // Keep the window alive on setup failure so the startup gate can
                 // show a useful error instead of an invisible crash/spinner.

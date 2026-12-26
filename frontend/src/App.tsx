@@ -13,7 +13,7 @@ import TowerBar from "./components/tower/TowerBar";
 import TowerPanel from "./components/tower/TowerPanel";
 import { TerminalWorkspaceProvider } from "./components/terminal/TerminalWorkspace";
 import UpdateBanner from "./components/common/UpdateBanner";
-import { useUpdater } from "./hooks/useUpdater";
+import { UpdaterProvider, useUpdater } from "./hooks/useUpdater";
 import {
   clampTowerWidth,
   isSideTowerRoute,
@@ -127,7 +127,8 @@ function Layout() {
 
   return (
     <div className="app-shell">
-      {(updater.status === "available" || updater.status === "downloading") &&
+      {!updater.bannerDismissed &&
+        (updater.status === "available" || updater.status === "downloading") &&
         updater.updateInfo && (
           <UpdateBanner
             updateInfo={updater.updateInfo}
@@ -135,6 +136,8 @@ function Layout() {
             progress={updater.progress}
             onInstall={updater.downloadAndInstall}
             onDismiss={updater.dismissUpdate}
+            canInstall={updater.canInstall}
+            installBlocker={updater.installBlocker}
           />
         )}
       <TowerBar />
@@ -168,19 +171,24 @@ function Layout() {
 export default function App() {
   return (
     <AppProvider>
-      <StartupGate>
-        <BrowserRouter>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route path="/" element={<Navigate to="/dashboard" replace />} />
-              <Route path="/dashboard" element={<Dashboard />} />
-              <Route path="/projects/:id" element={<ProjectView />} />
-              <Route path="/usage" element={<UsagePage />} />
-              <Route path="/context" element={<ContextPage />} />
-            </Route>
-          </Routes>
-        </BrowserRouter>
-      </StartupGate>
+      <UpdaterProvider>
+        <StartupGate>
+          <BrowserRouter>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route
+                  path="/"
+                  element={<Navigate to="/dashboard" replace />}
+                />
+                <Route path="/dashboard" element={<Dashboard />} />
+                <Route path="/projects/:id" element={<ProjectView />} />
+                <Route path="/usage" element={<UsagePage />} />
+                <Route path="/context" element={<ContextPage />} />
+              </Route>
+            </Routes>
+          </BrowserRouter>
+        </StartupGate>
+      </UpdaterProvider>
     </AppProvider>
   );
 }

@@ -1,7 +1,10 @@
 import { useUpdater } from "../../hooks/useUpdater";
+import InstallUpdateButton from "../common/InstallUpdateButton";
 
 export function UpdatePanel() {
   const updater = useUpdater();
+  const busy =
+    updater.status === "checking" || updater.status === "downloading";
   return (
     <section
       className="panel settings-pane__section"
@@ -13,24 +16,30 @@ export function UpdatePanel() {
           Installed: {updater.version} ({updater.channel})
         </p>
       )}
-      <p role="status">{updater.error}</p>
+      <p role="status">
+        {updater.error ??
+          (busy
+            ? "Checking GitHub releases…"
+            : updater.updateInfo
+              ? `New version available: ${updater.updateInfo.version}`
+              : updater.status === "idle"
+                ? "You’re up to date on your release channel."
+                : "Check GitHub for a newer release.")}
+      </p>
       <button
         className="btn"
-        disabled={updater.status === "checking"}
+        disabled={busy}
         onClick={() => void updater.checkForUpdates()}
       >
-        {updater.status === "checking"
-          ? "Checking availability…"
-          : "Check update availability"}
+        {busy ? "Checking…" : "Check for updates"}
       </button>
-      <button
-        className="btn"
-        disabled
-        title="Signed update delivery is not configured"
-      >
-        Download and install
-      </button>
-      <p>No updates will be installed and ATC will not restart.</p>
+      <InstallUpdateButton
+        canInstall={updater.canInstall && !!updater.updateInfo}
+        blocker={updater.installBlocker}
+        onInstall={() => void updater.downloadAndInstall()}
+      />
+      <p>{updater.installBlocker}</p>
+      <p>ATC will not install updates or restart automatically.</p>
     </section>
   );
 }

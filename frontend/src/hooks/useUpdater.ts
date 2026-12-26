@@ -1,10 +1,17 @@
-import { useState, useCallback, useRef } from "react";
-
-export interface UpdateInfo {
-  version: string;
-  date?: string;
-  body?: string;
-}
+import {
+  createContext,
+  createElement,
+  useContext,
+  useState,
+  type ReactNode,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  githubReleases,
+  newerRelease,
+  type UpdateInfo,
+} from "./releaseUpdates";
+export type { UpdateInfo } from "./releaseUpdates";
 
 export type UpdateStatus =
   | "idle"
@@ -13,7 +20,6 @@ export type UpdateStatus =
   | "downloading"
   | "unavailable"
   | "error";
-
 export interface UseUpdaterReturn {
   status: UpdateStatus;
   updateInfo: UpdateInfo | null;
@@ -21,80 +27,109 @@ export interface UseUpdaterReturn {
   progress: number;
   version: string | null;
   channel: "stable" | "prerelease" | null;
+  canInstall: boolean;
+  bannerDismissed: boolean;
+  installBlocker: string;
   checkForUpdates: () => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   dismissUpdate: () => void;
 }
-
 interface UpdaterAvailability {
   available: boolean;
   reason: string;
   version: string;
   channel: "stable" | "prerelease";
 }
-
 export const UPDATER_UNAVAILABLE =
-  "In-app updates are unavailable in this build. Signed update delivery is not configured.";
+  "Installation is unavailable: this build has no updater signing key or signed release feed. Restart coordination is not enabled.";
+const UpdaterContext = createContext<UseUpdaterReturn | null>(null);
 
-/** Fail closed until native signature verification and release delivery are provisioned.
- * No polling, GitHub API fallback, download, installation, or process restart.
- */
-export function useUpdater(): UseUpdaterReturn {
-  const [status, setStatus] = useState<UpdateStatus>("unavailable");
-  const [error, setError] = useState<string | null>(UPDATER_UNAVAILABLE);
-  const [version, setVersion] = useState<string | null>(null);
-  const [channel, setChannel] = useState<"stable" | "prerelease" | null>(null);
-  const busy = useRef(false);
-
-  const checkForUpdates = useCallback(async () => {
-    if (busy.current) return;
-    if (!("__TAURI_INTERNALS__" in window)) {
-      setStatus("unavailable");
-      setError(
-        "In-app updates are available only in the desktop app, once signed delivery is configured.",
-      );
-      return;
-    }
-    busy.current = true;
-    setStatus("checking");
-    try {
+/** One shell-owned controller shared by Settings and the banner. No automatic
+ * network polling, install, or restart. Public release discovery is not trust. */
+function useUpdaterController(): UseUpdaterReturn {
+  const desktop =
+    typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  const [dismissed, setDismissed] = useState(false);
+  const [attemptedInstall, setAttemptedInstall] = useState(false);
+  const native = useQuery({
+    queryKey: ["updater", "native"],
+    enabled: desktop,
+    retry: false,
+    staleTime: Infinity,
+    queryFn: async () => {
       const { invoke } = await import("@tauri-apps/api/core");
-      const result = await invoke<UpdaterAvailability>("updater_availability");
-      setVersion(result.version);
-      setChannel(result.channel);
-      // A native availability flag alone cannot authorize installation. Enabling
-      // delivery requires the separately reviewed contract in docs/signed-updater.md.
-      setError(result.available ? UPDATER_UNAVAILABLE : result.reason);
-      setStatus("unavailable");
+      return invoke<UpdaterAvailability>("updater_availability");
+    },
+  });
+  const releases = useQuery({
+    queryKey: ["updater", "releases"],
+    enabled: false,
+    retry: false,
+    queryFn: async () => githubReleases(AbortSignal.timeout(20_000)),
+  });
+  let updateInfo: UpdateInfo | null = null;
+  let invalidVersion = false;
+  if (native.data && releases.data) {
+    try {
+      updateInfo = newerRelease(native.data.version, releases.data);
     } catch {
-      setStatus("error");
-      setError(
-        "Unable to verify signed update availability. No update was downloaded or installed.",
-      );
-    } finally {
-      busy.current = false;
+      invalidVersion = true;
     }
-  }, []);
-
-  const downloadAndInstall = useCallback(async () => {
-    // Guard legacy callers too: never import an updater/process plugin here.
-    setStatus("unavailable");
-    setError(UPDATER_UNAVAILABLE);
-  }, []);
-
-  const dismissUpdate = useCallback(() => {
-    setStatus("unavailable");
-  }, []);
-
-  return {
-    status,
-    updateInfo: null,
-    error,
-    progress: 0,
-    version,
-    channel,
-    checkForUpdates,
-    downloadAndInstall,
-    dismissUpdate,
+  }
+  const error =
+    native.isError || releases.isError || invalidVersion
+      ? "Unable to check for updates. Check your connection and try again; nothing was installed."
+      : null;
+  const checkForUpdates = async () => {
+    setDismissed(false);
+    setAttemptedInstall(false);
+    if (!desktop || native.isFetching || releases.isFetching) return;
+    if (!native.data) {
+      const result = await native.refetch();
+      if (!result.data) return;
+    }
+    await releases.refetch();
   };
+  return {
+    status: !desktop
+      ? "unavailable"
+      : native.isFetching || releases.isFetching
+        ? "checking"
+        : error
+          ? "error"
+          : updateInfo
+            ? "available"
+            : releases.isSuccess
+              ? "idle"
+              : "unavailable",
+    updateInfo,
+    bannerDismissed: dismissed,
+    error: !desktop
+      ? "Update checking is available in the desktop app."
+      : (error ?? (attemptedInstall ? UPDATER_UNAVAILABLE : null)),
+    progress: 0,
+    version: native.data?.version ?? null,
+    channel: native.data?.channel ?? null,
+    // Even a native flag must not bypass signature/feed/lifecycle provisioning.
+    canInstall: false,
+    installBlocker: UPDATER_UNAVAILABLE,
+    checkForUpdates,
+    downloadAndInstall: async () => {
+      setAttemptedInstall(true);
+    },
+    dismissUpdate: () => setDismissed(true),
+  };
+}
+export function UpdaterProvider({ children }: { children: ReactNode }) {
+  const controller = useUpdaterController();
+  return createElement(
+    UpdaterContext.Provider,
+    { value: controller },
+    children,
+  );
+}
+export function useUpdater(): UseUpdaterReturn {
+  const controller = useContext(UpdaterContext);
+  if (!controller) throw new Error("useUpdater requires UpdaterProvider");
+  return controller;
 }

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import SettingsPane from "../SettingsPane";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { UpdaterProvider } from "../../../hooks/useUpdater";
 
 vi.mock("../../settings/BackupPanel", () => ({
   BackupPanel: () => <div data-testid="backup-panel" />,
@@ -21,7 +23,13 @@ describe("simplified Settings", () => {
   it("keeps connection, backup and Tower status without hidden configuration requests", async () => {
     const fetchMock = vi.spyOn(globalThis, "fetch");
     const close = vi.fn();
-    render(<SettingsPane onClose={close} />);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <UpdaterProvider>
+          <SettingsPane onClose={close} />
+        </UpdaterProvider>
+      </QueryClientProvider>,
+    );
     expect(screen.getByLabelText("Backend URL")).toBeInTheDocument();
     expect(screen.getByTestId("backup-panel")).toBeInTheDocument();
     expect(screen.getByText("Tower Status")).toBeInTheDocument();

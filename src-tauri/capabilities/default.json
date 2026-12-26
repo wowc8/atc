@@ -5,6 +5,7 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
+    "updater:allow-check",
     "process:default",
     "shell:allow-execute",
     "shell:allow-spawn"

@@ -2,18 +2,34 @@
 
 ## Current behavior
 
-Settings → Application Updates checks native **availability**, not a release feed.
-It reports the installed native version/channel when the desktop command responds.
-It never says “up to date” without checking a signed feed. Download/install is
-disabled; legacy hook callers also fail closed. No polling, GitHub-token fallback,
-installer execution, process restart, or backend/session lifecycle writes occur.
-Browser mode explains that native delivery is required.
+Settings → Application Updates checks public GitHub releases on demand, using
+unauthenticated HTTPS requests (no PAT), bounded pagination and a timeout. Installed
+version/channel comes from native package metadata. SemVer compares numeric
+prerelease components, rejects downgrades/equal versions, keeps stable clients on
+stable releases and permits prerelease clients to advance to stable. “Up to date”
+means no newer **GitHub release on this channel**, not signed-delivery acceptance.
+Network/rate-limit/native/invalid-version failures never claim up-to-date.
 
-The native `updater_availability` command is deliberately hard-disabled. There is
-no registered Rust updater plugin, updater key, endpoint, or updater permission;
-`createUpdaterArtifacts` remains false. The former frontend-only plugin call and
-automatic `relaunch()` were not a supported secure updater and have been removed.
-Apple Developer ID signing/notarization is independent of Tauri updater signatures.
+A shell-owned `UpdaterProvider` shares the controller between Settings and banner;
+“Later” hides only the banner. There is no automatic release polling. The pinned
+Rust updater is registered with **check-only** permission. Its configuration has an
+empty public key and endpoint list because neither is provisioned; this is an
+explicit unavailable configuration, not an example key or verification bypass.
+Signature verification stays mandatory, with `requireSignedVersion: true`.
+`createUpdaterArtifacts` stays false and install/download IPC is **not granted**.
+`updater_availability.available` and frontend `canInstall` stay false even if a
+metadata response reports an upgrade. Legacy install callbacks cannot install or
+restart. The shared install control has an explicit ConfirmPopover boundary for
+future enablement; no enabled install path is claimed in this slice.
+
+The release workflow now validates all SemVer tag channels and passes a generated
+version-only Tauri config override, so future packaged app metadata follows the
+release tag rather than static `0.1.0`. This does not retrofit existing installs.
+The development config/Cargo version remains `0.1.0`. Apple Developer ID signing
+and notarization remain unchanged and are independent of updater signatures.
+
+Backup and Restore exact short descriptions already landed on main in #357;
+limitations remain in contextual details. This PR does not modify backend restore.
 
 ## Provisioning contract (requires authorized owner + reviewed follow-up PR)
 
@@ -28,10 +44,11 @@ Apple Developer ID signing/notarization is independent of Tauri updater signatur
    require a nonempty private-key secret before artifact generation/upload. No
    updater credentials with these names were present in repository-secret-name
    inspection for this implementation; environment/org inheritance was not proven.
-3. Pin a compatible `tauri-plugin-updater` Rust dependency, register it on desktop,
-   and grant only the required updater commands to the main window. Use the
-   plugin's mandatory signature verification; no unsigned/manual extraction fallback.
-   Keep HTTPS certificate verification enabled and reject insecure endpoints.
+3. The compatible pinned `tauri-plugin-updater` Rust dependency, desktop
+   registration and main-window check permission are present. Keep install/download
+   permissions denied until the remaining gates pass. Any enablement must retain
+   the plugin's mandatory signature verification; no unsigned/manual extraction
+   fallback. Keep HTTPS certificate verification enabled and reject insecure endpoints.
 4. Enable updater artifacts only together with this wiring and real key. Build
    native per-architecture updater payloads (macOS app tarballs, not a DMG passed
    to an updater). Each payload needs its matching `.sig`. Existing Developer ID,
@@ -51,8 +68,9 @@ Apple Developer ID signing/notarization is independent of Tauri updater signatur
    is prerelease; a hyphen only in `+build-metadata` is not. Stable clients use a
    stable-only manifest; prerelease clients use an explicit prerelease channel
    that may advance to stable. Do not infer this from GitHub `/releases/latest`,
-   which excludes prereleases. Current release workflow only labels `-rc` tags;
-   general channel publication/version synchronization remain enablement gates.
+   which excludes prereleases. The release workflow now validates the tag and
+   supplies its version/channel classification; publication of signed manifests
+   with matching native metadata remains an enablement gate.
 7. Implement separately visible check → download → install states, cancellation,
    stale-result/resource cleanup and retry. Never auto-install or relaunch on
    startup, timer, download completion, or a mere “available” flag. Require an
@@ -69,7 +87,24 @@ Apple Developer ID signing/notarization is independent of Tauri updater signatur
 
 ## Scope and evidence
 
-This is the safe unavailable slice, **not a working signed updater**. No key was
-generated, provisioned or read, no tag/release was created, and no production
-process was restarted. Focused hook/panel tests enforce unavailable behavior even
-when a native response claims availability. Native tests cover channel classification.
+This is release discovery plus a safe unavailable install boundary, **not a working
+signed updater**. No key was generated, provisioned or read, no tag/release was
+created, and no production process was restarted. Hook/panel tests enforce disabled
+installation even when a native response claims availability. Request tests cover
+credential omission, pagination, truncation and API failures. Native tests cover
+channel classification.
+
+Local validation for this slice:
+- Full frontend suite: 36 files / 254 tests passed; React act/canvas warnings remain.
+- `npm run build`: TypeScript and Vite passed; large-chunk warning remains.
+- Changed frontend files: ESLint and Prettier passed.
+- Packaging contracts: 6 unittest tests passed.
+- Native library: 3 tests passed with locked/offline dependencies and
+  `TAURI_CONFIG='{"bundle":{"externalBin":[]}}'` (test-only omission of the unbuilt
+  backend sidecar). Frontend assets were built before native compilation.
+- `cargo fmt --check` and `git diff --check` passed.
+
+No installed-native/browser smoke, signed bundle build, real feed verification or
+actual download/install was performed in this pass. The native test override is
+not evidence of a distributable signed app; both Mac targets and authoritative
+backend drain still require the separate acceptance work above.
