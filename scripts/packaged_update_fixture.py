@@ -121,11 +121,25 @@ def main():
     replace(lib, 'pub fn run() {', '''pub fn run() {''')
     replace(lib, '                backend_startup_error,', '                acceptance_record,\n                acceptance_baseline,\n                backend_startup_error,')
     adapter_source = source / 'src-tauri/src/native_adapter.rs'
+    replace(adapter_source, '        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,', '''        if let Ok(home) = std::env::var("ATC_HOME") {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&home).join("owned-operations.txt")) { let _ = writeln!(f, "{operation}"); }
+        }
+        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,''')
     with adapter_source.open('a') as f:
         f.write('''\nimpl NativeAdapter {\n pub fn acceptance_private_ready(&mut self) -> Result<(), &'static str> {\n   self.owned_request("identity").map(|_| ())\n }\n}\n''')
     with lib.open('a') as f:
         f.write('''\n#[tauri::command]\nasync fn acceptance_baseline(app: tauri::AppHandle) -> Result<serde_json::Value, String> {\n let health = reqwest::Client::new().get("http://127.0.0.1:8420/api/health").send().await.map_err(|_| "fixture_health_unready")?.error_for_status().map_err(|_| "fixture_health_failed")?.text().await.map_err(|_| "fixture_health_body")?;\n let state = app.state::<BackendState>();\n let mut owner = state.maintenance.lock().map_err(|_| "fixture_owner_busy")?;\n let adapter = owner.as_mut().ok_or("fixture_owner_missing")?;\n adapter.acceptance_private_ready()?;\n Ok(serde_json::json!({"health": health, "private_channel_ready": true, "generation": adapter.current_generation().0}))\n}\n''')
     replace(lib, '            .setup(|app| {', '            .on_page_load(|window, _| { if std::env::var_os("ATC_FIXTURE_RESTART").is_some() { let _ = window.eval("window.__ATC_RESTART_ONLY__ = true;"); } let _ = window.eval(' + json.dumps(js) + '); })\n            .setup(|app| {')
+    # Capture the first actual native refusal synchronously, not a guessed timeout.
+    replace(lib, '                    Err(reason) => {\n                        *state.error.lock().unwrap() =', '''                    Err(reason) => {
+                        if let Ok(home) = std::env::var("ATC_HOME") {
+                            use std::io::Write;
+                            if let Ok(mut f) = std::fs::OpenOptions::new().create_new(true).write(true).open(std::path::Path::new(&home).join("first-quit-refusal.txt")) {
+                                let _ = writeln!(f, "{reason}");
+                            }
+                        }
+                        *state.error.lock().unwrap() =''')
     text = lib.read_text()
     text += '''\n#[tauri::command]\nfn acceptance_record(app: tauri::AppHandle, stage: String, value: String) -> Result<(), String> {\n use std::io::Write;\n let generation = app.state::<BackendState>().maintenance.lock().ok().and_then(|owner| owner.as_ref().map(|adapter| adapter.current_generation().0));\n let home = std::env::var("ATC_HOME").map_err(|_| "fixture_home_missing")?;\n let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&home).join("ipc.jsonl")).map_err(|_| "fixture_record_failed")?;\n writeln!(f, "{}", serde_json::json!({"stage":stage,"value":value,"generation":generation})).map_err(|_| "fixture_record_failed".into())\n}\n'''
     lib.write_text(text)
@@ -219,6 +233,8 @@ def main():
                     result['restart_quit_exit'] = restarted.wait(timeout=35)
                 except subprocess.TimeoutExpired:
                     result['restart_quit_exit'] = None
+            refusal = home/'first-quit-refusal.txt'
+            result['first_quit_refusal'] = refusal.read_text().strip() if refusal.exists() else None
             result['retained_home_bytes_match'] = all((home/name).read_bytes() == data for name, data in retained.items())
             result['journal_remaining'] = (home/'.atc/maintenance-intent.json').exists()
             processes = subprocess.check_output(['/bin/ps', '-axo', 'pid=,command='], text=True)

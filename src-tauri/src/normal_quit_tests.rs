@@ -88,7 +88,12 @@ fn normal_quit(early: bool, pending: bool) {
     assert!(status.unwrap().success());
     assert!(home.join("closed").is_file());
     assert!(!journal.exists());
-    assert!(home.join(".atc/database-checkpoint.sqlite3").is_file());
+    let backend_generation = &adapter.identity.as_ref().unwrap().1;
+    assert!(home
+        .join(format!(
+            ".atc/database-checkpoint-{backend_generation}.sqlite3"
+        ))
+        .is_file());
     assert_eq!(adapter.acquire_home_lease(), Ok(()));
     assert!(child
         .lock()

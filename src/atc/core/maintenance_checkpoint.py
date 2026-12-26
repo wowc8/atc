@@ -76,7 +76,9 @@ async def checkpoint(app: Any, gate: Admission) -> dict[str, object]:
     source = Path(main[0]).resolve(strict=True)
     if source.parent != lease.home:
         raise MaintenanceRefused("checkpoint_database_outside_home")
-    suffix = "-" + lease.generation if getattr(lease, "replacement", False) else ""
+    # Every ordinary relaunch is a fresh owner too. Preserve prior snapshots;
+    # no-clobber is per backend generation, never a single lifetime home slot.
+    suffix = "-" + lease.generation
     task = asyncio.create_task(asyncio.to_thread(_snapshot, source, lease.home, suffix))
     try:
         destination = await asyncio.shield(task)

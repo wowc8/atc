@@ -1,0 +1,137 @@
+{
+  "acceptance_source_base": "f92c6c55150d1949c4a189c60dc5c5bb32214500",
+  "acceptance_used_dirty_source": true,
+  "source_sha256": {
+    "scripts/packaged_update_fixture.py": "b3398ba1bd741456b972cc68353ce4796ca26d8acee1375f6f8985c9fbf6e3d0",
+    "src-tauri/src/normal_quit_tests.rs": "2aa8193341b179004f678453a19c4051b5747f48b5a29c8dc2b17e3ef0e74614",
+    "src-tauri/src/owned_transport_tests.rs": "3ae3e82c1934bb02edfa1919463a2322ed73b4f7d652ae06e3d556ba662bffd0",
+    "src/atc/core/maintenance_checkpoint.py": "1d3b0ad51549e9580482d48e7636731a551c586df9ac316058bcf51094f229b9",
+    "src/atc/core/maintenance_shutdown.py": "d6b4f222bf86255e8af9ce2b22c259e33ed296eb56df0b19eafd724b2a069a78",
+    "tests/fixtures/owned_transport_child.py": "b1583e11631e1c4c7e102a81cb2aec275da289e1318e0571c68980f03f04fc3f",
+    "tests/unit/test_maintenance_checkpoint.py": "98dbd9b745bc5cafa372e32135791314b2bfaf8d0f08eb382abb0dd2ea70dcd4",
+    "tests/unit/test_operational_transfer.py": "c9cb0ab8b322cdb1418482228c8ff18543d3a5eab1ba2554fb92d2f6645e65c0"
+  },
+  "cases": {
+    "success": {
+      "production_gate": false,
+      "prior_manifest_verified": true,
+      "complete": true,
+      "ipc": [
+        {
+          "generation": 1,
+          "stage": "startup_error",
+          "value": "null"
+        },
+        {
+          "generation": 1,
+          "stage": "baseline_ready",
+          "value": "{\"generation\":1,\"health\":\"{\\\"status\\\":\\\"ok\\\",\\\"message\\\":\\\"smoke test passed\\\",\\\"duration_ms\\\":534.0811249916442,\\\"startup_duration_ms\\\":925.1762499916367,\\\"version\\\":\\\"0.1.0\\\",\\\"auth_mode\\\":\\\"none\\\"}\",\"private_channel_ready\":true}"
+        },
+        {
+          "generation": 1,
+          "stage": "prepared",
+          "value": "{\"version\":\"9.0.0\",\"state\":\"verified\",\"install_enabled\":true,\"candidate_id\":1}"
+        },
+        {
+          "generation": 1,
+          "stage": "confirmation_rejected",
+          "value": "\"maintenance_confirmation_required\""
+        },
+        {
+          "generation": 1,
+          "stage": "stale_rejected",
+          "value": "\"updater_candidate_changed\""
+        },
+        {
+          "generation": 2,
+          "stage": "installed",
+          "value": "true"
+        }
+      ],
+      "candidate_files_match": true,
+      "codesign": true,
+      "native_exit": 0,
+      "quit_event_rc": 0,
+      "normal_restart_ready": true,
+      "restart_quit_exit": 0,
+      "first_quit_refusal": null,
+      "retained_home_bytes_match": true,
+      "journal_remaining": false,
+      "owned_processes_remaining": [],
+      "backend_listener_remaining": false,
+      "home_lease_released": true,
+      "production_source_unchanged": true,
+      "prior_artifact_unchanged": true,
+      "selected_generation_verified": true,
+      "temporary_root_removed": true
+    },
+    "rollback": {
+      "production_gate": false,
+      "prior_manifest_verified": true,
+      "complete": true,
+      "ipc": [
+        {
+          "generation": 1,
+          "stage": "startup_error",
+          "value": "null"
+        },
+        {
+          "generation": 1,
+          "stage": "baseline_ready",
+          "value": "{\"generation\":1,\"health\":\"{\\\"status\\\":\\\"ok\\\",\\\"message\\\":\\\"smoke test passed\\\",\\\"duration_ms\\\":544.7601250198204,\\\"startup_duration_ms\\\":2982.6086669927463,\\\"version\\\":\\\"0.1.0\\\",\\\"auth_mode\\\":\\\"none\\\"}\",\"private_channel_ready\":true}"
+        },
+        {
+          "generation": 1,
+          "stage": "prepared",
+          "value": "{\"version\":\"9.0.0\",\"state\":\"verified\",\"install_enabled\":true,\"candidate_id\":1}"
+        },
+        {
+          "generation": 1,
+          "stage": "confirmation_rejected",
+          "value": "\"maintenance_confirmation_required\""
+        },
+        {
+          "generation": 1,
+          "stage": "stale_rejected",
+          "value": "\"updater_candidate_changed\""
+        },
+        {
+          "generation": 3,
+          "stage": "install_error",
+          "value": "\"fixture_candidate_start_refused\""
+        }
+      ],
+      "candidate_files_match": false,
+      "codesign": true,
+      "native_exit": 0,
+      "quit_event_rc": 0,
+      "normal_restart_ready": true,
+      "restart_quit_exit": 0,
+      "first_quit_refusal": null,
+      "retained_home_bytes_match": true,
+      "journal_remaining": false,
+      "owned_processes_remaining": [],
+      "backend_listener_remaining": false,
+      "home_lease_released": true,
+      "production_source_unchanged": true,
+      "prior_artifact_unchanged": true,
+      "original_files_restored": true,
+      "signed_install_returned_success": true,
+      "selected_generation_verified": true,
+      "temporary_root_removed": true,
+      "rollback_injection": "generated acceptance source refuses candidate generation 2 before spawning; real frozen backend rollback startup"
+    }
+  },
+  "root_readback": [
+    {
+      "case": "success",
+      "root_absent": true,
+      "raw_result_sha256": "7b4374e65f62ba8873f08227faf649585261de46400d4c9dd1524bf20220dcd0"
+    },
+    {
+      "case": "rollback",
+      "root_absent": true,
+      "raw_result_sha256": "5fe6498c1c528d21c1ae6d1a5b50ef8aa822526e36880d940bcbdec6e428bf80"
+    }
+  ]
+}
