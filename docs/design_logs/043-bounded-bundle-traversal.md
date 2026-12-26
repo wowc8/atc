@@ -1,0 +1,7 @@
+# Bounded bundle traversal (PR #384 correction)
+
+The recursive graph walker allocated a 64KiB hashing buffer in every recursive frame; a strictly verified ad-hoc signed app with 48 resource directory levels aborted the native test worker. Enumeration is now flat, deterministic preorder with no symlink traversal. Discovery rejects more than 100,000 nodes (root included) or depth above 128 (root depth zero), charging children before retaining them. Timestamp restoration and durability sync use reverse preorder, preserving child-before-parent ordering without recursion.
+
+Metadata keeps the existing 16MiB per-node component limits and additionally charges raw xattr names, values, and ACL text against a 64MiB aggregate budget before Rust buffer allocation/conversion. The serialized graph inventory has a separate 64MiB aggregate cap. Limit failures are ordinary errors; save validates graph limits before reserving/copying the destination. File contents remain streamed through a fixed 64KiB buffer. No stack increase, signing behavior change, install enablement, or trust expansion.
+
+The signed deep regression invokes the production save/verify path in a subprocess so a future abort fails only that subprocess. Resource cap boundary, checked-overflow, aggregate metadata exhaustion, and pre-copy depth rejection tests complement existing ACL/xattr/link/signature and actual lifecycle rollback tests. Existing stable same-UID ancestor/concurrent mutation assumptions remain; these caps are not a hostile-filesystem race defense or wall-clock I/O quota.
