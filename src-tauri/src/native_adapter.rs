@@ -267,12 +267,47 @@ impl Backend for NativeAdapter {
         if self.status(&body)? != Work::Idle {
             return Err("maintenance_checkpoint_not_idle");
         }
-        // Shell group kill/direct-child wait still cannot prove escaped DB-user
-        // closure. Keep ownership and the durable intent, do not signal anyone.
-        Err("owned_tree_exit_wait_unavailable")
+        let expected_home = self
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_journal_unavailable")?
+            .canonicalize()
+            .map_err(|_| "maintenance_home_invalid")?;
+        let body = self.owned_request("shutdown")?;
+        if self.status(&body)? != Work::Idle {
+            return Err("maintenance_shutdown_not_idle");
+        }
+        let reply: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|_| "maintenance_response_invalid")?;
+        if reply["shutdown_requested"] != true {
+            return Err("maintenance_shutdown_refused");
+        }
+        let home = std::path::Path::new(
+            reply["canonical_home"]
+                .as_str()
+                .ok_or("maintenance_home_missing")?,
+        );
+        if expected_home != home {
+            return Err("maintenance_home_mismatch");
+        }
+        let device = reply["lock_device"]
+            .as_u64()
+            .ok_or("maintenance_lock_invalid")?;
+        let inode = reply["lock_inode"]
+            .as_u64()
+            .ok_or("maintenance_lock_invalid")?;
+        self.owned
+            .as_mut()
+            .ok_or("maintenance_owned_transport_unavailable")?
+            .receive_lease(home, device, inode)
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
-        Err("native_home_lease_unavailable")
+        self.owned
+            .as_ref()
+            .ok_or("native_home_lease_unavailable")?
+            .validate_retained_lease()
     }
     fn checkpoint(&mut self, _: Purpose) -> Result<(), &'static str> {
         Err("durable_checkpoint_unavailable")

@@ -19,6 +19,9 @@ pub struct OwnedTransport {
     #[cfg(unix)]
     stream: Option<UnixStream>,
     failed: bool,
+    #[cfg(unix)]
+    retained: Vec<std::fs::File>,
+    lease_validated: bool,
 }
 impl OwnedTransport {
     pub fn create() -> Result<Self, &'static str> {
@@ -46,6 +49,8 @@ impl OwnedTransport {
                     listener,
                     stream: None,
                     failed: false,
+                    retained: Vec::new(),
+                    lease_validated: false,
                 })
             })();
             if result.is_err() {
@@ -66,6 +71,138 @@ impl OwnedTransport {
         #[cfg(not(unix))]
         {
             String::new()
+        }
+    }
+    /// Receive only after exact-generation shutdown acknowledgement. Retain every
+    /// installed fd even on validation failure; never unlock/reopen the lease.
+    pub fn receive_lease(
+        &mut self,
+        home: &std::path::Path,
+        device: u64,
+        inode: u64,
+    ) -> Result<(), &'static str> {
+        #[cfg(unix)]
+        {
+            use std::os::{
+                fd::{AsRawFd, FromRawFd},
+                unix::fs::MetadataExt,
+            };
+            if self.failed || self.lease_validated || !self.retained.is_empty() {
+                return Err("maintenance_lease_state_invalid");
+            }
+            let result = (|| {
+                let stream = self.stream.as_ref().ok_or("maintenance_channel_closed")?;
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .map_err(|_| "maintenance_transport_timeout")?;
+                let mut byte = [0u8];
+                let mut iov = libc::iovec {
+                    iov_base: byte.as_mut_ptr().cast(),
+                    iov_len: 1,
+                };
+                // Aligned storage, enough for multiple descriptors to detect extras.
+                let mut control = [0usize; 64];
+                let mut msg: libc::msghdr = unsafe { std::mem::zeroed() };
+                msg.msg_iov = &mut iov;
+                msg.msg_iovlen = 1;
+                msg.msg_control = control.as_mut_ptr().cast();
+                msg.msg_controllen = std::mem::size_of_val(&control) as _;
+                let count = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, 0) };
+                if count < 0 {
+                    return Err("maintenance_lease_receive_failed");
+                }
+                let mut headers = 0;
+                let mut unexpected = false;
+                unsafe {
+                    let mut header = libc::CMSG_FIRSTHDR(&msg);
+                    while !header.is_null() {
+                        headers += 1;
+                        if (*header).cmsg_level == libc::SOL_SOCKET
+                            && (*header).cmsg_type == libc::SCM_RIGHTS
+                        {
+                            let length = ((*header).cmsg_len as usize)
+                                .saturating_sub(libc::CMSG_LEN(0) as usize);
+                            for index in 0..length / std::mem::size_of::<libc::c_int>() {
+                                let fd = std::ptr::read_unaligned(
+                                    libc::CMSG_DATA(header).cast::<libc::c_int>().add(index),
+                                );
+                                self.retained.push(std::fs::File::from_raw_fd(fd));
+                                if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) < 0 {
+                                    unexpected = true;
+                                }
+                            }
+                        } else {
+                            unexpected = true;
+                        }
+                        header = libc::CMSG_NXTHDR(&msg, header);
+                    }
+                }
+                if count != 1
+                    || byte != *b"L"
+                    || msg.msg_flags != 0
+                    || headers != 1
+                    || self.retained.len() != 1
+                    || unexpected
+                {
+                    return Err("maintenance_lease_descriptor_invalid");
+                }
+                let info = self.retained[0]
+                    .metadata()
+                    .map_err(|_| "maintenance_lock_invalid")?;
+                let canonical = home
+                    .canonicalize()
+                    .map_err(|_| "maintenance_home_invalid")?;
+                if canonical != home {
+                    return Err("maintenance_home_invalid");
+                }
+                let lock = home
+                    .parent()
+                    .ok_or("maintenance_home_invalid")?
+                    .join(format!(
+                        ".atc-backend-{}.lock",
+                        home.file_name()
+                            .ok_or("maintenance_home_invalid")?
+                            .to_str()
+                            .ok_or("maintenance_home_invalid")?
+                    ));
+                let path_info =
+                    std::fs::symlink_metadata(lock).map_err(|_| "maintenance_lock_invalid")?;
+                if !info.is_file()
+                    || info.nlink() != 1
+                    || !path_info.is_file()
+                    || info.dev() != device
+                    || info.ino() != inode
+                    || info.dev() != path_info.dev()
+                    || info.ino() != path_info.ino()
+                {
+                    return Err("maintenance_lock_identity_mismatch");
+                }
+                // Same open description is already locked; this does not unlock.
+                if unsafe {
+                    libc::flock(self.retained[0].as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
+                } != 0
+                {
+                    return Err("maintenance_lock_not_exclusive");
+                }
+                self.lease_validated = true;
+                Ok(())
+            })();
+            if result.is_err() {
+                self.failed = true;
+            }
+            result
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (home, device, inode);
+            Err("maintenance_owned_transport_unavailable")
+        }
+    }
+    pub fn validate_retained_lease(&self) -> Result<(), &'static str> {
+        if self.lease_validated && !self.failed {
+            Ok(())
+        } else {
+            Err("native_home_lease_unavailable")
         }
     }
     pub fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, &'static str> {

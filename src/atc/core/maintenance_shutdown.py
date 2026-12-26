@@ -29,7 +29,14 @@ async def prepare(app: Any, gate: Any, transport: Any) -> dict[str, object]:
     if getattr(app.state, "maintenance_handoff", None) is not None:
         raise MaintenanceRefused("handoff_already_pending")
     app.state.maintenance_handoff = socket.socket(fileno=os.dup(transport.fileno()))
-    return {**status, "shutdown_requested": True}
+    info = os.fstat(lease.fd)
+    return {
+        **status,
+        "shutdown_requested": True,
+        "canonical_home": str(lease.home),
+        "lock_device": info.st_dev,
+        "lock_inode": info.st_ino,
+    }
 
 
 def complete(app: Any, lease: Any) -> None:
