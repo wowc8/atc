@@ -82,7 +82,7 @@ fn discovery_cannot_authorize_maintenance_or_mutation() {
     assert!(!worker.join().unwrap().contains("Authorization"));
     assert_eq!(
         adapter.stop_owned(Generation(7)),
-        Err("owned_tree_exit_wait_unavailable")
+        Err("maintenance_fence_required")
     );
 }
 

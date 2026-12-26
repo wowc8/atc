@@ -49,6 +49,25 @@ mod owned_tests {
         assert_eq!(result, Ok(()));
     }
     #[test]
+    fn disposable_native_stop_snapshots_empty_inventory_but_keeps_shutdown_refused() {
+        let mut adapter = NativeAdapter::provision_owned(Generation(7)).unwrap();
+        let child = child(&adapter, 7, "checkpoint");
+        assert_eq!(adapter.fence(Generation(7)), Ok(()));
+        assert_eq!(adapter.drain(Generation(7)), Ok(Work::Idle));
+        assert_eq!(
+            adapter.stop_owned(Generation(7)),
+            Err("owned_tree_exit_wait_unavailable")
+        );
+        drop(adapter);
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(output.stdout.is_empty());
+    }
+    #[test]
     fn disposable_wrong_owner_and_timeout_fail_closed() {
         for mode in ["wrong-owner", "timeout"] {
             let mut adapter = NativeAdapter::provision_owned(Generation(7)).unwrap();

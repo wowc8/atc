@@ -254,9 +254,21 @@ impl Backend for NativeAdapter {
     }
     fn stop_owned(&mut self, current: Generation) -> Result<(), &'static str> {
         self.check(current)?;
-        // Shell CommandChild::kill consumes the handle, signals the group and
-        // waits for the direct child, not all descendants/DB users, without a
-        // bounded process-tree exit proof. Never claim leader exit == DB exit.
+        if !self.fenced {
+            return Err("maintenance_fence_required");
+        }
+        if self.drain(current)? != Work::Idle {
+            return Err("owned_tree_exit_wait_unavailable");
+        }
+        // Preserve a DB-only online checkpoint while the authoritative backend
+        // and its canonical lease are still alive. This is recovery evidence,
+        // NOT permission to terminate an unproven writer tree or mutate payload.
+        let body = self.owned_request("checkpoint_database")?;
+        if self.status(&body)? != Work::Idle {
+            return Err("maintenance_checkpoint_not_idle");
+        }
+        // Shell group kill/direct-child wait still cannot prove escaped DB-user
+        // closure. Keep ownership and the durable intent, do not signal anyone.
         Err("owned_tree_exit_wait_unavailable")
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
