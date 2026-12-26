@@ -54,6 +54,14 @@ contracts, not backend/session lifecycle changes. See
 
 ## Offline recovery staging boundary
 
+Settings restricted-review controls now serialize explicit Open/Close/Reopen operations.
+A successful close clears displayed inventory; close failures retain the owned-review
+presentation and a retry control. Consent is bound to the selected prepared-home path.
+The production wrapper remains fail-closed (`accepted=false`); component tests with
+mocked native transport do not constitute packaged acceptance or authorize enablement.
+Native-session reconciliation after Settings remount and full normal-Quit cleanup
+remain separate acceptance gates. See `evidence/restore-webview-controls/REPORT.md`.
+
 `backup.staging` provides library-only complete artifact inspection, SHA-bound
 path approval, and private never-existing-home publication under a trusted offline
 parent. It preserves the original DB and full working copy plus mapping audit.

@@ -1,0 +1,21 @@
+
+> atc-frontend@0.1.0 build
+> tsc -b && vite build
+
+vite v6.4.1 building for production...
+transforming...
+✓ 1081 modules transformed.
+[plugin vite:reporter] 
+(!) /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/frontend/node_modules/@tauri-apps/api/core.js is dynamically imported by /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/frontend/src/hooks/useBackendReady.ts, /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/frontend/src/hooks/useUpdater.ts but also statically imported by /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/frontend/src/components/settings/RecoveryActivation.tsx, dynamic import will not move module into another chunk.
+
+rendering chunks...
+computing gzip size...
+dist/index.html                     0.39 kB │ gzip:   0.26 kB
+dist/assets/index-C_nK6UNe.css     62.89 kB │ gzip:  10.30 kB
+dist/assets/index-wxtW7rr-.js   1,181.33 kB │ gzip: 332.90 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 1.45s
