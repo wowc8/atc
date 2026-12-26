@@ -30,7 +30,7 @@ pub fn reserve(path: &Path, current: Generation, purpose: Purpose) -> Result<(),
     reserve_kind(path, current, purpose, candidate, rollback)
 }
 
-pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
+pub fn validate_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
     let record: serde_json::Value =
         serde_json::from_slice(&fs::read(path).map_err(|_| "update_intent_uncertain")?)
             .map_err(|_| "update_intent_uncertain")?;
@@ -40,6 +40,11 @@ pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(
     {
         return Err("update_intent_mismatch");
     }
+    Ok(())
+}
+
+pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
+    validate_update(path, old, next)?;
     fs::remove_file(path)
         .and_then(|_| fs::File::open(path.parent().unwrap())?.sync_all())
         .map_err(|_| "update_intent_uncertain")

@@ -145,10 +145,22 @@ impl NativeAdapter {
         })
     }
     pub(super) fn finish_normal(&mut self, generation: Generation) -> Result<(), &'static str> {
+        self.finish_normal_with_hook(generation, |_| Ok(()))
+    }
+    pub(super) fn finish_normal_with_hook(
+        &mut self,
+        generation: Generation,
+        boundary: impl Fn(&str) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         if self.ready != Some(generation) {
             return Err("finish_candidate_not_ready");
         }
         self.normal_readiness(generation)?;
+        crate::maintenance_journal::validate_update(
+            self.journal.as_ref().unwrap(),
+            self.current,
+            generation,
+        )?;
         let ledger = self
             .runtime_ledger
             .as_ref()
@@ -157,36 +169,43 @@ impl NativeAdapter {
         let mut ledger = ledger.lock().map_err(|_| "runtime_ledger_poisoned")?;
         ledger.verify_group_exit_prerequisite(self.current, Duration::from_secs(2))?;
         let replacement = self.replacement.as_mut().ok_or("replacement_missing")?;
-        // Validate handoff before un-fencing. No rollback is attempted after finish starts.
-        if !ledger.owns(self.current) || generation.0 <= self.current.0 {
-            return Err("ownership_mismatch");
-        }
-        let response: serde_json::Value =
-            serde_json::from_slice(&replacement.adapter.owned_request("replacement_activate")?)
-                .map_err(|_| "replacement_activation_invalid")?;
-        if response["activated"] != true {
-            return Err("replacement_activation_refused");
-        }
-        crate::maintenance_journal::finish_update(
-            self.journal.as_ref().unwrap(),
-            self.current,
-            generation,
-        )?;
-        let replacement = self.replacement.take().unwrap();
+        // Never consume the candidate on a fallible transfer. Every error retains
+        // its exact child, channel and lease, and the existing startup blocker.
+        let group = replacement
+            .group
+            .as_ref()
+            .map_err(|_| "replacement_group_uncertain")?
+            .clone();
         ledger
-            .replace_stopped(
-                self.current,
-                generation,
-                replacement.child.clone(),
-                replacement.group?,
-            )
+            .replace_stopped(self.current, generation, replacement.child.clone(), group)
             .map_err(|_| "ownership_mismatch")?;
+        let old = self.current;
+        let replacement = self.replacement.take().unwrap();
         self.managed_child = Some(replacement.child);
         self.owned = replacement.adapter.owned;
         self.identity = replacement.adapter.identity;
         self.current = generation;
-        self.fenced = false;
         self.ready = None;
+        // The intent remains a crash blocker THROUGH activation. A durable commit
+        // receipt follows ledger transfer; only then may the private peer unfence.
+        let journal = self.journal.as_ref().unwrap().clone();
+        boundary("after_transfer")?;
+        transaction_files::phase(
+            journal.parent().unwrap(),
+            &format!("normal_handoff_committed_{}", generation.0),
+        )?;
+        boundary("after_commit")?;
+        let response: serde_json::Value =
+            serde_json::from_slice(&self.owned_request("replacement_activate")?)
+                .map_err(|_| "replacement_activation_invalid")?;
+        if response["activated"] != true {
+            return Err("replacement_activation_refused");
+        }
+        // Lost activation acknowledgement or failed cleanup is recovery-required,
+        // never automatic rollback. The ledger already owns the replacement.
+        boundary("after_activation")?;
+        crate::maintenance_journal::finish_update(&journal, old, generation)?;
+        self.fenced = false;
         Ok(())
     }
 }

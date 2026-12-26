@@ -611,6 +611,7 @@ impl Backend for NativeAdapter {
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
         if let Some(replacement) = self.replacement.as_mut() {
+            replacement.adapter.check(generation)?;
             replacement
                 .child
                 .lock()

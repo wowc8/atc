@@ -290,7 +290,12 @@ impl<C> OwnedBackend<C> {
         child: C,
         group: crate::process_group::OwnedProcessGroup,
     ) -> Result<(), C> {
-        if !self.owns(old) || next.0 <= self.last {
+        if !self.owns(old)
+            || next.0 <= self.last
+            || self
+                .verify_group_exit_prerequisite(old, std::time::Duration::ZERO)
+                .is_err()
+        {
             return Err(child);
         }
         self.last = next.0;

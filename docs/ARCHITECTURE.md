@@ -64,10 +64,18 @@ checkpoint restoration and a fresh rollback generation. Restore continues throug
 the restricted paused/review candidate path, not this normal-server path.
 
 This is **not an accepted or enabled updater**. The signed-fixture gate remains
-false. Finish activation/journal/ledger crash ordering, replacement failure cleanup,
-malformed inherited-descriptor cases and continuous lease exclusion need independent
-fault coverage before acceptance. The separate PR391 startup/early-Quit blocker is
-unchanged. A disposable source-level integration run is not a packaged installed
+false. Normal finish now verifies the stopped-old prerequisite inside the ledger,
+retains candidate ownership on transfer/group errors, transfers the ledger while
+fenced, and syncs a generation-bound commit receipt before private activation. The
+maintenance intent remains a startup crash blocker through activation and is cleared
+only after acknowledgement. Partial finish never triggers automatic rollback;
+recovery requires explicit inspection. Fault tests cover stale stop, uncertain
+group/ledger ownership, failed durable receipt, activation refusal/channel loss,
+and interruption after transfer, durable commit and activation. These are injected
+boundary failures, not physical power-loss tests. Malformed inherited descriptors,
+continuous lease exclusion, repeated updates and packaged callback behavior still
+need independent acceptance. PR391's early-Quit fix is included by ancestry.
+A disposable source-level integration run is not a packaged installed
 application, release, or approval to resume agents.
 
 ## Offline recovery staging boundary

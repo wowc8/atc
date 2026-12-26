@@ -85,6 +85,23 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                             "agents_paused": True,
                         }
                         if operation == "replacement_activate":
+                            # A crash at any earlier boundary keeps the intent and
+                            # admission fence. Native commits ownership before this receipt.
+                            commit = json.loads(
+                                (lease.home / ".atc/transaction-state.json").read_bytes()
+                            )
+                            intent = json.loads(
+                                (lease.home / ".atc/maintenance-intent.json").read_bytes()
+                            )
+                            if (
+                                commit.get("phase") != f"normal_handoff_committed_{owner}"
+                                or intent.get("purpose") != "signed_update"
+                                or owner not in (
+                                    intent.get("candidate_generation"),
+                                    intent.get("rollback_generation"),
+                                )
+                            ):
+                                raise MaintenanceRefused("replacement_commit_missing")
                             gate.fenced = False
                             app.state.replacement_pending = False
                             response = {"activated": True}
