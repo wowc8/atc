@@ -201,12 +201,15 @@ and [Developer ID release policy](design_logs/024-developer-id-release.md).
 Settings and the update banner share a shell-owned release-discovery controller.
 Desktop users can check public GitHub releases on demand without credentials;
 SemVer/channel filtering is discovery, not signed-delivery acceptance. The native
-updater is registered with check-only permission, an empty key/feed, and artifacts
-disabled. Download/install stays disabled until dedicated Tauri signing keys,
-verified artifacts/feed and safe active-work coordination are provisioned. Release
-CI binds native version and prerelease classification to validated SemVer tags.
-No release polling or automatic restart occurs. Apple notarization alone does not
-enable updater trust. See the [exact provisioning and acceptance contract](signed-updater.md).
+updater is registered with check-only permission and the provisioned public key.
+Release CI generates signed native payloads and a complete verified draft manifest;
+explicit post-acceptance publication advances separate stable/prerelease HTTPS
+feeds without SemVer regression. Download/install remains disabled until safe
+active-work coordination and installed-native acceptance are complete. Release
+CI binds native version and feed channel to validated SemVer tags, preserves Apple
+trust gates and creates draft releases only. No release polling or automatic
+restart occurs. Apple notarization alone does not enable updater trust. See the
+[exact provisioning and acceptance contract](signed-updater.md).
 
 ### Domain Layer
 
