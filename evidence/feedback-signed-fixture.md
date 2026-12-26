@@ -1,5 +1,12 @@
 # Signed updater fixture — bounded preparation, NOT activation acceptance
 
+> Historical lower-layer report. The subsequent actual native Update +
+> Lifecycle/NativeAdapter disposable install, healthy activation, candidate-failure
+> rollback and natural Quit evidence is in
+> [feedback-native-signed-fixture.md](feedback-native-signed-fixture.md).
+> That follow-up supersedes the native-fixture implementation gaps listed here;
+> packaged/UI/distribution acceptance and the production HOLD remain outstanding.
+
 Base: `4bcc2e874a085e78a1886a46dbfa77def47abfdf` (merged #393).
 Branch: `sol/signed-fixture-acceptance`. Production gate remains **false**.
 
