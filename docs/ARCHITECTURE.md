@@ -60,8 +60,12 @@ presentation and a retry control. Consent is bound to the selected prepared-home
 The read-only production wrapper is enabled based on independent exact-head native
 IPC/preservation evidence; restore activation and agent resume remain unavailable.
 Component tests alone do not constitute packaged acceptance.
-Native-session reconciliation after Settings remount and full normal-Quit cleanup
-remain separate acceptance gates. See `evidence/restore-webview-controls/REPORT.md`.
+Native-session reconciliation after Settings remount remains a separate gate.
+On macOS, the app replaces the predefined Cocoa Quit item with a custom Cmd-Q
+menu action routed through Tauri ExitRequested. The predefined item invokes
+NSApplication terminate: directly and bypasses the awaited owned-backend handshake.
+See `evidence/restore-webview-controls/REPORT.md` and the ordinary packaged Quit
+continuation evidence for native acceptance (separate from adapter unit tests).
 
 `backup.staging` provides library-only complete artifact inspection, SHA-bound
 path approval, and private never-existing-home publication under a trusted offline
@@ -88,6 +92,13 @@ path-scoped identity and outstanding production acceptance gates.
 
 Normal Quit first refuses any existing recovery marker, then awaits read-only
 identity over the private owned channel before reserving its durable Quit intent.
+WebSocket admission accounts connection setup and frame processing, releasing the
+counter before waiting for another frame. An idle dashboard connection is not
+active runtime work. Each received frame must re-enter the same sticky fence
+before application code runs; no socket grants logical-operation ownership.
+The packaged PyInstaller bootloader remains the native managed child, while its
+worker owns the private channel and listener. Tests without a connected dashboard
+do not establish this ordinary UI shutdown path.
 This orders the marker after backend HomeLease admission without moving fence,
 drain or shutdown ahead of durable intent. A timeout before any peer is accepted
 leaves no marker and permits retry on the same listener; errors after acceptance

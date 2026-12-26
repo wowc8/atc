@@ -188,9 +188,25 @@ class AdmissionMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            # Socket lifetime is accounting only, never ownership for later input.
-            with self.gate.enter(logical_operation=scope["type"] != "websocket"):
-                await self.app(scope, receive, send)
+            if scope["type"] == "websocket":
+                # Account connection setup and each received frame, not the idle
+                # socket lifetime. A dashboard socket otherwise prevents Quit
+                # forever. Do not confer logical-operation ownership on input.
+                from contextlib import ExitStack
+
+                with ExitStack() as processing:
+                    processing.enter_context(self.gate.enter(logical_operation=False))
+
+                    async def admitted_receive() -> Any:
+                        processing.close()
+                        message = await receive()
+                        processing.enter_context(self.gate.enter(logical_operation=False))
+                        return message
+
+                    await self.app(scope, admitted_receive, send)
+            else:
+                with self.gate.enter():
+                    await self.app(scope, receive, send)
         except MaintenanceRefused:
             if scope["type"] == "websocket":
                 await send({"type": "websocket.close", "code": 1013})
