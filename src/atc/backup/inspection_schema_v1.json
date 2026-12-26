@@ -1,0 +1,360 @@
+{
+  "policy_version": 1,
+  "user_version": 0,
+  "migrations": [
+    "001_initial_schema.sql",
+    "002_task_graphs.sql",
+    "003_project_agent_provider.sql",
+    "005_app_events.sql",
+    "006_task_assignments.sql",
+    "007_feature_flags.sql",
+    "008_context_entries_multi_scope.sql",
+    "009_budget_constraints.sql",
+    "010_qa_loop.sql",
+    "010a_tower_memory_ensure.sql",
+    "011_memory_system.sql",
+    "012_backup_log.sql",
+    "013_project_position.sql",
+    "014_orchestration_operations.sql",
+    "015_session_provider_scope.sql",
+    "016_task_assignment_dispatch_truth.sql",
+    "017_ace_assignment_acceptance.sql",
+    "018_ace_startup_artifact_parity.sql",
+    "019_provider_neutral_token_usage.sql",
+    "020_provider_helper_subagents.sql",
+    "021_task_graph_completion_metadata.sql"
+  ],
+  "catalog_sha256": "499859885ea508d07edce99fcc3341bb940ea84b9d50d1493a7e26c4319671e7",
+  "tables": {
+    "ace_stm": [
+      "id",
+      "session_id",
+      "content",
+      "tool_call_count",
+      "created_at",
+      "updated_at"
+    ],
+    "app_events": [
+      "id",
+      "level",
+      "category",
+      "message",
+      "detail",
+      "project_id",
+      "session_id",
+      "created_at"
+    ],
+    "backup_log": [
+      "id",
+      "backup_type",
+      "status",
+      "path",
+      "size_bytes",
+      "error",
+      "created_at"
+    ],
+    "config": [
+      "key",
+      "value",
+      "updated_at"
+    ],
+    "context_entries": [
+      "id",
+      "scope",
+      "project_id",
+      "session_id",
+      "key",
+      "entry_type",
+      "value",
+      "restricted",
+      "position",
+      "updated_by",
+      "created_at",
+      "updated_at"
+    ],
+    "failure_logs": [
+      "id",
+      "level",
+      "category",
+      "project_id",
+      "entity_type",
+      "entity_id",
+      "message",
+      "context",
+      "stack_trace",
+      "resolved",
+      "created_at"
+    ],
+    "feature_flags": [
+      "id",
+      "key",
+      "name",
+      "description",
+      "enabled",
+      "metadata",
+      "created_at",
+      "updated_at"
+    ],
+    "github_prs": [
+      "id",
+      "project_id",
+      "number",
+      "title",
+      "status",
+      "ci_status",
+      "qa_status",
+      "url",
+      "updated_at"
+    ],
+    "leaders": [
+      "id",
+      "project_id",
+      "session_id",
+      "context",
+      "goal",
+      "status",
+      "created_at",
+      "updated_at"
+    ],
+    "memory_consolidation_runs": [
+      "id",
+      "started_at",
+      "finished_at",
+      "entries_processed",
+      "entries_written",
+      "status"
+    ],
+    "notifications": [
+      "id",
+      "project_id",
+      "level",
+      "message",
+      "read",
+      "created_at"
+    ],
+    "orchestration_operations": [
+      "operation_id",
+      "operation_type",
+      "session_id",
+      "request_payload",
+      "response_payload",
+      "status",
+      "created_at",
+      "updated_at"
+    ],
+    "project_budgets": [
+      "project_id",
+      "daily_token_limit",
+      "warn_threshold",
+      "current_status",
+      "updated_at"
+    ],
+    "projects": [
+      "id",
+      "name",
+      "description",
+      "repo_path",
+      "github_repo",
+      "agent_provider",
+      "status",
+      "position",
+      "created_at",
+      "updated_at"
+    ],
+    "provider_helper_events": [
+      "id",
+      "helper_run_id",
+      "event_type",
+      "timestamp",
+      "message",
+      "payload_json",
+      "created_at"
+    ],
+    "provider_helper_runs": [
+      "id",
+      "provider",
+      "helper_id",
+      "parent_session_id",
+      "parent_role",
+      "project_id",
+      "task_id",
+      "purpose",
+      "visibility",
+      "status",
+      "started_at",
+      "finished_at",
+      "summary",
+      "prompt_text",
+      "output_text",
+      "metadata_json",
+      "error",
+      "created_at",
+      "updated_at"
+    ],
+    "qa_loop_runs": [
+      "id",
+      "project_id",
+      "pr_id",
+      "iteration",
+      "status",
+      "failure_count",
+      "test_output",
+      "created_at",
+      "updated_at"
+    ],
+    "schema_migrations": [
+      "version",
+      "applied_at"
+    ],
+    "session_heartbeats": [
+      "session_id",
+      "health",
+      "last_heartbeat_at",
+      "registered_at",
+      "updated_at"
+    ],
+    "sessions": [
+      "id",
+      "project_id",
+      "session_type",
+      "task_id",
+      "name",
+      "status",
+      "provider",
+      "scope_type",
+      "scope_id",
+      "host",
+      "tmux_session",
+      "tmux_pane",
+      "alternate_on",
+      "auto_accept",
+      "created_at",
+      "updated_at"
+    ],
+    "task_assignments": [
+      "id",
+      "task_graph_id",
+      "ace_session_id",
+      "assignment_id",
+      "status",
+      "startup_readiness_state",
+      "dispatch_delivery_state",
+      "dispatch_verified",
+      "ace_reported_active",
+      "assignment_accepted",
+      "assignment_accepted_at",
+      "acceptance_message",
+      "artifact_path",
+      "artifact_kind",
+      "artifact_ready",
+      "artifact_reported_at",
+      "last_activity_at",
+      "assigned_task_id",
+      "blocker_reason",
+      "created_at",
+      "updated_at"
+    ],
+    "task_graphs": [
+      "id",
+      "project_id",
+      "title",
+      "description",
+      "status",
+      "assigned_ace_id",
+      "dependencies",
+      "completed_at",
+      "created_at",
+      "updated_at"
+    ],
+    "tasks": [
+      "id",
+      "project_id",
+      "leader_id",
+      "parent_task_id",
+      "title",
+      "description",
+      "status",
+      "priority",
+      "assigned_to",
+      "result",
+      "created_at",
+      "updated_at"
+    ],
+    "tower_memory": [
+      "id",
+      "key",
+      "value",
+      "project_id",
+      "embedding",
+      "created_at",
+      "updated_at"
+    ],
+    "tower_memory_fts": [
+      "memory_id",
+      "key",
+      "value",
+      "tower_memory_fts",
+      "rank"
+    ],
+    "tower_memory_fts_config": [
+      "k",
+      "v"
+    ],
+    "tower_memory_fts_content": [
+      "id",
+      "c0",
+      "c1",
+      "c2"
+    ],
+    "tower_memory_fts_data": [
+      "id",
+      "block"
+    ],
+    "tower_memory_fts_docsize": [
+      "id",
+      "sz"
+    ],
+    "tower_memory_fts_idx": [
+      "segid",
+      "term",
+      "pgno"
+    ],
+    "usage_events": [
+      "id",
+      "project_id",
+      "session_id",
+      "event_type",
+      "model",
+      "provider",
+      "source",
+      "input_tokens",
+      "cached_input_tokens",
+      "output_tokens",
+      "reasoning_output_tokens",
+      "total_tokens",
+      "external_session_id",
+      "source_event_id",
+      "source_file",
+      "source_offset",
+      "raw_usage_json",
+      "cpu_pct",
+      "ram_mb",
+      "disk_mb",
+      "api_calls",
+      "recorded_at"
+    ],
+    "usage_source_offsets": [
+      "provider",
+      "source_key",
+      "external_session_id",
+      "byte_offset",
+      "last_input_tokens",
+      "last_cached_input_tokens",
+      "last_output_tokens",
+      "last_reasoning_output_tokens",
+      "last_total_tokens",
+      "created_at",
+      "updated_at"
+    ]
+  }
+}

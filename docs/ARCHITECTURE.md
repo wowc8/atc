@@ -93,8 +93,11 @@ never overwriting existing DBs or sidecars. Settings describes this limited
 coverage, warns that secrets may remain, and keeps Restore disabled with an
 explanation; backup creation and recent-history controls remain available.
 See [backup safety and portability limits](design_logs/026-backup-safety.md)
-before recovery. The [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
-is future work, not an enabled portable restore feature.
+before recovery. Slice 1 of the [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
+adds a library-only, versioned read-only archive coverage/schema report. Exact
+schema/ledger support is fail-closed and never grants activation; external repo
+and instruction references are explicitly NOT bundled or probed. The remaining
+portable restore workflow is future work; API/UI restore stays disabled.
 
 ### Application Layer (`src/atc/api/`)
 
