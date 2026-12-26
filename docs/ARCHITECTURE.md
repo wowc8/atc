@@ -61,6 +61,20 @@ Parent reservations and incomplete markers gate startup before settings; the
 persistent review marker precedes working DB publication. There is no activation,
 resume, runtime reset or existing-home restore. See [decision 029](design_logs/029-recovery-review-home.md).
 
+## Backend ownership prerequisite
+
+Server factories acquire a local POSIX home lease before settings/migrations and
+release after orderly lifespan resource closure. Normal databases must resolve
+directly in that canonical home (custom filenames/absolute paths are supported;
+nested and external DB paths are rejected before runtime construction). This
+one-directory/one-home invariant prevents overlapping homes from admitting the
+same DB, including an ancestor writer targeting a descendant review database.
+Generation/instance-aware
+`/api/readiness` is separate from generic health and recovery marker identity.
+This bounded slice does not enable maintenance mutation, updater or restore.
+See [decision 032](design_logs/032-backend-home-ownership.md) for trust assumptions,
+path-scoped identity and outstanding production acceptance gates.
+
 ## Native maintenance boundary
 
 The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
