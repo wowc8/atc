@@ -1,0 +1,40 @@
+name: Release contract
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/release*.yml'
+      - 'scripts/release_build.py'
+      - 'scripts/build_app.sh'
+      - 'scripts/build_sidecar.sh'
+      - 'src-tauri/**'
+      - 'tests/unit/test_release_signing.py'
+      - 'tests/unit/test_desktop_packaging.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release*.yml'
+      - 'scripts/release_build.py'
+      - 'scripts/build_app.sh'
+      - 'scripts/build_sidecar.sh'
+      - 'src-tauri/**'
+      - 'tests/unit/test_release_signing.py'
+      - 'tests/unit/test_desktop_packaging.py'
+
+permissions:
+  contents: read
+
+jobs:
+  contract:
+    strategy:
+      matrix:
+        os: [ubuntu-22.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pytest pytest-asyncio pyyaml
+      # Isolated packaging contracts do not import/launch ATC or use Apple secrets.
+      - run: python -m pytest --noconftest tests/unit/test_release_signing.py tests/unit/test_desktop_packaging.py -q

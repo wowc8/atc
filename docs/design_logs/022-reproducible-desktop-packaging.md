@@ -2,6 +2,11 @@
 
 ## Decision
 
+> Distribution policy superseded by [decision 024](024-developer-id-release.md):
+> the reviewed Developer ID identity and mandatory CI notarization/upload gates
+> replace the ad-hoc release policy below. Dependency pins, hardened runtime,
+> extracted-Python entitlements, and native build recipes remain in force.
+
 Preserve the expanded terminal runtime and process-group cleanup unchanged.
 Use the proven Rust graph (Tauri 2.13.1, shell 2.6.0, process 2.3.1,
 build 2.8.1), exact direct constraints and committed `src-tauri/Cargo.lock`.

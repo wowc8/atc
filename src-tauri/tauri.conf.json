@@ -22,7 +22,7 @@
   "bundle": {
     "active": true,
     "macOS": {
-      "signingIdentity": "-",
+      "signingIdentity": "Developer ID Application: MATTHEW MADISON COLE (EU5WH62X97)",
       "hardenedRuntime": true,
       "entitlements": "entitlements.plist"
     },
