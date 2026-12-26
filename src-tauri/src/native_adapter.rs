@@ -10,6 +10,7 @@ use std::{
 
 /// No Debug/Serialize/Clone or IPC exposure. Only provision_owned enables transport.
 pub struct NativeAdapter {
+    managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
     owned: Option<crate::owned_transport::OwnedTransport>,
     port: u16,
@@ -46,10 +47,21 @@ struct Status {
 }
 
 impl NativeAdapter {
+    pub fn bind_managed_child(
+        &mut self,
+        child: std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>,
+    ) -> Result<(), &'static str> {
+        if self.managed_child.is_some() || self.fenced {
+            return Err("managed_child_already_bound");
+        }
+        self.managed_child = Some(child);
+        Ok(())
+    }
     /// Retain native generation only. No secret is provisioned until an owned
     /// child channel exists; a loopback port cannot establish child ownership.
     pub fn provision(current: Generation) -> Result<Self, &'static str> {
         Ok(Self {
+            managed_child: None,
             current,
             owned: None,
             port: 8420,
@@ -399,7 +411,21 @@ impl Backend for NativeAdapter {
         self.owned
             .as_mut()
             .ok_or("maintenance_owned_transport_unavailable")?
-            .receive_lease(home, device, inode)
+            .receive_lease(home, device, inode)?;
+        self.acquire_home_lease()?;
+        // The private graceful acknowledgement and transferred lease precede
+        // exact-child exit. Never turn forced fixture cleanup into shutdown success.
+        let status = self
+            .managed_child
+            .as_ref()
+            .ok_or("managed_child_missing")?
+            .lock()
+            .map_err(|_| "managed_child_poisoned")?
+            .wait_natural(Duration::from_secs(2))?;
+        if !status.success() {
+            return Err("managed_child_unclean_exit");
+        }
+        self.acquire_home_lease()
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
         self.owned
@@ -597,7 +623,13 @@ impl Backend for NativeAdapter {
         self.rolled_back = true;
         transaction_files::phase(parent, "rollback_restored")
     }
-    fn finish(&mut self, generation: Generation, _: Purpose) -> Result<(), &'static str> {
+    fn finish(&mut self, generation: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        // A restricted review worker is not a replacement normal backend/shell.
+        // On update success refuse completion so Lifecycle performs owned rollback.
+        // Recovery may retain the restored generation in restricted review.
+        if purpose == Purpose::SignedUpdate && !self.rolled_back {
+            return Err("normal_update_restart_not_bound");
+        }
         self.acquire_home_lease()?;
         if self.ready != Some(generation) {
             return Err("finish_candidate_not_ready");
