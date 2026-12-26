@@ -57,8 +57,9 @@ contracts, not backend/session lifecycle changes. See
 Settings restricted-review controls now serialize explicit Open/Close/Reopen operations.
 A successful close clears displayed inventory; close failures retain the owned-review
 presentation and a retry control. Consent is bound to the selected prepared-home path.
-The production wrapper remains fail-closed (`accepted=false`); component tests with
-mocked native transport do not constitute packaged acceptance or authorize enablement.
+The read-only production wrapper is enabled based on independent exact-head native
+IPC/preservation evidence; restore activation and agent resume remain unavailable.
+Component tests alone do not constitute packaged acceptance.
 Native-session reconciliation after Settings remount and full normal-Quit cleanup
 remain separate acceptance gates. See `evidence/restore-webview-controls/REPORT.md`.
 

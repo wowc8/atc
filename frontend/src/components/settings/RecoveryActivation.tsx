@@ -22,8 +22,9 @@ export async function openRecoveryInventory(home: string, confirmed: boolean) {
 }
 
 export function RecoveryActivation({ home }: { home: string }) {
-  // Production remains fail-closed; tests exercise the controls separately.
-  return <RecoveryReviewControls home={home} accepted={false} />;
+  // Read-only IPC/preservation accepted in feedback-restore-webview-latest.md.
+  // This enables inventory review only, never restore activation or agent resume.
+  return <RecoveryReviewControls home={home} accepted={true} />;
 }
 
 export function RecoveryReviewControls({
