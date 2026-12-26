@@ -11,6 +11,9 @@ on:
       - 'tests/unit/test_release_signing.py'
       - 'tests/unit/test_release_artifacts.py'
       - 'tests/unit/test_desktop_packaging.py'
+      - 'tests/packaging/test_updater_unavailable.py'
+      - 'frontend/src/hooks/useUpdater.ts'
+      - 'docs/signed-updater.md'
   push:
     branches: [main]
     paths:
@@ -22,6 +25,9 @@ on:
       - 'tests/unit/test_release_signing.py'
       - 'tests/unit/test_release_artifacts.py'
       - 'tests/unit/test_desktop_packaging.py'
+      - 'tests/packaging/test_updater_unavailable.py'
+      - 'frontend/src/hooks/useUpdater.ts'
+      - 'docs/signed-updater.md'
 
 permissions:
   contents: read
@@ -39,4 +45,5 @@ jobs:
           python-version: '3.12'
       - run: pip install pytest pytest-asyncio pyyaml
       # Isolated packaging contracts do not import/launch ATC or use Apple secrets.
+      - run: python -m unittest discover -s tests/packaging -p test_updater_unavailable.py
       - run: python -m pytest --noconftest tests/unit/test_release_signing.py tests/unit/test_release_artifacts.py tests/unit/test_desktop_packaging.py -q
