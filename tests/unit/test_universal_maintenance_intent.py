@@ -111,9 +111,12 @@ def test_absent_marker_ordinary_startup_and_native_bootstrap(homes, monkeypatch)
     monkeypatch.setattr(app_module, "init_sentry", Mock())
     app = app_module.create_app()
     try:
-        assert app.state.settings is settings
+        expected = settings.model_copy(deep=True)
+        expected.database.path = str(homes[1] / "atc.db")
+        assert app.state.settings == expected
+        assert settings.database.path == "atc.db"
         assert "/api/health" in app.openapi()["paths"]
-        load.assert_called_once_with()
+        load.assert_called_once_with(homes[1])
     finally:
         # Construction-only fixture: no lifespan resources were started.
         app.state.home_lease.close()
