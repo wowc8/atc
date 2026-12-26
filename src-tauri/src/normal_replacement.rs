@@ -7,6 +7,7 @@ use std::{
 };
 
 pub(super) struct Replacement {
+    pub startup_deadline: Instant,
     pub adapter: Box<NativeAdapter>,
     pub child: Arc<Mutex<crate::owned_child::OwnedChild>>,
     pub group: Result<crate::process_group::OwnedProcessGroup, &'static str>,
@@ -90,6 +91,7 @@ impl NativeAdapter {
         next.bind_managed_child(child.clone())?;
         // Retain child before any readiness operation that can fail.
         self.replacement = Some(Replacement {
+            startup_deadline: Instant::now() + Duration::from_secs(30),
             adapter: Box::new(next),
             child,
             group,
@@ -103,6 +105,23 @@ impl NativeAdapter {
         let replacement = self.replacement.as_mut().ok_or("replacement_missing")?;
         replacement.adapter.check(generation)?;
         if replacement.adapter.identity.is_none() {
+            let child = replacement.child.clone();
+            replacement
+                .adapter
+                .owned
+                .as_mut()
+                .ok_or("maintenance_owned_transport_unavailable")?
+                .await_startup_peer(replacement.startup_deadline, || {
+                    if child
+                        .lock()
+                        .map_err(|_| "managed_child_poisoned")?
+                        .exited_without_reaping()?
+                    {
+                        Err("replacement_exited")
+                    } else {
+                        Ok(())
+                    }
+                })?;
             let identity: Identity =
                 serde_json::from_slice(&replacement.adapter.owned_request("identity")?)
                     .map_err(|_| "maintenance_identity_invalid")?;

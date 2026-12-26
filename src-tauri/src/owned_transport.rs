@@ -305,6 +305,51 @@ impl OwnedTransport {
             Err("native_home_lease_unavailable")
         }
     }
+    /// Startup rendezvous only: no frame is sent, so cancellation/expiry leaves
+    /// the listener, exact child ownership and retained lease available to recovery.
+    #[cfg(unix)]
+    pub fn await_startup_peer(
+        &mut self,
+        deadline: Instant,
+        mut check: impl FnMut() -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
+        use std::os::fd::AsRawFd;
+        if self.failed {
+            return Err("maintenance_channel_closed");
+        }
+        while self.stream.is_none() {
+            check()?;
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("replacement_startup_timeout");
+            }
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    stream
+                        .set_nonblocking(false)
+                        .map_err(|_| "maintenance_transport_unavailable")?;
+                    self.stream = Some(stream);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    let mut poll = libc::pollfd {
+                        fd: self.listener.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    let rc = unsafe {
+                        libc::poll(&mut poll, 1, remaining.as_millis().clamp(1, 50) as i32)
+                    };
+                    if rc < 0
+                        && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
+                    {
+                        return Err("maintenance_transport_unavailable");
+                    }
+                }
+                Err(_) => return Err("maintenance_transport_unavailable"),
+            }
+        }
+        check()
+    }
     pub fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, &'static str> {
         if self.failed {
             return Err("maintenance_channel_closed");
