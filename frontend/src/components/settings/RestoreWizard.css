@@ -1,0 +1,48 @@
+.restore-wizard {
+  min-width: 0;
+  width: 100%;
+  overflow-wrap: anywhere;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.restore-wizard fieldset {
+  min-inline-size: 0;
+  margin: var(--space-3) 0;
+  padding: var(--space-3);
+  border: 1px solid var(--color-border);
+}
+
+.restore-wizard .form-group {
+  margin-bottom: var(--space-3);
+}
+
+.restore-wizard label {
+  display: block;
+}
+
+.restore-wizard input:not([type="checkbox"]),
+.restore-wizard textarea,
+.restore-wizard select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.restore-wizard textarea {
+  min-height: 5em;
+  resize: vertical;
+}
+
+.restore-wizard .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.restore-wizard ul {
+  padding-inline-start: var(--space-4);
+}
+
+.restore-wizard p {
+  margin: var(--space-2) 0;
+}

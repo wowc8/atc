@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { api } from "../../utils/api";
 
-interface Inventory {
+export interface Inventory {
   version: 1;
   state: "inventory_review";
   archive_sha256: string;
@@ -13,6 +13,37 @@ interface Inventory {
   activation_allowed: false;
 }
 
+export function validateInventory(value: unknown): Inventory {
+  const result = value as Inventory | null;
+  const text = (v: unknown): v is string =>
+    typeof v === "string" && v.length > 0 && !v.includes("\0");
+  const hash = (v: unknown) =>
+    typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
+  if (
+    !result ||
+    result.version !== 1 ||
+    result.state !== "inventory_review" ||
+    result.activation_allowed !== false ||
+    result.staging_allowed !== false ||
+    !hash(result.archive_sha256) ||
+    !hash(result.database_sha256) ||
+    !Number.isSafeInteger(result.context_count) ||
+    result.context_count < 0 ||
+    !Array.isArray(result.projects) ||
+    !result.projects.every(
+      (p) =>
+        p &&
+        text(p.project_id) &&
+        (p.original_repo_path === null || text(p.original_repo_path)),
+    ) ||
+    new Set(result.projects.map((p) => p.project_id)).size !==
+      result.projects.length
+  ) {
+    throw new Error("Unsupported backup review response");
+  }
+  return result;
+}
+
 export function RestoreInventory() {
   const [path, setPath] = useState("");
   const inspection = useMutation({
@@ -20,15 +51,7 @@ export function RestoreInventory() {
       const result = await api.post<Inventory>("/backup/inspect", {
         path: selectedPath,
       });
-      if (
-        result.version !== 1 ||
-        result.state !== "inventory_review" ||
-        result.activation_allowed !== false ||
-        result.staging_allowed !== false
-      ) {
-        throw new Error("Unsupported backup review response");
-      }
-      return result;
+      return validateInventory(result);
     },
     retry: false,
   });

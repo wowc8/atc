@@ -111,6 +111,15 @@ It always denies staging and activation. Editing the selection invalidates the
 visible review. This is inventory review only, not a staged home, path approval,
 external-file availability check, or restored data. See
 [decision 030](design_logs/030-settings-backup-inventory-review.md).
+The separate **Prepare review-only restore** wizard now requires explicit
+map/detach choices for every project, reviews a complete artifact-bound plan and
+publishes only to a generated never-existing private review home. Thin worker-thread
+`/api/backup/recovery/plan` and `/stage` adapters reuse the portable CLI/staging
+engine and its durable reservation/review startup guards. They never replace the
+active home or enable runtime. Both inventory surfaces validate responses at
+runtime; staging failures are not retried automatically. See
+[decision 031](design_logs/031-settings-review-home-preparation.md) for operation,
+ownership, failure and acceptance boundaries.
 See [backup safety and portability limits](design_logs/026-backup-safety.md)
 before recovery. Slice 1 of the [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
 adds a library-only, versioned read-only archive coverage/schema report. Exact
@@ -124,9 +133,10 @@ BLOB paths or changes archive bytes. Slice 2 adds a pure typed path-planning
 contract with explicit map/detach decisions for every supplied project, chosen
 local roots, collision rejection, and scoped/global typed context review. It has
 no IO or apply capability, does not consume the capped inspection report as a
-complete inventory, and always denies activation. Artifact-bound inventory,
-local validation and new-home persistent paused recovery remain future work;
-API/UI restore stays disabled.
+complete inventory, and always denies activation. Local availability validation
+and activation remain separate gates. The later
+artifact-bound new-home staging engine is exposed through the review-only wizard
+above; live API/UI restore stays disabled.
 
 ### Application Layer (`src/atc/api/`)
 
