@@ -145,6 +145,18 @@ def _inventory(home: Path) -> dict[str, Any]:
 
 
 def create_review_app(home: Path) -> FastAPI:
+    from atc.core.home_ownership import HomeLease, own_app
+
+    lease = HomeLease(home)
+    try:
+        app = _create_review_app(home)
+        return own_app(app, lease, mode="review")
+    except BaseException:
+        lease.close()
+        raise
+
+
+def _create_review_app(home: Path) -> FastAPI:
     """Separate allowlisted app: no normal routers, settings, hub or runtime state."""
     guard_incomplete(home)
     identity = _marker(home)
@@ -169,7 +181,12 @@ def create_review_app(home: Path) -> FastAPI:
 
     @app.middleware("http")
     async def restrict(request: Any, call_next: Any) -> Any:
-        if request.method != "GET" or request.url.path not in ("/", "/api/health", "/api/review"):
+        if request.method != "GET" or request.url.path not in (
+            "/",
+            "/api/health",
+            "/api/review",
+            "/api/readiness",
+        ):
             return JSONResponse({"detail": "Recovery review mode is read-only"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"

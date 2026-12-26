@@ -60,7 +60,7 @@ async def test_inflight_drains_without_cancellation():
         ([], "idle"),
         ([("working", None)], "active"),
         ([("idle", "%1")], "unknown"),
-        ([("error", None)], "idle"),
+        ([("error", None)], "unknown"),
         ([("new-status", None)], "unknown"),
     ],
 )

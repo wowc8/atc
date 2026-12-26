@@ -9,8 +9,12 @@ from fastapi.testclient import TestClient
 
 from atc.api.app import create_app
 from atc.core.health import HealthResult
+from atc.core.home_ownership import HomeLease
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
     from fastapi import FastAPI
 
     from atc.config import Settings
@@ -27,16 +31,39 @@ UNTRUSTED_ORIGINS = (
 
 
 @pytest.fixture
-def api_app(settings: Settings) -> FastAPI:
+def api_app(settings: Settings, backend_home: Path) -> Iterator[FastAPI]:
     # Do not run lifespan: no real tmux, DB, or external services needed here.
     app = create_app(settings)
     app.state.health = HealthResult(ok=True, message="smoke test passed", duration_ms=4335.0)
-    return app
+    try:
+        yield app
+    finally:
+        # Constructed/unstarted apps still own a lease. No runtime handles exist.
+        app.state.home_lease.close()
 
 
 @pytest.fixture
-def client(api_app: FastAPI) -> TestClient:
-    return TestClient(api_app)
+def client(api_app: FastAPI) -> Iterator[TestClient]:
+    transport = TestClient(api_app)
+    try:
+        yield transport
+    finally:
+        transport.close()
+
+
+def test_transport_fixture_owns_home_without_readiness(
+    api_app: FastAPI, client: TestClient, backend_home: Path
+) -> None:
+    lease = api_app.state.home_lease
+    assert lease.home == backend_home.resolve()
+    with pytest.raises(BlockingIOError):
+        HomeLease(backend_home)
+    response = client.get(
+        "/api/readiness",
+        params={"instance_id": lease.instance_id, "generation": lease.generation},
+    )
+    assert response.status_code == 503
+    assert response.json()["ready"] is False
 
 
 @pytest.mark.parametrize("origin", DESKTOP_ORIGINS)

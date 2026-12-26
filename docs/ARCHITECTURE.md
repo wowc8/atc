@@ -61,6 +61,20 @@ Parent reservations and incomplete markers gate startup before settings; the
 persistent review marker precedes working DB publication. There is no activation,
 resume, runtime reset or existing-home restore. See [decision 029](design_logs/029-recovery-review-home.md).
 
+## Backend ownership prerequisite
+
+Server factories acquire a local POSIX home lease before settings/migrations and
+release after orderly lifespan resource closure. Normal databases must resolve
+directly in that canonical home (custom filenames/absolute paths are supported;
+nested and external DB paths are rejected before runtime construction). This
+one-directory/one-home invariant prevents overlapping homes from admitting the
+same DB, including an ancestor writer targeting a descendant review database.
+Generation/instance-aware
+`/api/readiness` is separate from generic health and recovery marker identity.
+This bounded slice does not enable maintenance mutation, updater or restore.
+See [decision 032](design_logs/032-backend-home-ownership.md) for trust assumptions,
+path-scoped identity and outstanding production acceptance gates.
+
 ## Native maintenance boundary
 
 The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
@@ -75,6 +89,24 @@ and retain the exact process admission owner. Channel stop or resource teardown
 failure also retains ownership; only successful channel/resource closure releases
 it. Channel cancellation is awaited before resources close.
 Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
+The same admission owner now requests fresh exact-identity provider quiescence
+through `runtime.quiescence` during drain. One capped snapshot (LIMIT 257,
+overflow refuses idle) includes status and exact identity; a 250 ms absolute
+cooperative deadline covers inventory, cursor cleanup and all provider calls.
+Inventory execution/fetch reserves the last 50 ms for cursor cleanup. This does
+not forcibly terminate blocking or cancellation-suppressing implementations.
+Evidence must match a fresh per-drain nonce, instance and generation, contain
+valid typed identities and enum state, and carry monotonic observation/expiry
+bounds inside the request lifetime. Every observation must remain unexpired at
+the final decision; cached observations cannot authorize a later drain. Providers
+are trusted to actually observe anew and exclude independent input until expiry,
+not merely stamp fresh metadata on a cached result. Retained rows, including
+terminal/error rows without a pane, remain unknown without authoritative evidence.
+Active DB/admitted work blocks drain. Providers may implement read-only
+`inspect_quiescence(identity, request)`;
+existing terminal providers do not yet prove independent-input exclusion and
+therefore remain unknown, never automatically interrupted or resumed. A successful
+mock contract is not live provider quiescence or whole-process/DB exit.
 The existing lifecycle now requires a write-once native intent record before
 fencing; normal desktop startup refuses unresolved records before spawning.
 This is not a DB checkpoint or universal admission/ownership authority. See
@@ -324,6 +356,13 @@ tracking, session counters, usage aggregation, `/api/usage/*`, and the `/usage`
 page remain active. Provider context/output token limits are unrelated and remain.
 
 ## Startup Sequence
+
+The integrated ownership/maintenance composition binds the existing admission
+and private owned-child channel to the canonical home lease's exact identity and
+generation. Readiness is revoked before shutdown and the lease remains held until
+resource closure. Normal/review HomeLease startup refuses unresolved native intent
+before configuration. This does not authorize checkpoint, paused restart or
+activation; see [operational integration decision](design_logs/033-operational-ownership-integration.md).
 
 Before normal settings or startup, a persistent review-home marker selects a
 separate restricted read-only app. Malformed markers and non-exact database schemas
