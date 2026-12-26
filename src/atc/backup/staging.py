@@ -269,6 +269,20 @@ def stage_new_home(
         _publish(home / "atc.db", working.read_bytes())
         _boundary("working_database")
         _inventory(home)
+        # Bind the completed mapped DB, immutable source, audit and existing identity.
+        # Receipt is local trusted provisioning data, not caller authorization.
+        _publish(
+            home / "activation-receipt.json",
+            _json(
+                {
+                    "version": 1,
+                    "files": {
+                        name: hashlib.sha256((home / name).read_bytes()).hexdigest()
+                        for name in ("source.db", "atc.db", "mapping-audit.json", MARKER)
+                    },
+                }
+            ),
+        )
         (home / INCOMPLETE).unlink()
         _sync_dir(home)
         _boundary("incomplete_removed")

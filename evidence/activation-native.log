@@ -1,0 +1,27 @@
+   Compiling atc-native-maintenance-contract v0.0.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/tests/native-maintenance)
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:137:19
+    |
+ 48 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+137 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.28s
+     Running unittests lib.rs (tests/native-maintenance/target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 1 test
+test review_activation::tests::real_review_http_preserves_both_homes_and_rejects_changed_stage ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.32s
+

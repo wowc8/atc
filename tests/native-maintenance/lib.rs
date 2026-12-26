@@ -11,3 +11,6 @@ pub mod native_adapter;
 pub mod owned_transport;
 #[path = "../../src-tauri/src/process_group.rs"]
 pub mod process_group;
+#[cfg(unix)]
+#[path = "../../src-tauri/src/review_activation.rs"]
+pub mod review_activation;

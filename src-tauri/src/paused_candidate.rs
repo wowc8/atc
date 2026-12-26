@@ -89,6 +89,18 @@ impl Candidate {
             return Err("candidate_generation_invalid");
         }
         marker(home, &review)?;
+        Self::start_existing(program, args, home, lease, generation, review)
+    }
+
+    /// Open a verified staged home without replacing its persistent identity.
+    pub fn start_existing(
+        program: &Path,
+        args: &[String],
+        home: &Path,
+        lease: i32,
+        generation: Generation,
+        review: serde_json::Value,
+    ) -> Result<Self, &'static str> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .map_err(|_| "candidate_listener_failed")?;
         let port = listener
@@ -96,7 +108,10 @@ impl Candidate {
             .map_err(|_| "candidate_listener_failed")?
             .port();
         let http = listener.as_raw_fd();
-        let expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review,"http_port":port});
+        let mut expected = serde_json::json!({"protocol_version":1,"native_generation":generation.0,"review":review,"http_port":port});
+        if home.join("activation-receipt.json").is_file() {
+            expected["staged_review"] = true.into();
+        }
         let (channel, child_channel) =
             UnixStream::pair().map_err(|_| "candidate_channel_failed")?;
         channel
@@ -319,6 +334,18 @@ impl Candidate {
             std::thread::sleep(Duration::from_millis(5));
         }
         Err("candidate_stop_timeout")
+    }
+}
+
+impl Drop for Candidate {
+    fn drop(&mut self) {
+        self.http_capability = None;
+        if matches!(self.child.try_wait(), Ok(None)) {
+            unsafe {
+                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            }
+            let _ = self.child.wait();
+        }
     }
 }
 
