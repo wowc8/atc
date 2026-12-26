@@ -82,6 +82,10 @@ def _inventory(home: Path) -> dict[str, Any]:
             raise ValueError("Unsupported review migration ledger")
         if conn.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
             raise ValueError("Invalid review database")
+        # quick_check covers structure, not referential integrity. Do not expose
+        # a recovery inventory with dangling ownership/history relationships.
+        if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            raise ValueError("Invalid review database foreign key relationships")
         tables = {
             name: {
                 "row_count": conn.execute(

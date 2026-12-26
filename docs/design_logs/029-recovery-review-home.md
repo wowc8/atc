@@ -58,7 +58,9 @@ administrative boundary, not an activation workflow.
 The database must be a regular non-symlink file with no WAL, SHM or journal sidecar.
 SQLite uses `mode=ro&immutable=1`, query-only mode, and untrusted schema mode;
 connections close before serving. Catalog digest, migration ledger and user version
-must exactly match the reviewed inspection JSON policy, and quick_check must pass.
+must exactly match the reviewed inspection JSON policy. `quick_check` must pass
+and `foreign_key_check` must return no violations: structural integrity alone does
+not validate project/session or other stored relationships.
 Unknown/newer tables, altered catalogs, or ledgers block startup without migration,
 repair, deletion, or data loss. All tables and opaque history/embedding bytes remain
 in place. The deployment owner must keep this home offline/exclusive: immutable

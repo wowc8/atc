@@ -168,6 +168,28 @@ async def test_unknown_schema_fails_closed_without_data_loss(home, sql):
     assert snapshot(home) == before
 
 
+async def test_foreign_key_corruption_fails_closed_without_changing_bytes(home, monkeypatch):
+    # A structurally valid SQLite file can still contain dangling relationships.
+    # sqlite3 defaults foreign_keys OFF, allowing this synthetic corrupt fixture.
+    with closing(sqlite3.connect(home / "atc.db")) as conn, conn:
+        conn.execute("PRAGMA foreign_keys=OFF")
+        conn.execute("UPDATE sessions SET project_id='missing-project'")
+        assert conn.execute("PRAGMA quick_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall()
+    before = snapshot(home)
+    forbidden = Mock(side_effect=AssertionError("normal startup must not run"))
+    monkeypatch.setattr(app_module, "load_settings", forbidden)
+    monkeypatch.setattr(app_module, "lifespan", forbidden)
+    for _ in range(2):
+        with (
+            pytest.raises(ValueError, match="foreign key"),
+            TestClient(app_module.create_app()),
+        ):
+            pytest.fail("Relationally corrupt review database started")
+        assert snapshot(home) == before
+    forbidden.assert_not_called()
+
+
 async def test_sidecar_and_marker_symlink_fail_closed(home):
     (home / "atc.db-wal").write_bytes(b"must not ignore")
     with pytest.raises(ValueError, match="checkpointed"), TestClient(app_module.create_app()):
