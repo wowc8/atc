@@ -28,7 +28,7 @@ mod tests {
         std::fs::create_dir_all(&base).unwrap();
         let base = base.canonicalize().unwrap();
         let source = base.join("source");
-        let home = base.join("staged");
+        let home = source.join(".atc-restore-homes/review-5942d4a8-edea-47b9-8e51-8c8139667dba");
         std::fs::create_dir_all(&source).unwrap();
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(source.join("atc.db"), b"untouched source sentinel").unwrap();
@@ -39,7 +39,12 @@ from atc.backup.planning import ProjectDecision,RootMapping
 sys.path.insert(0,sys.argv[2]+'/scripts')
 from restore_wizard_fixture import provision
 h=Path(sys.argv[1]); h.rmdir()
-f=h.parent/'archive-fixture';f.mkdir()
+import os
+from atc.api.routers.recovery import _destination
+os.environ['HOME']=str(h.parent.parent)
+os.environ['ATC_HOME']=str(h.parent.parent)
+assert _destination(h.name.removeprefix('review-')) == h
+f=h.parent.parent.parent/'archive-fixture';f.mkdir()
 archive=asyncio.run(provision(f))
 inv=staging.inspect_staging_archive(archive)
 approval=staging.plan_staging(inv,(ProjectDecision('p','map','/local/repo'),ProjectDecision('q','detach')),('/local',),(RootMapping('/old','/local'),))
@@ -76,12 +81,24 @@ with sqlite3.connect(h/'atc.db') as db:
                 vec!["-m".into(), "atc.core.paused_candidate".into()],
             ),
         };
+        // Only the exact Settings namespace is exempt from source-overlap denial.
+        for invalid in [
+            source.clone(),
+            source.join("arbitrary"),
+            source.join(".atc-restore-homes/review-not-a-uuid"),
+        ] {
+            std::fs::create_dir_all(&invalid).unwrap();
+            assert!(matches!(
+                ReviewSession::open(&program, &args, &source, &invalid, Generation(1)),
+                Err("review_home_invalid")
+            ));
+        }
         let before = std::fs::read(home.join("atc.db")).unwrap();
         let marker = std::fs::read(home.join(".atc-review.json")).unwrap();
         let mut session =
             ReviewSession::open(&program, &args, &source, &home, Generation(2)).unwrap();
         let probe = || {
-            Command::new("python3").args(["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"]).arg(base.join(".atc-backend-staged.lock")).status().unwrap().success()
+            Command::new("python3").args(["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"]).arg(home.parent().unwrap().join(format!(".atc-backend-{}.lock", home.file_name().unwrap().to_str().unwrap()))).status().unwrap().success()
         };
         assert!(!probe(), "competing process acquired active destination");
         let inventory = session.inventory().unwrap();
