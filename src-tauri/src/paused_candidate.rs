@@ -9,6 +9,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[cfg(test)]
+#[path = "paused_candidate_tests.rs"]
+mod tests;
+
 pub struct Candidate {
     child: Child,
     channel: UnixStream,
@@ -29,6 +33,30 @@ fn marker(home: &Path, review: &serde_json::Value) -> Result<(), &'static str> {
     std::fs::File::open(home)
         .and_then(|f| f.sync_all())
         .map_err(|_| "candidate_marker_durability_failed")
+}
+
+// Poll accepts queued bytes even after peer exit on Darwin, unlike resetting
+// SO_RCVTIMEO. Nonblocking I/O ensures each operation respects this budget.
+fn wait_channel(channel: &UnixStream, events: i16, deadline: Instant) -> Result<(), &'static str> {
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err("candidate_stop_timeout");
+        }
+        let mut fd = libc::pollfd {
+            fd: channel.as_raw_fd(),
+            events,
+            revents: 0,
+        };
+        let millis = remaining.as_millis().max(1).min(i32::MAX as u128) as i32;
+        let result = unsafe { libc::poll(&mut fd, 1, millis) };
+        if result > 0 {
+            return Ok(());
+        }
+        if result < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return Err("candidate_stop_failed");
+        }
+    }
 }
 
 impl Candidate {
@@ -137,6 +165,16 @@ impl Candidate {
         if actual != wanted {
             return Err("candidate_identity_mismatch");
         }
+        // A descendant can retain the socket after the owned worker exits.
+        // Identity is not liveness: reap/check the exact child after receipt.
+        if self
+            .child
+            .try_wait()
+            .map_err(|_| "candidate_wait_failed")?
+            .is_some()
+        {
+            return Err("candidate_exited");
+        }
         Ok(Readiness {
             generation: expected,
             admission_fenced: true,
@@ -148,17 +186,49 @@ impl Candidate {
         if generation != self.generation {
             return Err("candidate_generation_mismatch");
         }
+        // One transaction budget covers send, acknowledgement and reaping.
+        let deadline = Instant::now() + Duration::from_secs(2);
         self.channel
-            .write_all(b"stop\n")
+            .set_nonblocking(true)
             .map_err(|_| "candidate_stop_failed")?;
+        let mut sent = 0;
+        while sent < b"stop\n".len() {
+            wait_channel(&self.channel, libc::POLLOUT, deadline)?;
+            match self.channel.write(&b"stop\n"[sent..]) {
+                Ok(0) => return Err("candidate_stop_failed"),
+                Ok(count) => sent += count,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue
+                }
+                Err(_) => return Err("candidate_stop_failed"),
+            }
+        }
         let mut ack = [0; 8];
-        self.channel
-            .read_exact(&mut ack)
-            .map_err(|_| "candidate_stop_failed")?;
+        let mut received = 0;
+        while received < ack.len() {
+            wait_channel(&self.channel, libc::POLLIN, deadline)?;
+            match self.channel.read(&mut ack[received..]) {
+                Ok(0) => return Err("candidate_stop_failed"),
+                Ok(count) => received += count,
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    continue
+                }
+                Err(_) => return Err("candidate_stop_failed"),
+            }
+        }
         if &ack != b"stopped\n" {
             return Err("candidate_stop_failed");
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
         while Instant::now() < deadline {
             if let Some(status) = self.child.try_wait().map_err(|_| "candidate_wait_failed")? {
                 // Dedicated restricted child creates no descendants. Group absence
