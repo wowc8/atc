@@ -39,6 +39,7 @@ frontend/.vite/
 # Tauri
 src-tauri/target/
 src-tauri/gen/
+tests/native-maintenance/target/
 
 # Build artifacts
 binaries/

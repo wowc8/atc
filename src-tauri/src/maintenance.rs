@@ -1,9 +1,10 @@
 //! Native maintenance protocol for signed updates and future restore activation.
 //!
-//! The transaction is implemented here, but **no production Backend adapter is
-//! installed**. `Unavailable` denies at the first boundary. Neither health HTTP
-//! responses nor webview arguments may implement this trusted ownership protocol.
-//! A real adapter must hold an interprocess home lease, fence every admission
+//! A private native adapter now implements capability provisioning and bounded
+//! loopback fence/status; see `native_adapter`. It refuses at owned-tree exit.
+//! `Unavailable` also remains fail closed. Neither generic health responses nor
+//! webview arguments implement this trusted ownership protocol.
+//! A complete adapter must hold an interprocess home lease, fence every admission
 //! path, prove all work idle, wait for owned process/DB exit, and persist recovery
 //! state across desktop crashes before this can enable installation.
 

@@ -1,6 +1,7 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
 pub mod maintenance;
+pub mod native_adapter;
 
 use maintenance::OwnedBackend;
 use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex};
@@ -11,6 +12,8 @@ use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt}
 struct BackendState {
     error: Mutex<Option<String>>,
     child: Mutex<OwnedBackend<CommandChild>>,
+    // Private trusted adapter only; no maintenance/install IPC is registered.
+    maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
 }
 
 #[tauri::command]
@@ -103,6 +106,19 @@ pub fn run() {
                         .unwrap()
                         .reserve()
                         .map_err(std::io::Error::other)?;
+                    let adapter = match native_adapter::NativeAdapter::provision(generation) {
+                        Ok(adapter) => adapter,
+                        Err(reason) => {
+                            let _ = app
+                                .state::<BackendState>()
+                                .child
+                                .lock()
+                                .unwrap()
+                                .cancel(generation);
+                            return Err(std::io::Error::other(reason).into());
+                        }
+                    };
+                    let command = command.env("ATC_MAINTENANCE_TOKEN", adapter.capability());
                     let (mut rx, child) = match command.spawn() {
                         Ok(spawned) => spawned,
                         Err(error) => {
@@ -129,6 +145,7 @@ pub fn run() {
                         )
                         .into());
                     }
+                    *app.state::<BackendState>().maintenance.lock().unwrap() = Some(adapter);
                     let handle = app.handle().clone();
                     tauri::async_runtime::spawn(async move {
                         while let Some(event) = rx.recv().await {

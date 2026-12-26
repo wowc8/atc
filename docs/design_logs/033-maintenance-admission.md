@@ -37,7 +37,9 @@ characters via `ATC_MAINTENANCE_TOKEN`, retain it privately and send it only as
 returns 503; invalid capability 403; stale `instance_id`/`generation` query values
 409; not-ready backend 503. Never pass capabilities through webview arguments,
 URLs, logs or release metadata. Same-UID processes/environment are trusted; this
-is not a hostile local-user security boundary. Native provisioning is not wired.
+is not a hostile local-user security boundary. Native provisioning and bounded
+fence/status are now wired; see [adapter checkpoint](../native-maintenance-adapter.md).
+The later shutdown/recovery/installation gates remain denied.
 
 - POST `/api/maintenance/fence?instance_id=...&generation=...` installs a sticky
   generation fence, then returns a version-1 drain snapshot. Repeated calls for

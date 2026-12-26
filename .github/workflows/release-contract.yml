@@ -7,6 +7,7 @@ on:
       - 'scripts/release_build.py'
       - 'scripts/build_app.sh'
       - 'scripts/build_sidecar.sh'
+      - 'tests/native-maintenance/**'
       - 'src-tauri/**'
       - 'tests/unit/test_release_signing.py'
       - 'tests/unit/test_release_artifacts.py'
@@ -21,6 +22,7 @@ on:
       - 'scripts/release_build.py'
       - 'scripts/build_app.sh'
       - 'scripts/build_sidecar.sh'
+      - 'tests/native-maintenance/**'
       - 'src-tauri/**'
       - 'tests/unit/test_release_signing.py'
       - 'tests/unit/test_release_artifacts.py'
@@ -63,3 +65,4 @@ jobs:
       # Full desktop library compilation is a separate local/package acceptance gate.
       - run: rustc --edition=2021 --test src-tauri/src/maintenance.rs -o "$RUNNER_TEMP/maintenance-tests"
       - run: '"$RUNNER_TEMP/maintenance-tests"'
+      - run: cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked
