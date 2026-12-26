@@ -1,0 +1,19 @@
+{
+  "pids": [
+    38349,
+    38353,
+    38397,
+    38398
+  ],
+  "alive": [
+    38349,
+    38353,
+    38397,
+    38398
+  ],
+  "port_free": false,
+  "original_preserved": true,
+  "staged_preserved": true,
+  "settings": "ordinary stage/open/close/reopen/close PASS",
+  "no_fallback": true
+}

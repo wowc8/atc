@@ -1,0 +1,15 @@
+{
+  "base_head": "2b3698c215ea8825a1e00a03f3bea4f4e843cbf6",
+  "source": {
+    "src-tauri/src/lib.rs": "ac614e269ee13d7edcaae00336a4211b618d6dce7026561dbc5eb581b73f9044",
+    "docs/ARCHITECTURE.md": "d2f7d012041e80fb17f7097747dfbe8ac56e08970aea391fe068c66a0bb92126"
+  },
+  "artifacts": {
+    "Contents/Info.plist": "86a1ef5687c1fcfb8def34e57d64f3901961c3157ebc35e6916126f42c817fdc",
+    "Contents/_CodeSignature/CodeResources": "9155a1738c0b13e093854a732fa5bafdfd3137b75c9292f819a02a4b0c237e0e",
+    "Contents/MacOS/atc": "a76cbab647824e42cec033224ad0ca0ee58b0deef426ca36f84094455258e898",
+    "Contents/MacOS/atc-server": "b3f36d889a922b8ea9b74d6fdcd9c1de951092f45f5c2439389ae134e8a07bf1",
+    "Contents/Resources/ATC.icns": "af38fab2bb103138e1c2520d044d6e1047dc528652ba27619704617999f141b9"
+  },
+  "build_log": "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/ordinary-final/package.log"
+}

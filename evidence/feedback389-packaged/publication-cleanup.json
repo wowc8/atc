@@ -1,0 +1,77 @@
+{
+  "reconciled_source_head": "0c2b8068b6a70b666aa57d68b0ddc369d31061ae",
+  "fixtures": [
+    {
+      "label": "cmdq-final-state",
+      "pids": [
+        48607,
+        48611,
+        48613,
+        48617,
+        48618
+      ],
+      "alive": [],
+      "tmux_returncode": 1,
+      "tmux_stderr": "no server running on /tmp/atc389-finish-cmdq-final/tmux-501/default\n",
+      "database_integrity": "ok"
+    },
+    {
+      "label": "cmdq-dashboard-state",
+      "pids": [
+        48400,
+        48404,
+        48406,
+        48410,
+        48411
+      ],
+      "alive": [],
+      "tmux_returncode": 1,
+      "tmux_stderr": "no server running on /tmp/atc389-finish-cmdq-dashboard/tmux-501/default\n",
+      "database_integrity": "ok"
+    },
+    {
+      "label": "cmdq-state",
+      "pids": [
+        46489,
+        46501,
+        46503,
+        47740,
+        47741
+      ],
+      "alive": [],
+      "tmux_returncode": 1,
+      "tmux_stderr": "no server running on /tmp/atc389-finish-cmdq/tmux-501/default\n",
+      "database_integrity": "ok"
+    },
+    {
+      "label": "menu-state",
+      "pids": [
+        47940,
+        47944,
+        47946,
+        47956,
+        47957
+      ],
+      "alive": [],
+      "tmux_returncode": 1,
+      "tmux_stderr": "no server running on /tmp/atc389-finish-menu/tmux-501/default\n",
+      "database_integrity": "ok"
+    },
+    {
+      "label": "menu-dashboard-state",
+      "pids": [
+        48489,
+        48493,
+        48495,
+        48499,
+        48500
+      ],
+      "alive": [],
+      "tmux_returncode": 1,
+      "tmux_stderr": "no server running on /tmp/atc389-finish-menu-dashboard/tmux-501/default\n",
+      "database_integrity": "ok"
+    }
+  ],
+  "listener": "",
+  "pass": true
+}

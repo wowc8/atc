@@ -1,0 +1,29 @@
+{
+  "src/atc/core/maintenance.py": {
+    "sha256": "3ac2329404d60ccfad6882b1221cbc941366bc688b1c13e16bfc8b5baf59aa5d",
+    "size": 9148
+  },
+  "src-tauri/src/lib.rs": {
+    "sha256": "ac614e269ee13d7edcaae00336a4211b618d6dce7026561dbc5eb581b73f9044",
+    "size": 21713
+  },
+  "src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc": {
+    "sha256": "76a086b07890d30346d951bf555be8cb7211748bf60e49d54e4545ac3c4dacc8",
+    "size": 50643616
+  },
+  "src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc-server": {
+    "sha256": "60e6178403bb473df29e14b86f45207a8e8bf36b280f33b2f0cf8cc29388fcce",
+    "size": 34337280
+  },
+  "src-tauri/binaries/atc-server-aarch64-apple-darwin": {
+    "sha256": "92b4a327298cd486c524abc7a787a7161cb65cc30d4c4f8174776f008caa6866",
+    "size": 34336592
+  },
+  "commit": "97133d4f7dceea232986dacf9e1526370af86291",
+  "database_integrity": {
+    "menu-home/atc.db": "ok",
+    "cmdq-dashboard-home/atc.db": "ok",
+    "menu-dashboard-home/atc.db": "ok",
+    "cmdq-home/atc.db": "ok"
+  }
+}

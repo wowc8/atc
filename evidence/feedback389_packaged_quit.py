@@ -59,7 +59,7 @@ for _ in range(150):
         time.sleep(.2)
 else:
     raise RuntimeError('readiness timeout')
-time.sleep(float(os.environ.get('DASHBOARD_WAIT', '2')))
+time.sleep(float(os.environ.get('DASHBOARD_WAIT', '12')))
 if os.environ.get('CAPTURE_AX'):
     (E / (label + '-ax.txt')).write_text(ax('get entire contents of front window'))
 ps = run('ps', '-axo', 'pid,ppid,command').stdout
@@ -72,6 +72,10 @@ for _ in range(3):
         if len(fields) == 3 and int(fields[1]) in parents and int(fields[0]) not in parents:
             children.append(int(fields[0])); parents.add(int(fields[0]))
 state['children'] = children
+backend_log = h / '.atc/logs/desktop-backend.log'
+log_before = backend_log.read_text()
+state['dashboard_websocket_open'] = '"WebSocket /ws" [accepted]' in log_before and 'connection closed' not in log_before
+(E / (label + '-backend-before.log')).write_text(log_before)
 state['health'] = health
 state['tmux_before'] = run('/opt/homebrew/bin/tmux', '-S', str(t / 'tmux-501/default'), 'list-panes', '-a', '-F', '#{pid}|#{pane_pid}|#{socket_path}').stdout
 (E / (label + '-sockets.txt')).write_text(run('/usr/sbin/lsof', '-nP', '-iTCP:8420').stdout)
@@ -92,6 +96,8 @@ listener = run('/usr/sbin/lsof', '-nP', '-iTCP:8420', '-sTCP:LISTEN').stdout
 tmux = run('/opt/homebrew/bin/tmux', '-S', str(t / 'tmux-501/default'), 'list-panes', '-a')
 after = {path: sha(Path(path)) for path in before}
 verdict = {'route': route, 'returncode': rc, 'alive': alive, 'listener': listener, 'tmux_returncode': tmux.returncode, 'tmux_stdout': tmux.stdout, 'tmux_stderr': tmux.stderr, 'data_unchanged': before == after, 'database_retained': (h / 'atc.db').exists(), 'pass': rc == 0 and not alive and not listener and tmux.returncode != 0 and before == after}
+verdict['dashboard_websocket_open'] = state['dashboard_websocket_open']
+verdict['pass'] = verdict['pass'] and state['dashboard_websocket_open']
 (E / (label + '-verdict.json')).write_text(json.dumps(verdict, indent=2))
 print(json.dumps(verdict, indent=2), flush=True)
 assert verdict['pass'], verdict
