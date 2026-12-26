@@ -140,7 +140,7 @@ async def test_failed_lifecycle_retains_fenced_exact_owner(monkeypatch, failure)
             if task is not None:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        monkeypatch.setattr(maintenance, "active", None)
+        maintenance.active = None
 
 
 @pytest.mark.asyncio
