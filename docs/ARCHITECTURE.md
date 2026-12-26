@@ -83,6 +83,12 @@ install seam. No installation or shell restart is enabled; see the
 [bounded updater activation report](../evidence/feedback-updater-activation.md)
 for precise acceptance gaps.
 
+Candidate startup has a single capped 30-second identity-handshake budget for
+one-file frozen extraction/import (measured cold handshake: 7.93 seconds).
+Generation, exact readiness identity, capability validation and short stop/HTTP
+transaction deadlines are unchanged. The frozen controller close/reopen test
+passes; this is not real-webview IPC acceptance or recovery UI enablement.
+
 PR385 staged-review corrections stream receipt verification and retain a duplicated
 canonical destination lease until exact-child reaping and group absence. Uncertain
 Drop deliberately retains the descriptor for application lifetime; this is not

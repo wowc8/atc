@@ -25,6 +25,11 @@ fn foreign_readiness_is_refused_and_reaped() {
     exercise("foreignready");
 }
 
+#[test]
+fn delayed_startup_beyond_old_two_second_budget_is_accepted() {
+    exercise("delayed");
+}
+
 fn exercise(mode: &str) {
     let home = std::env::temp_dir().join(format!("candidate-fix-{}-{mode}", std::process::id()));
     std::fs::create_dir_all(&home).unwrap();
@@ -37,6 +42,8 @@ e['http_capability']='a'*64
 mode=MODE
 if mode=='startupdie': os._exit(7)
 if mode=='hang': time.sleep(30)
+if mode=='delayed':
+ time.sleep(2.2); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(30)
 if mode=='foreignready':
  e['native_generation']=999
  s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(30)
@@ -60,8 +67,19 @@ elif mode=='trickle':
         "00000000-0000-4000-8000-000000000001",
     )
     .unwrap();
-    let ready = candidate.readiness(Generation(8));
-    if mode == "dead" {
+    let started = Instant::now();
+    let ready = if mode == "hang" {
+        candidate.readiness_with_budget(Generation(8), Duration::from_millis(200))
+    } else {
+        candidate.readiness(Generation(8))
+    };
+    if mode == "hang" {
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+    if mode == "delayed" {
+        assert!(ready.is_ok());
+        assert!(started.elapsed() >= Duration::from_secs(2));
+    } else if mode == "dead" {
         assert_eq!(ready.unwrap_err(), "candidate_exited");
         let mut status = 0;
         assert_eq!(
