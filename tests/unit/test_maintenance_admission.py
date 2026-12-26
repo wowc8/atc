@@ -112,50 +112,94 @@ async def test_real_runtime_frontdoors_refuse_before_provider(monkeypatch):
             await getattr(service, name)(None, None)
 
 
-def test_owned_transport_fences_real_routes(tmp_path, monkeypatch):
-    from contextlib import asynccontextmanager
+@pytest.mark.asyncio
+@pytest.mark.parametrize("invalid", [None, "owner", "generation"])
+async def test_owned_transport_fences_real_routes(monkeypatch, invalid):
+    import json
+    from tempfile import TemporaryDirectory
 
     from fastapi import FastAPI
-    from fastapi.testclient import TestClient
+    from httpx import ASGITransport, AsyncClient
 
-    from atc.core.home_ownership import HomeLease, own_app
+    from atc.core import maintenance
+    from atc.core.maintenance_lifecycle import install
 
-    monkeypatch.setenv("ATC_MAINTENANCE_TOKEN", "x" * 32)
+    # Keep the socket below Darwin's sockaddr_un path limit. The private
+    # rendezvous belongs only to this synthetic native-owner fixture.
+    with TemporaryDirectory(prefix="atc-ci-", dir="/tmp") as directory:
+        path = directory + "/channel.sock"
+        monkeypatch.setenv("ATC_MAINTENANCE_SOCKET", path)
+        monkeypatch.setenv("ATC_MAINTENANCE_OWNER", "7")
+        connections = asyncio.Queue()
 
-    @asynccontextmanager
-    async def lifespan(app):
-        yield
+        def connected(reader, writer):
+            connections.put_nowait((reader, writer))
 
-    app = FastAPI(lifespan=lifespan)
-    effects = []
+        server = await asyncio.start_unix_server(connected, path)
+        async with server:
+            app = install(FastAPI())
+            effects = []
 
-    @app.post("/mutate")
-    async def mutate():
-        effects.append("write")
-        return {}
+            @app.post("/mutate")
+            async def mutate():
+                effects.append("write")
+                return {}
 
-    lease = HomeLease(tmp_path)
-    own_app(app, lease, mode="normal")
-    query = {"instance_id": lease.instance_id, "generation": lease.generation}
-    headers = {"Authorization": "Bearer " + "x" * 32}
-    with TestClient(app) as client:
-        assert client.post("/api/maintenance/fence", params=query).status_code == 403
-        assert not app.state.maintenance.fenced
-        stale = {**query, "generation": "stale"}
-        assert (
-            client.post("/api/maintenance/fence", params=stale, headers=headers).status_code == 409
-        )
-        assert client.post("/mutate").status_code == 200
-        response = client.post("/api/maintenance/fence", params=query, headers=headers)
-        assert response.status_code == 200
-        assert response.json()["work"] == "unknown"
-        assert response.json()["generation"] == lease.generation
-        assert client.post("/mutate").status_code == 503
-        assert effects == ["write"]
-        assert (
-            client.post("/api/maintenance/fence", params=query, headers=headers).status_code == 200
-        )
-        assert (
-            client.get("/api/maintenance/status", params=query, headers=headers).status_code == 200
-        )
-    assert lease.fd == -1
+            async with app.router.lifespan_context(app):
+                reader, writer = await asyncio.wait_for(connections.get(), 2)
+                try:
+                    gate = app.state.maintenance
+
+                    async def exchange(operation, identity, owner=7):
+                        writer.write(
+                            json.dumps(
+                                {
+                                    "protocol_version": 1,
+                                    "owner": owner,
+                                    "operation": operation,
+                                    "identity": identity,
+                                }
+                            ).encode()
+                            + b"\n"
+                        )
+                        await writer.drain()
+                        return await asyncio.wait_for(reader.readline(), 2)
+
+                    identity = json.loads(await exchange("identity", None))
+                    assert identity == {
+                        "instance_id": gate.instance_id,
+                        "generation": gate.generation,
+                    }
+                    binding = [gate.instance_id, gate.generation]
+                    async with AsyncClient(
+                        transport=ASGITransport(app=app), base_url="http://fixture"
+                    ) as client:
+                        # There is deliberately no HTTP maintenance authority.
+                        assert (await client.post("/api/maintenance/fence")).status_code == 404
+                        assert not gate.fenced
+                        assert (await client.post("/mutate")).status_code == 200
+                        if invalid is not None:
+                            reply = await exchange(
+                                "fence",
+                                [gate.instance_id, "stale"] if invalid == "generation" else binding,
+                                owner=8 if invalid == "owner" else 7,
+                            )
+                            assert reply == b""
+                            assert not gate.fenced
+                            assert (await client.post("/mutate")).status_code == 200
+                            assert effects == ["write", "write"]
+                        else:
+                            response = json.loads(await exchange("fence", binding))
+                            assert response["work"] == "unknown"
+                            assert response["generation"] == gate.generation
+                            assert response["admission_fenced"] is True
+                            assert response["activation_allowed"] is False
+                            assert (await client.post("/mutate")).status_code == 503
+                            assert effects == ["write"]
+                            assert json.loads(await exchange("fence", binding)) == response
+                            assert json.loads(await exchange("status", binding)) == response
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+            assert maintenance.active is None
+            assert gate.fenced
