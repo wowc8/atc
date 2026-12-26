@@ -61,6 +61,19 @@ Parent reservations and incomplete markers gate startup before settings; the
 persistent review marker precedes working DB publication. There is no activation,
 resume, runtime reset or existing-home restore. See [decision 029](design_logs/029-recovery-review-home.md).
 
+## Native maintenance boundary
+
+The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
+with monotonic owner-local generations; stale process events cannot clear a newer
+handle or overwrite its startup error. The shared native maintenance transaction
+orders admission fence/drain, owned shutdown, exclusive home lease, checkpoint,
+mutation and paused generation-bound restart/readiness, with guarded rollback.
+Its trusted production backend adapter is **not implemented**: the shipped
+`Unavailable` adapter denies before mutation, and generation tracking is neither
+a DB lease nor health/readiness proof. Signed installation and live restore remain
+disabled. Restored-home readiness must retain persistent REVIEW MODE, never resume
+old agents. See [decision 031](design_logs/031-native-maintenance-lifecycle.md).
+
 ## Backend Architecture
 
 ### Current release scope

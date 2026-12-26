@@ -90,6 +90,27 @@ limitations remain in contextual details. This PR does not modify backend restor
    signed/notarized update on disposable installs of both supported Mac targets.
    Mock UI success is not real updater acceptance.
 
+## Native maintenance protocol (bounded follow-up)
+
+The native library now includes a single-use maintenance coordinator and the
+actual desktop sidecar uses generation-checked owned-handle tracking. The protocol
+requires fence → authoritative idle/drain → awaited owned shutdown → exclusive
+home lease → rollback checkpoint → mutation → paused generation-specific restart
+and readiness. Mutation/start/readiness failure stops the candidate before
+rollback and validates a different fresh paused generation. Restore readiness also
+requires persistent REVIEW MODE. A failed ownership handoff blocks without further
+writes. Stale process receivers cannot clear a newer owned child or overwrite its
+startup error.
+
+**The production backend drain/lease/checkpoint/readiness adapter does not exist
+in this slice.** `Unavailable` denies before mutation; generation bookkeeping is
+not DB ownership or readiness. The public key/feed are still empty, updater
+artifacts disabled, signatures mandatory, and install IPC not granted. No key was
+generated/read/provisioned and no live backend or agent was restarted. See
+[decision 031](design_logs/031-native-maintenance-lifecycle.md) for implementation,
+trust boundary, failure policy, tests and concrete activation gates. Earlier
+validation totals below describe the prior discovery slice, not this follow-up.
+
 ## Scope and evidence
 
 This is release discovery plus a safe unavailable install boundary, **not a working
