@@ -12,7 +12,11 @@ full SQLite backup, including unknown tables and committed WAL state. Existing
 escaped writers holding a SQLite write transaction refuse before destination
 creation. Destination creation is private/exclusive/no-follow, followed by SQLite
 quick_check, file fsync and directory fsync. Existing/partial destinations are never
-reused or repaired. Cancellation waits for the worker before channel teardown.
+reused or repaired. Cancellation repeatedly shields the worker join, including
+combined timeout/teardown cancellation, before channel teardown. The original
+cancellation propagates only after the thread completes and releases its writer
+reservation; a worker failure is consumed and retained as the cancellation cause.
+Without caller cancellation, worker errors propagate normally.
 SQLite progress gets a one-second cooperative budget, not a hard filesystem bound.
 Trusted home directories and same-UID assumptions remain unchanged.
 

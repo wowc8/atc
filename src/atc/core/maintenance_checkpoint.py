@@ -79,12 +79,20 @@ async def checkpoint(app: Any, gate: Admission) -> dict[str, object]:
     task = asyncio.create_task(asyncio.to_thread(_snapshot, source, lease.home))
     try:
         destination = await asyncio.shield(task)
-    except asyncio.CancelledError:
-        # No abandoned worker using the DB after channel teardown/lease closure.
-        try:
-            await task
-        finally:
-            raise
+    except asyncio.CancelledError as cancellation:
+        # Every join must be shielded: timeout and teardown may both cancel us.
+        # Keep the worker strongly owned until its real thread releases the DB.
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break  # Retrieve the completed worker failure below.
+        error = task.exception()
+        if error is not None:
+            raise cancellation from error
+        raise cancellation
     return {
         **status,
         "database_checkpoint": str(destination),
