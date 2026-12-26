@@ -34,8 +34,11 @@ Trusted local directory and cooperating backend versions are required. Old
 backends, offline tools, hostile directory mutation, hardlinked database aliases,
 network-filesystem flock semantics and inherited-fork ownership are not covered.
 The parent must be writable. Never delete or replace a live lock file. A constructed
-but unstarted app owns its lease until explicit close/process exit. This changes
-legacy test-fixture assumptions and requires follow-up fixture reconciliation.
+but unstarted app owns its lease until explicit close/process exit. Transport-only
+fixtures now use disposable per-test homes and explicitly close clients and their
+unstarted-app leases. Home teardown verifies lock reacquisition, so isolation cannot
+hide descriptor leaks. Lifespan-running fixtures must instead rely on orderly
+resource shutdown; they must not explicitly unlock after failed startup/shutdown.
 
 Focused tests use disposable HOME/ATC_HOME and explicit checkout PYTHONPATH:
 subprocess contention/crash release, canonical aliases, duplicate-before-settings,
@@ -43,6 +46,11 @@ normal factory readiness/restart identity, orderly resource-close ordering, fail
 shutdown retention, and real recovery inventory/route denial/byte preservation.
 The full normal production startup/resource shutdown has NOT been exercised:
 normal lifecycle services are replaced by an owned test context to avoid touching
-agents. Broad legacy health/CORS checks were attempted and are not green; consult
-`evidence/backend-home-ownership/legacy-tests.log`. Independent review, legacy
-fixture fixes, full CI and packaged launch/shutdown acceptance remain merge gates.
+agents. The confirmed legacy CORS lease leak is fixed: CORS, health, lazy Tower
+start, recovery review/wizard and ownership focused suites pass together (75 tests),
+including unstarted readiness denial and lock reacquisition after fixture teardown.
+`evidence/backend-home-ownership/regression-{tests,static,provenance}.log` records
+fresh validation; `legacy-tests.log` preserves the original failing reproduction.
+Ruff lint/format, strict mypy for changed Python files and diff whitespace checks
+pass. Full CI, independent review and packaged launch/shutdown acceptance remain
+merge gates; no production services or native adapters were exercised.
