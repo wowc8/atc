@@ -445,3 +445,10 @@ Normal startup (without a review marker):
 9. Reconnect active sessions from last shutdown
 
 Shutdown runs in reverse order, draining queues before closing DB.
+
+Desktop log-drain I/O failures are reported through the existing startup/runtime
+error state under the exact generation guard; pipe readers never receive Child
+wait/reap authority. Unexpected backend death uses the non-reaping observer and
+retains a durable recovery blocker. Normal update replacement shell/backend startup
+and candidate transfer into the desktop ledger remain unimplemented; the restricted
+review worker is not accepted as a successful normal restart.

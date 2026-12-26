@@ -295,9 +295,22 @@ pub fn run() {
                         .flatten()
                         .zip(outputs)
                         {
+                            let handle = app.handle().clone();
                             std::thread::spawn(move || {
                                 let mut pipe = pipe;
-                                let _ = std::io::copy(&mut pipe, &mut output);
+                                if let Err(error) = std::io::copy(&mut pipe, &mut output) {
+                                    let state = handle.state::<BackendState>();
+                                    // Pipe readers never wait/reap or affect signal authority.
+                                    // Keep the generation guard through publication so a stale
+                                    // drain cannot overwrite a replacement's error state.
+                                    let owner = state.child.lock().unwrap();
+                                    if owner.owns(generation) {
+                                        *state.error.lock().unwrap() = Some(format!(
+                                            "Owned backend generation {} log drain failed: {error}",
+                                            generation.0
+                                        ));
+                                    }
+                                }
                             });
                         }
                         let child =
