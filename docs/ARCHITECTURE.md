@@ -125,6 +125,11 @@ hardened-runtime/entitlement checks, stapled app tickets and Gatekeeper assessme
 on the app inside the actual read-only DMG (and on a separately retained app, if
 present). DMG-only builds intentionally remove the intermediate standalone app;
 the installer signature and its mounted contents are the release trust boundary.
+After Tauri finishes packaging, the hook additionally submits the final signed
+DMG to Apple, requires an explicit Accepted response, and staples its ticket.
+Both DMG stapler validation and Gatekeeper open assessment with primary-signature
+context must pass before mounting or upload; app acceptance cannot substitute for
+container acceptance. See [rc29 container repair](design_logs/028-final-dmg-notarization.md).
 Executable entitlement extraction explicitly requests XML from `codesign`; the
 parsed dictionary must exactly match the reviewed library-validation entitlement.
 Detach runs in `finally`, with a forced retry on failure; tool failures expose

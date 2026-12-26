@@ -15,7 +15,9 @@ it too; its absence is not a reason to skip any final-installer checks.
 All existing app gates remain unchanged: deep/strict signatures and exact
 identity/team on app, shell and sidecar; hardened runtime; exact reviewed
 executable entitlements; stapled app ticket; and Gatekeeper execution assessment.
-The pinned bundler staples the app, not a separate DMG ticket. There is no
+The pinned bundler staples the app, not a separate DMG ticket. **Superseded by
+[decision 028](028-final-dmg-notarization.md): the hook now separately notarizes
+and staples the final DMG and requires container Gatekeeper/stapler gates.** There is no
 re-signing, quarantine removal, trust bypass, credential change or upload-policy
 change. The build hook must return successfully before the action uploads assets.
 
