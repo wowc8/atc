@@ -1,0 +1,35 @@
+name: Portable recovery contract
+on:
+  pull_request:
+    paths:
+      - 'src/atc/backup/**'
+      - 'src/atc/api/app.py'
+      - 'src/atc/state/**'
+      - 'tests/unit/test_portable_restore.py'
+      - 'tests/unit/test_recovery_review.py'
+      - 'tests/unit/test_backup*.py'
+      - '.github/workflows/portable-recovery.yml'
+  workflow_dispatch:
+jobs:
+  offline-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -e '.[dev]'
+      - name: Synthetic CLI, artifact staging and restricted runtime regressions
+        env:
+          PYTHONPATH: src
+        run: >-
+          python -m pytest tests/unit/test_portable_restore.py
+          tests/unit/test_backup_staging.py tests/unit/test_backup_staging_durability.py
+          tests/unit/test_recovery_review.py tests/unit/test_backup_inspection.py
+          tests/unit/test_backup_planning.py tests/unit/test_backup.py
+          tests/unit/test_health.py tests/unit/test_lazy_tower_start.py
+          tests/unit/test_api_cors.py -q
+      - run: python -m ruff check src/atc/backup/portable.py tests/unit/test_portable_restore.py
+      - run: python -m ruff format --check src/atc/backup/portable.py tests/unit/test_portable_restore.py
+      - run: python -m mypy --strict --follow-imports=silent src/atc/backup/portable.py
