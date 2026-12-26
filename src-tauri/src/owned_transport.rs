@@ -97,9 +97,32 @@ impl OwnedTransport {
             }
             let result = (|| {
                 let stream = self.stream.as_ref().ok_or("maintenance_channel_closed")?;
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .map_err(|_| "maintenance_transport_timeout")?;
+                // Do not set SO_RCVTIMEO here: Darwin can reject it after the
+                // sender exits even when a valid SCM_RIGHTS message is queued.
+                // poll + MSG_DONTWAIT bounds waiting without modifying the socket.
+                let deadline = Instant::now() + Duration::from_secs(2);
+                loop {
+                    let remaining = deadline.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        return Err("maintenance_transport_timeout");
+                    }
+                    let mut ready = libc::pollfd {
+                        fd: stream.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    let result =
+                        unsafe { libc::poll(&mut ready, 1, remaining.as_millis().max(1) as i32) };
+                    if result > 0 {
+                        break;
+                    }
+                    if result == 0 {
+                        return Err("maintenance_transport_timeout");
+                    }
+                    if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+                        return Err("maintenance_lease_receive_failed");
+                    }
+                }
                 let mut byte = [0u8];
                 let mut iov = libc::iovec {
                     iov_base: byte.as_mut_ptr().cast(),
@@ -112,25 +135,66 @@ impl OwnedTransport {
                 msg.msg_iovlen = 1;
                 msg.msg_control = control.as_mut_ptr().cast();
                 msg.msg_controllen = std::mem::size_of_val(&control) as _;
-                let count = unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, 0) };
+                let count =
+                    unsafe { libc::recvmsg(stream.as_raw_fd(), &mut msg, libc::MSG_DONTWAIT) };
                 if count < 0 {
                     return Err("maintenance_lease_receive_failed");
                 }
+                // Darwin echoes the input MSG_DONTWAIT flag in msg_flags.
+                // It is not an ancillary error; MSG_CTRUNC and every other
+                // returned flag remain fail-closed.
+                msg.msg_flags &= !libc::MSG_DONTWAIT;
                 let mut headers = 0;
-                let mut unexpected = false;
+                // Darwin may report the sender's full cmsg_len on MSG_CTRUNC.
+                // Bound traversal BEFORE adopting anything, but retain the actual
+                // installed prefix so malformed input cannot release the lock.
+                let available = (msg.msg_controllen as usize).min(std::mem::size_of_val(&control));
+                let mut unexpected = msg.msg_flags != 0;
+                let mut offset = 0usize;
                 unsafe {
-                    let mut header = libc::CMSG_FIRSTHDR(&msg);
-                    while !header.is_null() {
+                    let data_offset = libc::CMSG_LEN(0) as usize;
+                    while offset < available {
+                        if available - offset < std::mem::size_of::<libc::cmsghdr>() {
+                            unexpected = true;
+                            break;
+                        }
+                        let header =
+                            (control.as_ptr().cast::<u8>().add(offset)).cast::<libc::cmsghdr>();
+                        let value = std::ptr::read_unaligned(header);
                         headers += 1;
-                        if (*header).cmsg_level == libc::SOL_SOCKET
-                            && (*header).cmsg_type == libc::SCM_RIGHTS
+                        let declared = value.cmsg_len as usize;
+                        if declared < data_offset || available - offset < data_offset {
+                            unexpected = true;
+                            break;
+                        }
+                        let bounded = declared.min(available - offset);
+                        if declared > bounded {
+                            unexpected = true;
+                        }
+                        let length = bounded - data_offset;
+                        if value.cmsg_level == libc::SOL_SOCKET
+                            && value.cmsg_type == libc::SCM_RIGHTS
                         {
-                            let length = ((*header).cmsg_len as usize)
-                                .saturating_sub(libc::CMSG_LEN(0) as usize);
+                            if length % std::mem::size_of::<libc::c_int>() != 0 {
+                                unexpected = true;
+                            }
                             for index in 0..length / std::mem::size_of::<libc::c_int>() {
                                 let fd = std::ptr::read_unaligned(
-                                    libc::CMSG_DATA(header).cast::<libc::c_int>().add(index),
+                                    control
+                                        .as_ptr()
+                                        .cast::<u8>()
+                                        .add(offset + data_offset)
+                                        .cast::<libc::c_int>()
+                                        .add(index),
                                 );
+                                // Only bounded kernel-installed descriptors become owned.
+                                if fd < 0
+                                    || self.retained.iter().any(|file| file.as_raw_fd() == fd)
+                                    || libc::fcntl(fd, libc::F_GETFD) < 0
+                                {
+                                    unexpected = true;
+                                    continue;
+                                }
                                 self.retained.push(std::fs::File::from_raw_fd(fd));
                                 if libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) < 0 {
                                     unexpected = true;
@@ -139,7 +203,14 @@ impl OwnedTransport {
                         } else {
                             unexpected = true;
                         }
-                        header = libc::CMSG_NXTHDR(&msg, header);
+                        if declared > bounded {
+                            break;
+                        }
+                        let step = libc::CMSG_SPACE((declared - data_offset) as _) as usize;
+                        if step == 0 || step > available - offset {
+                            break;
+                        }
+                        offset += step;
                     }
                 }
                 if count != 1

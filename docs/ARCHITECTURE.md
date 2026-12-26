@@ -90,7 +90,11 @@ failure also retains ownership; only successful channel/resource closure release
 it. Channel cancellation is awaited before resources close.
 The native stop path now checkpoints the database, requests managed shutdown,
 awaits resource closure, and receives/retains the same canonical flock descriptor
-via SCM_RIGHTS. Only an empty retained-session inventory is supported. Under that
+via SCM_RIGHTS. Ancillary parsing bounds every header and descriptor against the
+actual returned control storage before adoption, retaining the installed prefix
+on truncation/refusal. Bounded poll/receive also accepts queued valid handoffs
+after sender exit without socket timeout reconfiguration.
+Only an empty retained-session inventory is supported. Under that
 retained lease, explicitly bound single-file sidecar/config sources can now be
 durably preserved without clobber; restore checkpoint metadata remains review-only
 and nonactivating. This is not a complete bundle checkpoint or persistent recovery
