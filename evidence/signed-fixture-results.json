@@ -1,0 +1,14 @@
+{
+  "production_gate": false,
+  "native_installed_app_acceptance": false,
+  "authorized_signature": "PASS",
+  "tampered_payload": "PASS: rejected; disposable installation unchanged",
+  "invalid_signature": "PASS: rejected; disposable installation unchanged",
+  "missing_signature": "PASS: rejected; disposable installation unchanged",
+  "wrong_key": "PASS: rejected; disposable installation unchanged",
+  "wrong_version": "PASS: rejected; disposable installation unchanged",
+  "network_interruption": "PASS: truncated HTTP body rejected",
+  "verified_filegraph_install": "PASS (not native platform install)",
+  "filegraph_rollback": "PASS (not Lifecycle/NativeAdapter rollback)",
+  "temporary_home_removed": true
+}
