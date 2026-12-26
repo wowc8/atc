@@ -42,12 +42,40 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
     # no normal application factory/settings/migrations/services are constructed.
     with socket.socket(fileno=channel_fd) as channel:
         channel.settimeout(2)
-        async with app.router.lifespan_context(app):
+        import uvicorn
+
+        # Native owns the bound listener and transfers it, never discovers a port.
+        listener = (
+            socket.socket(fileno=int(sys.argv[5]))
+            if len(sys.argv) > 5
+            else socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        )
+        if len(sys.argv) <= 5:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen(16)
+        if listener.getsockname()[0] != "127.0.0.1":
+            raise ValueError("candidate_listener_invalid")
+        port = listener.getsockname()[1]
+        if expected.get("http_port", port) != port:
+            raise ValueError("candidate_listener_mismatch")
+        from atc.core.review_http_boundary import ReviewHTTPBoundary
+
+        boundary = ReviewHTTPBoundary(app, port, review["instance_id"], review["generation"])
+        server = uvicorn.Server(uvicorn.Config(boundary, log_level="warning", access_log=False))
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            while not server.started:
+                if task.done():
+                    await task
+                    raise ValueError("candidate_http_not_started")
+                await asyncio.sleep(0.005)
             if _marker(home) != review:
                 raise ValueError("candidate_marker_changed")
             ready = {
                 **expected,
                 "ready": True,
+                "http_port": port,
+                "http_capability": boundary.capability,
                 "admission_fenced": True,
                 "agents_paused": True,
                 "recovery_review": True,
@@ -58,6 +86,11 @@ async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, 
             request = await asyncio.to_thread(channel.recv, 4096)
             if request != b"stop\n":
                 raise ValueError("candidate_stop_invalid")
+        finally:
+            boundary.revoke()
+            server.should_exit = True
+            await task
+            listener.close()
         channel.sendall(b"stopped\n")
     os.close(lease_fd)
 

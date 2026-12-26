@@ -17,9 +17,10 @@ fn exercise(mode: &str) {
     std::fs::create_dir_all(&home).unwrap();
     let lease = std::fs::File::create(home.join("lease")).unwrap();
     let script = r#"import os,socket,sys,json,time
-home,lease,ipc,expected=sys.argv[1:]
+home,lease,ipc,expected,http=sys.argv[1:]
 s=socket.socket(fileno=int(ipc)); e=json.loads(expected)
 e.update(ready=True,admission_fenced=True,agents_paused=True,recovery_review=True)
+e['http_capability']='a'*64
 mode=MODE
 if mode=='dead':
  if os.fork():

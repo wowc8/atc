@@ -123,6 +123,20 @@ impl NativeAdapter {
         Ok(())
     }
 
+    /// Read-only private-channel probe. Never accepts public HTTP as ownership.
+    pub fn preflight(&mut self) -> Result<serde_json::Value, &'static str> {
+        let body = self.owned_request("identity")?;
+        let identity: Identity =
+            serde_json::from_slice(&body).map_err(|_| "maintenance_identity_invalid")?;
+        Ok(serde_json::json!({"instance_id":identity.instance_id,
+            "generation":identity.generation,"mutation_enabled":false,
+            "remaining_gate":"complete_bundle_and_checkpoint"}))
+    }
+
+    pub fn current_generation(&self) -> Generation {
+        self.current
+    }
+
     pub fn owned_path(&self) -> Option<String> {
         self.owned.as_ref().map(|channel| channel.path())
     }
@@ -455,6 +469,11 @@ impl Backend for NativeAdapter {
                 .as_mut()
                 .ok_or("candidate_missing")?
                 .readiness(generation)?;
+            // Exercise the exact owned HTTP boundary from native without exporting credentials.
+            self.candidate
+                .as_mut()
+                .ok_or("candidate_missing")?
+                .review_inventory(generation)?;
             self.ready = Some(generation);
             transaction_files::phase(
                 self.journal.as_ref().unwrap().parent().unwrap(),
