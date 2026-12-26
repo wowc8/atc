@@ -95,9 +95,11 @@ with monotonic owner-local generations; stale process events cannot clear a newe
 handle or overwrite its startup error. The shared native maintenance transaction
 orders admission fence/drain, owned shutdown, exclusive home lease, checkpoint,
 mutation and paused generation-bound restart/readiness, with guarded rollback.
-Its native adapter now provisions a private per-spawn capability and implements
-bounded generation-bound loopback fence/status, but refuses at owned-tree exit:
-full production shutdown, lease transfer and recovery are **not implemented**.
+Its native adapter is **unavailable**: unsafe bearer delivery to an unverified
+loopback listener was removed. Startup explicitly disables the inherited maintenance
+capability; maintenance HTTP refuses before connect. Public discovery is untrusted
+and cannot authorize fencing/drain. Trusted owned-child transport, production
+shutdown, lease transfer and recovery are **not implemented**.
 No maintenance/install IPC is registered; `Unavailable` remains a denial adapter.
 See [native adapter checkpoint](native-maintenance-adapter.md). Generation tracking is neither
 a DB lease nor health/readiness proof. Signed installation and live restore remain

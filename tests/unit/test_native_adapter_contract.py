@@ -61,3 +61,21 @@ def test_native_discovery_fence_status_contract(tmp_path, monkeypatch, rows, wor
             client.get("/api/maintenance/status", params=stale, headers=headers).status_code == 409
         )
     assert lease.fd == -1
+
+
+def test_empty_native_capability_keeps_backend_maintenance_unavailable(tmp_path, monkeypatch):
+    """Desktop clears inherited tokens while its owned transport is unavailable."""
+    monkeypatch.setenv("ATC_MAINTENANCE_TOKEN", "")
+    app = FastAPI()
+    lease = HomeLease(tmp_path)
+    own_app(app, lease, mode="normal")
+    with TestClient(app) as client:
+        identity = client.get("/api/readiness").json()
+        query = {key: identity[key] for key in ("instance_id", "generation")}
+        for method, endpoint in (("POST", "fence"), ("GET", "status")):
+            response = client.request(
+                method, "/api/maintenance/" + endpoint, params=query,
+                headers={"Authorization": "Bearer inherited-operator-token-not-authorized"},
+            )
+            assert response.status_code == 503
+    assert lease.fd == -1

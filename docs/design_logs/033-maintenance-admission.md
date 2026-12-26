@@ -31,15 +31,17 @@ unchanged.
 
 ## Trusted native adapter contract
 
-The spawning owner must provision a fresh secret capability of at least 32
-characters via `ATC_MAINTENANCE_TOKEN`, retain it privately and send it only as
-`Authorization: Bearer ...` over trusted loopback transport. Missing configuration
-returns 503; invalid capability 403; stale `instance_id`/`generation` query values
-409; not-ready backend 503. Never pass capabilities through webview arguments,
-URLs, logs or release metadata. Same-UID processes/environment are trusted; this
-is not a hostile local-user security boundary. Native provisioning and bounded
-fence/status are now wired; see [adapter checkpoint](../native-maintenance-adapter.md).
-The later shutdown/recovery/installation gates remain denied.
+The backend route contract accepts a configured secret capability of at least 32
+characters via `ATC_MAINTENANCE_TOKEN`. Missing configuration returns 503;
+invalid capability 403; stale `instance_id`/`generation` query values 409;
+not-ready backend 503. Never pass capabilities through webview arguments,
+URLs, logs or release metadata. A loopback address is NOT server authentication:
+an unrelated local UID can occupy the port and return plausible success JSON.
+Native bearer delivery/provisioning was therefore removed. Desktop startup
+explicitly clears the inherited token; maintenance HTTP refuses before connect.
+A trusted owned-child channel must be implemented before provisioning returns.
+The adapter is unavailable; see [security checkpoint](../native-maintenance-adapter.md).
+Shutdown/recovery/installation gates remain denied.
 
 - POST `/api/maintenance/fence?instance_id=...&generation=...` installs a sticky
   generation fence, then returns a version-1 drain snapshot. Repeated calls for

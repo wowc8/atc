@@ -1,4 +1,5 @@
-//! Private loopback adapter. No webview command or installation authority.
+//! Unavailable maintenance adapter: unauthenticated discovery is NOT child identity.
+//! No capability delivery, maintenance HTTP, webview command or install authority.
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
 use std::{
@@ -7,9 +8,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Not Debug/Serialize/Clone: never return the capability through IPC or logs.
+/// No Debug/Serialize/Clone or IPC exposure. This adapter is not usable yet.
 pub struct NativeAdapter {
-    token: String,
     current: Generation,
     port: u16,
     identity: Option<(String, String)>,
@@ -34,30 +34,15 @@ struct Status {
 }
 
 impl NativeAdapter {
-    /// Per-spawn ephemeral authorization, unrelated to updater signing keys.
-    /// Nothing is persisted, printed, or inherited from operator configuration.
+    /// Retain native generation only. No secret is provisioned until an owned
+    /// child channel exists; a loopback port cannot establish child ownership.
     pub fn provision(current: Generation) -> Result<Self, &'static str> {
-        #[cfg(unix)]
-        {
-            let mut bytes = [0u8; 32];
-            std::fs::File::open("/dev/urandom")
-                .and_then(|mut file| file.read_exact(&mut bytes))
-                .map_err(|_| "maintenance_entropy_unavailable")?;
-            let token = bytes.iter().map(|b| format!("{b:02x}")).collect();
-            Ok(Self {
-                token,
-                current,
-                port: 8420,
-                identity: None,
-                fenced: false,
-            })
-        }
-        #[cfg(not(unix))]
-        Err("maintenance_capability_platform_unsupported")
-    }
-
-    pub(crate) fn capability(&self) -> &str {
-        &self.token
+        Ok(Self {
+            current,
+            port: 8420,
+            identity: None,
+            fenced: false,
+        })
     }
 
     fn check(&self, generation: Generation) -> Result<(), &'static str> {
@@ -75,6 +60,12 @@ impl NativeAdapter {
         path: &str,
         authenticated: bool,
     ) -> Result<Vec<u8>, &'static str> {
+        // Fail BEFORE connecting. Bearer authorization cannot authenticate the
+        // server; discovery or a plausible 200 response proves no child ownership.
+        // Only public discovery remains; no maintenance request may leave here.
+        if authenticated || method != "GET" || path != "/api/readiness" {
+            return Err("maintenance_owned_transport_unavailable");
+        }
         let deadline = Instant::now() + Duration::from_secs(2);
         let address = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port));
         let mut socket = TcpStream::connect_timeout(&address, Duration::from_secs(2))
@@ -82,12 +73,7 @@ impl NativeAdapter {
         socket
             .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
             .map_err(|_| "maintenance_transport_unavailable")?;
-        let authorization = if authenticated {
-            format!("Authorization: Bearer {}\r\n", self.token)
-        } else {
-            String::new()
-        };
-        let request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\n{authorization}Content-Length: 0\r\nConnection: close\r\n\r\n", self.port);
+        let request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", self.port);
         socket
             .write_all(request.as_bytes())
             .map_err(|_| "maintenance_transport_unavailable")?;
@@ -175,15 +161,23 @@ impl Backend for NativeAdapter {
                 serde_json::from_slice(&self.request("GET", "/api/readiness", false)?)
                     .map_err(|_| "maintenance_identity_invalid")?;
             // UUID strings are backend identities, NOT the native integer generation.
-            let valid =
-                |s: &str| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+            let valid = |s: &str| {
+                s.len() == 36
+                    && s.bytes().enumerate().all(|(i, b)| {
+                        if matches!(i, 8 | 13 | 18 | 23) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_hexdigit()
+                        }
+                    })
+            };
             if !valid(&identity.instance_id) || !valid(&identity.generation) {
                 return Err("maintenance_identity_invalid");
             }
             self.identity = Some((identity.instance_id, identity.generation));
         }
         let body = self.request("POST", &self.path("fence")?, true)?;
-        self.status(&body)?; // authenticated response proves capability + identity binding
+        self.status(&body)?; // Unreachable until an owned-child transport is implemented.
         self.fenced = true;
         Ok(())
     }
@@ -227,3 +221,7 @@ impl Backend for NativeAdapter {
 #[cfg(test)]
 #[path = "native_adapter_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "native_adapter_security_tests.rs"]
+mod security_tests;

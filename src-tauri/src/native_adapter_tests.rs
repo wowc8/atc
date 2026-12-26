@@ -4,56 +4,38 @@ use std::{net::TcpListener, thread};
 
 const INSTANCE: &str = "11111111-1111-4111-8111-111111111111";
 const BACKEND: &str = "22222222-2222-4222-8222-222222222222";
-fn status(work: &str, inflight: u64) -> String {
-    serde_json::json!({"protocol_version":1,"instance_id":INSTANCE,"generation":BACKEND,
-        "admission_fenced":true,"inflight":inflight,"work":work,
-        "agents_paused":false,"activation_allowed":false})
-    .to_string()
-}
-fn fixture(replies: Vec<(u16, String)>) -> (NativeAdapter, thread::JoinHandle<Vec<String>>) {
+fn fixture(body: String) -> (NativeAdapter, thread::JoinHandle<String>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     let worker = thread::spawn(move || {
-        let mut requests = vec![];
-        for (code, body) in replies {
-            let (mut socket, _) = listener.accept().unwrap();
-            socket
-                .set_read_timeout(Some(Duration::from_secs(3)))
-                .unwrap();
-            let mut request = Vec::new();
-            while !request.ends_with(b"\r\n\r\n") {
-                let mut byte = [0];
-                socket.read_exact(&mut byte).unwrap();
-                request.push(byte[0]);
-            }
-            requests.push(String::from_utf8(request).unwrap());
-            write!(
-                socket,
-                "HTTP/1.0 {code} Test\r\nContent-Length: {}\r\n\r\n{body}",
-                body.len()
-            )
+        let (mut socket, _) = listener.accept().unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
             .unwrap();
+        let mut request = Vec::new();
+        while !request.ends_with(b"\r\n\r\n") {
+            let mut byte = [0];
+            socket.read_exact(&mut byte).unwrap();
+            request.push(byte[0]);
         }
-        requests
+        let _ = write!(
+            socket,
+            "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        String::from_utf8(request).unwrap()
     });
-    (
-        NativeAdapter {
-            token: "fixture-private-capability-32-characters".into(),
-            current: Generation(7),
-            port,
-            identity: None,
-            fenced: false,
-        },
-        worker,
-    )
+    let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
+    adapter.port = port;
+    (adapter, worker)
 }
-fn identity() -> String {
-    serde_json::json!({"instance_id":INSTANCE,"generation":BACKEND}).to_string()
+fn identity(instance: &str, generation: &str) -> String {
+    serde_json::json!({"instance_id":instance,"generation":generation}).to_string()
 }
 
 #[test]
 fn response_limit_and_timeout_are_bounded() {
-    let (adapter, worker) = fixture(vec![(200, "x".repeat(17000))]);
+    let (adapter, worker) = fixture("x".repeat(17000));
     assert_eq!(
         adapter.request("GET", "/api/readiness", false),
         Err("maintenance_response_too_large")
@@ -73,12 +55,8 @@ fn response_limit_and_timeout_are_bounded() {
 }
 
 #[test]
-fn real_loopback_authentication_uuid_binding_and_status() {
-    let (mut adapter, worker) = fixture(vec![
-        (503, identity()),
-        (200, status("active", 1)),
-        (200, status("idle", 0)),
-    ]);
+fn discovery_cannot_authorize_maintenance_or_mutation() {
+    let (mut adapter, worker) = fixture(identity(INSTANCE, BACKEND));
     assert_eq!(
         adapter.fence(Generation(6)),
         Err("maintenance_generation_mismatch")
@@ -87,72 +65,91 @@ fn real_loopback_authentication_uuid_binding_and_status() {
         adapter.drain(Generation(7)),
         Err("maintenance_fence_required")
     );
-    adapter.fence(Generation(7)).unwrap();
-    assert_eq!(adapter.drain(Generation(7)), Ok(Work::Idle));
-    let requests = worker.join().unwrap();
-    assert!(!requests[0].contains("Authorization"));
-    assert!(requests[1].starts_with(&format!(
-        "POST /api/maintenance/fence?instance_id={INSTANCE}&generation={BACKEND} "
-    )));
-    assert!(requests[1].contains(&format!("Authorization: Bearer {}", adapter.token)));
-    assert!(requests[2].starts_with("GET /api/maintenance/status?"));
+    let mut lifecycle = Lifecycle::new(Generation(7));
+    let result = lifecycle.execute(&mut adapter, Purpose::SignedUpdate, || {
+        panic!("mutation reached")
+    });
+    assert_eq!(
+        result.unwrap_err().reason,
+        "maintenance_owned_transport_unavailable"
+    );
+    assert_eq!(lifecycle.phase(), Phase::Blocked);
+    assert!(!adapter.fenced);
+    assert!(!worker.join().unwrap().contains("Authorization"));
+    assert_eq!(
+        adapter.stop_owned(Generation(7)),
+        Err("owned_tree_exit_wait_unavailable")
+    );
 }
 
 #[test]
-fn busy_unknown_and_idle_all_refuse_before_mutation() {
-    for (work, expected) in [
-        ("active", "active_work"),
-        ("unknown", "work_state_unknown"),
-        ("idle", "owned_tree_exit_wait_unavailable"),
+fn maintenance_requests_refuse_even_with_preselected_identity() {
+    let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
+    adapter.identity = Some((INSTANCE.into(), BACKEND.into()));
+    // Port zero cannot have a listener; the stable reason proves pre-connect refusal.
+    adapter.port = 0;
+    for (method, path, auth) in [
+        ("POST", "/api/maintenance/fence", true),
+        ("GET", "/api/maintenance/status", true),
+        ("POST", "/api/maintenance/fence", false),
+        ("GET", "/api/readiness", true),
     ] {
-        let (mut adapter, worker) = fixture(vec![
-            (503, identity()),
-            (200, status(work, 0)),
-            (200, status(work, 0)),
-        ]);
-        let mut lifecycle = Lifecycle::new(Generation(7));
-        let result = lifecycle.execute(&mut adapter, Purpose::SignedUpdate, || {
-            panic!("mutation reached")
-        });
-        assert_eq!(result.unwrap_err().reason, expected);
-        assert_eq!(lifecycle.phase(), Phase::Blocked);
-        assert!(adapter.fenced);
-        worker.join().unwrap();
+        assert_eq!(
+            adapter.request(method, path, auth),
+            Err("maintenance_owned_transport_unavailable")
+        );
     }
-}
-
-#[test]
-fn stale_malformed_and_optimistic_responses_refuse() {
-    for bad in [
-        status("idle", 1),
-        status("unrecognized", 0),
-        status("idle", 0).replace(BACKEND, INSTANCE),
-        status("idle", 0).replace(
-            "\"activation_allowed\":false",
-            "\"activation_allowed\":true",
-        ),
-    ] {
-        let (mut adapter, worker) = fixture(vec![(503, identity()), (200, bad)]);
-        assert!(adapter.fence(Generation(7)).is_err());
-        assert!(!adapter.fenced);
-        worker.join().unwrap();
-    }
-}
-
-#[test]
-fn wrong_listener_cannot_authorize_fence() {
-    let (mut adapter, worker) = fixture(vec![(503, identity()), (403, "{}".into())]);
     assert_eq!(
         adapter.fence(Generation(7)),
-        Err("maintenance_request_refused")
+        Err("maintenance_owned_transport_unavailable")
     );
-    worker.join().unwrap();
+    adapter.fenced = true; // Even corrupted/stale local state cannot restore HTTP delivery.
+    assert_eq!(
+        adapter.drain(Generation(7)),
+        Err("maintenance_owned_transport_unavailable")
+    );
 }
 
 #[test]
-fn capability_is_ephemeral_and_not_inherited() {
-    let a = NativeAdapter::provision(Generation(1)).unwrap();
-    let b = NativeAdapter::provision(Generation(2)).unwrap();
-    assert_eq!(a.capability().len(), 64);
-    assert_ne!(a.capability(), b.capability());
+fn uuid_structure_is_strict_for_both_identity_fields() {
+    for bad in [
+        "------------------------------------",
+        "111111111111411181111111111111111111",
+        "1111111-11111-4111-8111-111111111111",
+        "11111111-1111-4111-8111-11111111111g",
+        "11111111-1111-4111-8111-111111111111\n",
+    ] {
+        for (instance, generation) in [(bad, BACKEND), (INSTANCE, bad)] {
+            let (mut adapter, worker) = fixture(identity(instance, generation));
+            assert_eq!(
+                adapter.fence(Generation(7)),
+                Err("maintenance_identity_invalid")
+            );
+            assert!(adapter.identity.is_none());
+            assert!(!adapter.fenced);
+            worker.join().unwrap();
+        }
+    }
+}
+
+#[test]
+fn status_contract_parser_still_rejects_optimism_and_stale_identity() {
+    let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
+    adapter.identity = Some((INSTANCE.into(), BACKEND.into()));
+    let base = serde_json::json!({"protocol_version":1,"instance_id":INSTANCE,"generation":BACKEND,"admission_fenced":true,"inflight":0,"work":"idle","agents_paused":false,"activation_allowed":false});
+    assert_eq!(adapter.status(base.to_string().as_bytes()), Ok(Work::Idle));
+    for (key, value) in [
+        ("protocol_version", serde_json::json!(2)),
+        ("instance_id", serde_json::json!(BACKEND)),
+        ("generation", serde_json::json!(INSTANCE)),
+        ("admission_fenced", serde_json::json!(false)),
+        ("agents_paused", serde_json::json!(true)),
+        ("activation_allowed", serde_json::json!(true)),
+        ("inflight", serde_json::json!(1)),
+        ("work", serde_json::json!("optimistic")),
+    ] {
+        let mut bad = base.clone();
+        bad[key] = value;
+        assert!(adapter.status(bad.to_string().as_bytes()).is_err());
+    }
 }

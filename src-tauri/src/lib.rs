@@ -118,7 +118,9 @@ pub fn run() {
                             return Err(std::io::Error::other(reason).into());
                         }
                     };
-                    let command = command.env("ATC_MAINTENANCE_TOKEN", adapter.capability());
+                    // Do not inherit an operator capability or provision a bearer
+                    // until maintenance has a trusted owned-child transport.
+                    let command = command.env("ATC_MAINTENANCE_TOKEN", "");
                     let (mut rx, child) = match command.spawn() {
                         Ok(spawned) => spawned,
                         Err(error) => {
