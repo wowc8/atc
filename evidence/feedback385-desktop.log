@@ -1,0 +1,11 @@
+   Compiling atc v0.1.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src-tauri)
+warning: function `replace` is never used
+  --> src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.85s

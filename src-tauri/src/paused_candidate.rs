@@ -19,6 +19,9 @@ pub struct Candidate {
     expected: serde_json::Value,
     generation: Generation,
     http_capability: Option<String>,
+    // Independent duplicate survives the enclosing session even on failed startup.
+    retained_lease: Option<std::fs::File>,
+    teardown_verified: bool,
 }
 
 fn marker(home: &Path, review: &serde_json::Value) -> Result<(), &'static str> {
@@ -148,6 +151,12 @@ impl Candidate {
                 Ok(())
             });
         }
+        use std::os::fd::FromRawFd;
+        let duplicate = unsafe { libc::fcntl(lease, libc::F_DUPFD_CLOEXEC, 0) };
+        if duplicate < 0 {
+            return Err("candidate_lease_failed");
+        }
+        let retained_lease = unsafe { std::fs::File::from_raw_fd(duplicate) };
         let child = command.spawn().map_err(|_| "candidate_spawn_failed")?;
         Ok(Self {
             child,
@@ -155,6 +164,8 @@ impl Candidate {
             expected,
             generation,
             http_capability: None,
+            retained_lease: Some(retained_lease),
+            teardown_verified: false,
         })
     }
     pub fn readiness(&mut self, expected: Generation) -> Result<Readiness, &'static str> {
@@ -327,6 +338,7 @@ impl Candidate {
                     && unsafe { libc::kill(-(self.child.id() as i32), 0) } == -1
                     && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
                 {
+                    self.teardown_verified = true;
                     return Ok(());
                 }
                 return Err("candidate_group_not_absent");
@@ -337,14 +349,44 @@ impl Candidate {
     }
 }
 
+impl Candidate {
+    /// Reap the exact child and require group absence before relinquishing ownership.
+    pub fn terminate_verified(&mut self) -> Result<(), &'static str> {
+        if self.teardown_verified {
+            return Ok(());
+        }
+        self.http_capability = None;
+        let pid = self.child.id() as i32;
+        // Includes descendants left after the direct child exited.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline {
+            let reaped = self
+                .child
+                .try_wait()
+                .map_err(|_| "candidate_wait_failed")?
+                .is_some();
+            let absent = unsafe { libc::kill(-pid, 0) } == -1
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH);
+            if reaped && absent {
+                self.teardown_verified = true;
+                return Ok(());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        Err("candidate_group_uncertain_lease_retained")
+    }
+}
 impl Drop for Candidate {
     fn drop(&mut self) {
-        self.http_capability = None;
-        if matches!(self.child.try_wait(), Ok(None)) {
-            unsafe {
-                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+        if self.terminate_verified().is_err() {
+            // Fail closed for the remaining application lifetime. Do not unlock
+            // merely because a signal was sent or an exact-child wait failed.
+            if let Some(lease) = self.retained_lease.take() {
+                std::mem::forget(lease);
             }
-            let _ = self.child.wait();
         }
     }
 }

@@ -16,18 +16,25 @@ mod tests {
         std::fs::create_dir_all(&source).unwrap();
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(source.join("atc.db"), b"untouched source sentinel").unwrap();
-        let script = r#"import asyncio,sys,json,hashlib,uuid
+        let script = r#"import asyncio,sys,sqlite3
 from pathlib import Path
-from atc.state.db import run_migrations
-h=Path(sys.argv[1]);asyncio.run(run_migrations(str(h/'atc.db')))
-(h/'source.db').write_bytes((h/'atc.db').read_bytes())
-(h/'mapping-audit.json').write_text('{}')
-(h/'.atc-review.json').write_text(json.dumps(dict(version=1,mode='review',instance_id=str(uuid.uuid4()),generation=str(uuid.uuid4()))))
-(h/'activation-receipt.json').write_text(json.dumps(dict(version=1,files={n:hashlib.sha256((h/n).read_bytes()).hexdigest() for n in ['source.db','atc.db','mapping-audit.json','.atc-review.json']})))
+from atc.backup import staging
+from atc.backup.planning import ProjectDecision,RootMapping
+sys.path.insert(0,sys.argv[2]+'/scripts')
+from restore_wizard_fixture import provision
+h=Path(sys.argv[1]); h.rmdir()
+f=h.parent/'archive-fixture';f.mkdir()
+archive=asyncio.run(provision(f))
+inv=staging.inspect_staging_archive(archive)
+approval=staging.plan_staging(inv,(ProjectDecision('p','map','/local/repo'),ProjectDecision('q','detach')),('/local',),(RootMapping('/old','/local'),))
+staging.stage_new_home(archive,approval,h.parent,h.name)
+with sqlite3.connect(h/'atc.db') as db:
+ assert db.execute("select repo_path from projects where id='p'").fetchone()==('/local/repo',)
 "#;
         let setup = Command::new("python3")
             .args(["-c", script])
             .arg(&home)
+            .arg(&root)
             .env("PYTHONPATH", root.join("src"))
             .output()
             .unwrap();
@@ -48,9 +55,15 @@ h=Path(sys.argv[1]);asyncio.run(run_migrations(str(h/'atc.db')))
         let marker = std::fs::read(home.join(".atc-review.json")).unwrap();
         let mut session =
             ReviewSession::open(&program, &args, &source, &home, Generation(2)).unwrap();
+        let probe = || {
+            Command::new("python3").args(["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"]).arg(base.join(".atc-backend-staged.lock")).status().unwrap().success()
+        };
+        assert!(!probe(), "competing process acquired active destination");
         assert!(session.inventory().unwrap().contains("activation_allowed"));
         assert!(ReviewSession::open(&program, &args, &source, &home, Generation(3)).is_err());
+        session.close().unwrap();
         drop(session);
+        assert!(probe(), "destination remained locked after verified close");
         assert_eq!(before, std::fs::read(home.join("atc.db")).unwrap());
         assert_eq!(
             marker,

@@ -69,15 +69,35 @@ impl ReviewSession {
         {
             return Err("review_home_busy");
         }
-        let read = |name: &str| -> Result<Vec<u8>, &'static str> {
+        let open = |name: &str| -> Result<File, &'static str> {
             let path = destination.join(name);
-            if !std::fs::symlink_metadata(&path)
-                .map_err(|_| "review_receipt_missing")?
-                .is_file()
+            let file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(&path)
+                .map_err(|_| "review_receipt_missing")?;
+            let info = file.metadata().map_err(|_| "review_file_invalid")?;
+            let actual = std::fs::symlink_metadata(&path).map_err(|_| "review_file_invalid")?;
+            if !info.is_file()
+                || info.nlink() != 1
+                || info.ino() != actual.ino()
+                || info.dev() != actual.dev()
             {
                 return Err("review_file_invalid");
             }
-            std::fs::read(path).map_err(|_| "review_file_invalid")
+            Ok(file)
+        };
+        let read = |name: &str| -> Result<Vec<u8>, &'static str> {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            open(name)?
+                .take(65537)
+                .read_to_end(&mut bytes)
+                .map_err(|_| "review_file_invalid")?;
+            if bytes.len() > 65536 {
+                return Err("review_metadata_too_large");
+            }
+            Ok(bytes)
         };
         let receipt: serde_json::Value = serde_json::from_slice(&read("activation-receipt.json")?)
             .map_err(|_| "review_receipt_invalid")?;
@@ -90,7 +110,32 @@ impl ReviewSession {
             "mapping-audit.json",
             ".atc-review.json",
         ] {
-            let digest = format!("{:x}", Sha256::digest(read(name)?));
+            use std::io::Read;
+            let mut file = open(name)?;
+            let before = file.metadata().map_err(|_| "review_file_invalid")?;
+            let mut hasher = Sha256::new();
+            let mut buffer = [0u8; 65536];
+            loop {
+                let count = file.read(&mut buffer).map_err(|_| "review_file_invalid")?;
+                if count == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..count]);
+            }
+            let after = file.metadata().map_err(|_| "review_file_invalid")?;
+            let current = std::fs::symlink_metadata(destination.join(name))
+                .map_err(|_| "review_file_invalid")?;
+            if before.len() != after.len()
+                || before.mtime() != after.mtime()
+                || before.mtime_nsec() != after.mtime_nsec()
+                || before.ctime() != after.ctime()
+                || before.ctime_nsec() != after.ctime_nsec()
+                || current.ino() != after.ino()
+                || current.dev() != after.dev()
+            {
+                return Err("review_artifact_changed");
+            }
+            let digest = format!("{:x}", hasher.finalize());
             if receipt["files"][name].as_str() != Some(digest.as_str()) {
                 return Err("review_artifact_changed");
             }
@@ -118,6 +163,12 @@ impl ReviewSession {
             _destination_lease: lease,
             generation,
         })
+    }
+    pub fn close(&mut self) -> Result<(), &'static str> {
+        match self.candidate.stop(self.generation) {
+            Ok(()) => Ok(()),
+            Err(_) => self.candidate.terminate_verified(),
+        }
     }
     pub fn inventory(&mut self) -> Result<String, &'static str> {
         self.candidate.review_inventory(self.generation)

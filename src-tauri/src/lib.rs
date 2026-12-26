@@ -36,10 +36,18 @@ async fn recovery_review_open(
 
 #[cfg(unix)]
 #[tauri::command]
-fn recovery_review_close(state: tauri::State<'_, BackendState>) -> Result<(), String> {
-    let session = state.review.lock().map_err(|_| "review_busy")?.take();
-    drop(session);
-    Ok(())
+async fn recovery_review_close(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut session = state.review.lock().map_err(|_| "review_busy")?;
+        if let Some(ref mut owned) = *session {
+            owned.close().map_err(str::to_owned)?;
+        }
+        session.take();
+        Ok(())
+    })
+    .await
+    .map_err(|_| "review_close_worker_failed".to_string())?
 }
 pub mod maintenance;
 

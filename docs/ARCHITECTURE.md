@@ -77,6 +77,11 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+PR385 staged-review corrections stream receipt verification and retain a duplicated
+canonical destination lease until exact-child reaping and group absence. Uncertain
+Drop deliberately retains the descriptor for application lifetime; this is not
+crash reconciliation. See [correction evidence and packaged gate](../evidence/feedback385-fix.md).
+
 Draft bundle graph preservation now supplements the regular-file recovery path;
 see [bundle checkpoint evidence and acceptance gaps](../evidence/feedback-bundle-checkpoint.md).
 It supports internal versioned-framework links and staged atomic bundle exchange,
