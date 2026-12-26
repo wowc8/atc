@@ -95,6 +95,14 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Normal Quit first refuses any existing recovery marker, then awaits read-only
+identity over the private owned channel before reserving its durable Quit intent.
+This orders the marker after backend HomeLease admission without moving fence,
+drain or shutdown ahead of durable intent. A timeout before any peer is accepted
+leaves no marker and permits retry on the same listener; errors after acceptance
+still poison the stream to prevent late-response reuse. Exact-child natural exit,
+lease transfer and generation-scoped marker completion remain mandatory.
+
 The restart follow-up adds an awaited `ExitRequested` path (empty retained-runtime
 inventory only) and a generation-bound non-reaping runtime-death observer with a
 durable recovery blocker. It does not yet implement selected normal replacement,

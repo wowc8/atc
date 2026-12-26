@@ -203,6 +203,14 @@ impl NativeAdapter {
             .journal
             .clone()
             .ok_or("maintenance_journal_unavailable")?;
+        // Refuse existing recovery intent before touching the channel. Identity
+        // comes from the private channel started only after HomeLease admission;
+        // do not create a startup blocker while the owned child is still importing.
+        // This read-only handshake precedes intent, but fencing/drain/shutdown do not.
+        crate::maintenance_journal::ensure_clear(&journal)?;
+        if self.identity.is_none() {
+            self.preflight()?;
+        }
         crate::maintenance_journal::reserve_quit(&journal, self.current)?;
         self.fence(self.current)?;
         if self.drain(self.current)? != Work::Idle {

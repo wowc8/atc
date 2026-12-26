@@ -7,7 +7,24 @@ use std::{
 
 #[test]
 fn real_normal_quit_awaits_database_close_and_clears_only_quit_intent() {
-    let home = std::env::temp_dir().join(format!("atc-normal-quit-{}", std::process::id()));
+    normal_quit(false, false);
+}
+
+#[test]
+fn quit_during_backend_admission_must_not_strand_intent() {
+    normal_quit(true, false);
+}
+
+#[test]
+fn pending_startup_quit_can_retry_without_intent_or_channel_poison() {
+    normal_quit(true, true);
+}
+
+fn normal_quit(early: bool, pending: bool) {
+    let home = std::env::temp_dir().join(format!(
+        "atc-normal-quit-{early}-{pending}-{}",
+        std::process::id()
+    ));
     fs::create_dir_all(home.join(".atc")).unwrap();
     let home = home.canonicalize().unwrap();
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -27,9 +44,23 @@ fn real_normal_quit_awaits_database_close_and_clears_only_quit_intent() {
     let journal = home.join(".atc/maintenance-intent.json");
     let mut adapter =
         NativeAdapter::provision_owned_journaled(Generation(7), journal.clone()).unwrap();
+    if pending {
+        assert_eq!(
+            adapter.graceful_quit(),
+            Err("maintenance_transport_timeout")
+        );
+        assert!(!journal.exists());
+        assert!(adapter.runtime_observation_expected());
+    }
+    // Same unchanged production fixture and 300ms pre-import delay as review391-fixed.
+    let script = format!(
+        "import time,runpy;time.sleep({});runpy.run_path({:?},run_name='__main__')",
+        if early { "0.3" } else { "0" },
+        root.join("tests/fixtures/managed_transfer_child.py")
+    );
     let child = Command::new("python3")
         .process_group(0)
-        .arg(root.join("tests/fixtures/managed_transfer_child.py"))
+        .args(["-c", &script])
         .env("PYTHONPATH", root.join("src"))
         .env("ATC_HOME", &home)
         .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
@@ -43,8 +74,18 @@ fn real_normal_quit_awaits_database_close_and_clears_only_quit_intent() {
         child,
     )));
     adapter.bind_managed_child(child.clone()).unwrap();
-    adapter.fence(Generation(7)).unwrap();
-    adapter.graceful_quit().unwrap();
+    if !early {
+        adapter.fence(Generation(7)).unwrap();
+    }
+    let result = adapter.graceful_quit();
+    // Reap naturally even on regression failure; never use cleanup as success.
+    let status = child.lock().unwrap().wait_natural(Duration::from_secs(1));
+    assert_eq!(
+        result,
+        Ok(()),
+        "early Quit must not poison backend admission"
+    );
+    assert!(status.unwrap().success());
     assert!(home.join("closed").is_file());
     assert!(!journal.exists());
     assert!(home.join(".atc/database-checkpoint.sqlite3").is_file());
@@ -55,8 +96,22 @@ fn real_normal_quit_awaits_database_close_and_clears_only_quit_intent() {
         .wait_natural(Duration::ZERO)
         .unwrap()
         .success());
+    let lock = home.parent().unwrap().join(format!(
+        ".atc-backend-{}.lock",
+        home.file_name().unwrap().to_str().unwrap()
+    ));
+    let contend = || {
+        Command::new("python3")
+            .args(["-c", "import fcntl,sys\nf=open(sys.argv[1],'r+')\ntry:fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)\nexcept BlockingIOError:sys.exit(23)"])
+            .arg(&lock)
+            .status()
+            .unwrap()
+    };
+    assert_eq!(contend().code(), Some(23));
     drop(adapter);
+    assert!(contend().success());
     fs::remove_dir_all(home).unwrap();
+    fs::remove_file(lock).unwrap();
 }
 
 #[test]
@@ -64,8 +119,14 @@ fn runtime_death_blocker_is_durable_and_not_a_quit_intent() {
     let home = std::env::temp_dir().join(format!("atc-runtime-death-{}", std::process::id()));
     fs::create_dir_all(&home).unwrap();
     let journal = home.join("intent.json");
-    let adapter = NativeAdapter::provision_journaled(Generation(7), journal.clone()).unwrap();
+    let mut adapter = NativeAdapter::provision_journaled(Generation(7), journal.clone()).unwrap();
     adapter.report_runtime_death().unwrap();
+    let retained = fs::read(&journal).unwrap();
+    assert_eq!(
+        adapter.graceful_quit(),
+        Err("maintenance_recovery_required")
+    );
+    assert_eq!(fs::read(&journal).unwrap(), retained);
     assert!(crate::maintenance_journal::ensure_clear(&journal).is_err());
     assert_eq!(
         crate::maintenance_journal::finish_quit(&journal, Generation(7)),
