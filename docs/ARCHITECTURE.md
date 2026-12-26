@@ -102,8 +102,13 @@ identifiers and exported reference metadata must be nonempty SQLite TEXT without
 NUL; malformed fields raise a field-specific `ValueError`, even when reference
 details are truncated. Manifest counts must be exact integers (not booleans or
 floats); mismatches return a blocked JSON-safe report. Inspection never coerces
-BLOB paths or changes archive bytes. The remaining portable restore workflow is
-future work; API/UI restore stays disabled.
+BLOB paths or changes archive bytes. Slice 2 adds a pure typed path-planning
+contract with explicit map/detach decisions for every supplied project, chosen
+local roots, collision rejection, and scoped/global typed context review. It has
+no IO or apply capability, does not consume the capped inspection report as a
+complete inventory, and always denies activation. Artifact-bound inventory,
+local validation and new-home persistent paused recovery remain future work;
+API/UI restore stays disabled.
 
 ### Application Layer (`src/atc/api/`)
 
