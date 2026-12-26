@@ -179,22 +179,31 @@ export function BackupPanel() {
       data-testid="backup-section"
     >
       <h2>Backup</h2>
-      <p className="settings-page__description" data-testid="backup-coverage">
-        .atcb backups contain a complete SQLite database snapshot, including
-        stored context and memories, plus an optional filtered config.yaml for
-        reference. Repositories, context-referenced files, and other external
-        files are not included. Saved paths are not remapped for another
-        computer.
-      </p>
       <p
         className="settings-page__description"
-        data-testid="backup-security-warning"
+        data-testid="backup-description"
       >
-        Archives are not encrypted and may contain secrets or other sensitive
-        database content. config.local.yaml is excluded; filtering config.yaml
-        by key name is not guaranteed to remove all secrets. Review before
-        sharing.
+        Backs up your data and context.
       </p>
+      <details>
+        <summary>Backup details</summary>
+        <p className="settings-page__description" data-testid="backup-coverage">
+          .atcb backups contain a complete SQLite database snapshot, including
+          stored context and memories, plus an optional filtered config.yaml for
+          reference. Repositories, context-referenced files, and other external
+          files are not included. Saved paths are not remapped for another
+          computer.
+        </p>
+        <p
+          className="settings-page__description"
+          data-testid="backup-security-warning"
+        >
+          Archives are not encrypted and may contain secrets or other sensitive
+          database content. config.local.yaml is excluded; filtering config.yaml
+          by key name is not guaranteed to remove all secrets. Review before
+          sharing.
+        </p>
+      </details>
 
       {loadError && (
         <p className="settings-page__error" data-testid="backup-load-error">
@@ -254,16 +263,31 @@ export function BackupPanel() {
       <div className="backup__action">
         <h3>Restore</h3>
         <p
+          className="settings-page__description"
+          data-testid="backup-restore-description"
+        >
+          Restores your data and context from a backup.
+        </p>
+        <p
           id="backup-restore-unavailable"
           className="settings-page__description"
           data-testid="backup-restore-unavailable"
         >
-          Safe portable restore is not available. Live restore is disabled until
-          coordinated shutdown/restart is implemented. Backups do not recreate
-          external files or running sessions on another computer. Offline
-          recovery is limited to a new, unused database path; never overwrite a
-          running database.
+          Restore is currently unavailable for safety.
         </p>
+        <details>
+          <summary>Restore details</summary>
+          <p
+            className="settings-page__description"
+            data-testid="backup-restore-details"
+          >
+            Safe portable restore is not available. Live restore is disabled
+            until coordinated shutdown/restart is implemented. Backups do not
+            recreate external files or running sessions on another computer.
+            Offline recovery is limited to a new, unused database path; never
+            overwrite a running database.
+          </p>
+        </details>
         <button
           className="btn"
           disabled
