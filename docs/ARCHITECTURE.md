@@ -93,6 +93,10 @@ Active DB/admitted work blocks drain. Providers may implement read-only
 existing terminal providers do not yet prove independent-input exclusion and
 therefore remain unknown, never automatically interrupted or resumed. A successful
 mock contract is not live provider quiescence or whole-process/DB exit.
+The existing lifecycle now requires a write-once native intent record before
+fencing; normal desktop startup refuses unresolved records before spawning.
+This is not a DB checkpoint or universal admission/ownership authority. See
+[native maintenance journal contract](native-maintenance-journal.md).
 Generation tracking is neither a DB lease nor health/readiness proof. The native
 owner also captures its spawned POSIX process group and provides a bounded,
 exact-generation whole-group absence prerequisite; this does not prove escaped
