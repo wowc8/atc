@@ -1,9 +1,9 @@
 # Persistent recovery review-home gate (Proposal 027 foundation)
 
 This is a **new-home review startup foundation**, not portable restore completion.
-The existing restore operation remains disabled. There is no activation endpoint,
-marker-writing endpoint, path application, archive publication, drain coordinator,
-or existing-home replacement in this slice.
+The existing restore operation remains disabled. This library-only dependent
+staging gate has no activation endpoint, drain coordinator, or existing-home
+replacement. Offline publication is available only to trusted library callers.
 
 ## Offline provisioning contract
 
@@ -70,11 +70,36 @@ must enforce that ownership and atomic publication before this gate is used.
 PyInstaller explicitly collects `backup/*.json`, including the inspection policy.
 Frozen executable acceptance and artifact provisioning are separate remaining gates.
 
-## Next separate gate: offline archive-to-new-home staging (not implemented)
+## Offline archive-to-new-home staging (dependent implementation)
 
-This gate needs its own dependent PR and independent review. Do not compose the
-existing capped inspection report and caller-declared planner inventory into an
-apply path: neither establishes complete artifact binding. Required acceptance:
+The library-only `atc.backup.staging` implements this gate. Call
+`inspect_staging_archive`, review its complete inventory, `plan_staging` with an
+explicit map/detach decision for every project, then `stage_new_home` with that
+approval and a trusted exclusively owned offline parent. Stage re-extracts and
+revalidates the artifact and compares the entire approval before creating state.
+The SHA binding is a content-consistency check, not authentication/authorization.
+
+The private home retains exact archive-extracted `source.db`, `mapping-audit.json`
+(including original serialized context values and stored ownership), and the
+whole working `atc.db`. Only project repository paths and mapped scalar JSON
+file/path context values change. Session contexts derive ownership from the
+validated session row; missing project ownership or conflicting stored ownership
+is rejected. Non-path and unmapped/detached context values remain unchanged.
+No runtime identities are reset because review mode permanently prevents runtime.
+
+A durable exclusive parent reservation `.atc-stage-<home>.json` precedes mkdir,
+closing the crash window before `.atc-staging-incomplete.json` can be written.
+Both markers block startup based on presence, including malformed files, directories
+and broken symlinks. Files use exclusive no-follow creation, private modes and
+file/directory fsync. The persistent review marker is synced before publishing the
+working DB. Incomplete marker removal is synced before reservation removal.
+All failures leave either an incomplete blocker or a completed review-only home;
+there is **no resume, automatic cleanup/adoption, activation or enable path**.
+Offline parent ownership (including ancestors) is the trusted boundary, not a
+cross-process hostile filesystem coordination protocol. Synchronous APIs run on
+an offline caller thread, never the live application's event loop.
+
+The acceptance contract retained below applies to this implementation:
 
 - Validate the `.atcb` and exact schema/ledger, including relational integrity;
   derive a complete inventory directly from the validated extracted DB, with no
@@ -108,8 +133,8 @@ apply path: neither establishes complete artifact binding. Required acceptance:
 
 No runtime launch, activation, existing-home cutover, source configuration apply,
 external-file restore, or complete desktop restore claim belongs in this gate.
-The startup foundation in this PR alone does **not** yet recognize an incomplete
-staging marker; no staging writer may be added without that startup safeguard.
+The startup guard recognizes incomplete homes before settings/runtime startup,
+including the pre-mkdir parent reservation. No staging writer is exposed over HTTP.
 
 ## Tests
 

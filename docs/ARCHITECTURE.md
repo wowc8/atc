@@ -52,6 +52,15 @@ expanded restore preserve manual scroll anchors. These are shared hook/CSS
 contracts, not backend/session lifecycle changes. See
 [decision 023](design_logs/023-terminal-pointer-activation.md).
 
+## Offline recovery staging boundary
+
+`backup.staging` provides library-only complete artifact inspection, SHA-bound
+path approval, and private never-existing-home publication under a trusted offline
+parent. It preserves the original DB and full working copy plus mapping audit.
+Parent reservations and incomplete markers gate startup before settings; the
+persistent review marker precedes working DB publication. There is no activation,
+resume, runtime reset or existing-home restore. See [decision 029](design_logs/029-recovery-review-home.md).
+
 ## Backend Architecture
 
 ### Current release scope

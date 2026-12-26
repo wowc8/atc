@@ -23,11 +23,23 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 MARKER = ".atc-review.json"
+INCOMPLETE = ".atc-staging-incomplete.json"
+
+
+def staging_reservation(home: Path) -> Path:
+    return home.parent / (".atc-stage-" + home.name + ".json")
+
+
+def guard_incomplete(home: Path) -> None:
+    # Parent reservation closes the mkdir -> first-marker crash window.
+    if os.path.lexists(home / INCOMPLETE) or os.path.lexists(staging_reservation(home)):
+        raise ValueError("Incomplete offline staging home; normal startup prohibited")
 
 
 def review_home() -> Path | None:
     """Check before settings; explicit homes must exist, including on restart."""
     home = Path(os.environ.get("ATC_HOME", os.getcwd())).absolute()
+    guard_incomplete(home)
     if not home.is_dir():
         raise ValueError("ATC_HOME must be an existing directory")
     marker = home / MARKER
@@ -134,12 +146,14 @@ def _inventory(home: Path) -> dict[str, Any]:
 
 def create_review_app(home: Path) -> FastAPI:
     """Separate allowlisted app: no normal routers, settings, hub or runtime state."""
+    guard_incomplete(home)
     identity = _marker(home)
     boot_id = str(uuid4())
     report: dict[str, Any] = {}
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        guard_incomplete(home)
         if _marker(home) != identity:
             raise ValueError("Review marker changed during startup")
         report.update(await asyncio.to_thread(_inventory, home))
