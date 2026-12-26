@@ -22,12 +22,36 @@ export async function openRecoveryInventory(home: string, confirmed: boolean) {
 }
 
 export function RecoveryActivation({ home }: { home: string }) {
-  const [confirmed, setConfirmed] = useState(false);
+  // Read-only IPC/preservation accepted in feedback-restore-webview-latest.md.
+  // This enables inventory review only, never restore activation or agent resume.
+  return <RecoveryReviewControls home={home} accepted={true} />;
+}
+
+export function RecoveryReviewControls({
+  home,
+  accepted,
+}: {
+  home: string;
+  accepted: boolean;
+}) {
+  const [confirmedHome, setConfirmedHome] = useState<string | null>(null);
+  const confirmed = confirmedHome === home;
+  const [openedHome, setOpenedHome] = useState<string | null>(null);
+  const [closedHome, setClosedHome] = useState<string | null>(null);
   const open = useMutation({
-    mutationFn: () => openRecoveryInventory(home, confirmed),
+    mutationFn: (request: { home: string; confirmed: boolean }) =>
+      openRecoveryInventory(request.home, request.confirmed),
+    onSuccess: (_inventory, request) => setOpenedHome(request.home),
   });
-  // Source command is implemented; packaged descriptor inheritance/trust remains unaccepted.
-  const accepted = false;
+  const close = useMutation({
+    mutationFn: () => invoke<void>("recovery_review_close"),
+    onSuccess: () => {
+      setClosedHome(openedHome);
+      setOpenedHome(null);
+      open.reset();
+    },
+  });
+  const busy = open.isPending || close.isPending;
   return (
     <section aria-label="Recovery activation">
       <p>
@@ -38,22 +62,40 @@ export function RecoveryActivation({ home }: { home: string }) {
         <input
           type="checkbox"
           checked={confirmed}
-          onChange={(e) => setConfirmed(e.target.checked)}
+          disabled={busy || openedHome !== null}
+          onChange={(e) => setConfirmedHome(e.target.checked ? home : null)}
         />
         I confirm opening {home} for read-only recovery review.
       </label>
       <button
-        disabled={!isTauri() || !accepted || !confirmed || open.isPending}
-        onClick={() => open.mutate()}
+        disabled={
+          !isTauri() || !accepted || !confirmed || busy || openedHome !== null
+        }
+        onClick={() => {
+          close.reset();
+          open.mutate({ home, confirmed });
+        }}
       >
-        Open restricted recovery review
+        {closedHome === home
+          ? "Reopen restricted recovery review"
+          : "Open restricted recovery review"}
       </button>
+      {openedHome && (
+        <button disabled={busy} onClick={() => close.mutate()}>
+          Close restricted recovery review
+        </button>
+      )}
       <p role="status">
-        Packaged review activation is gated pending native sidecar acceptance.
+        {!accepted
+          ? "Packaged review activation is gated pending native sidecar acceptance."
+          : openedHome
+            ? `Restricted review open: ${openedHome}`
+            : "Restricted review closed."}
         The prepared home and persistent review marker are preserved.
       </p>
       {open.error && <p role="alert">{String(open.error)}</p>}
-      {open.data && (
+      {close.error && <p role="alert">{String(close.error)}</p>}
+      {openedHome && open.data && (
         <details open>
           <summary>Recovery inventory</summary>
           <pre>{JSON.stringify(open.data, null, 2)}</pre>

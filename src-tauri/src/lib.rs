@@ -159,7 +159,34 @@ pub fn run() {
                 recovery_review_open,
                 recovery_review_close
             ])
+            .on_menu_event(|handle, event| {
+                if event.id().as_ref() == "atc-awaited-quit" {
+                    // Route menu and Cmd-Q through the preventable ExitRequested path.
+                    handle.exit(0);
+                }
+            })
             .setup(|app| {
+                #[cfg(target_os = "macos")]
+                {
+                    use tauri::menu::{Menu, MenuItem, MenuItemKind};
+                    // Muda's predefined macOS Quit calls NSApplication terminate:
+                    // directly, bypassing the awaited Tauri exit handshake.
+                    let menu = Menu::default(app.handle())?;
+                    for top in menu.items()? {
+                        if let MenuItemKind::Submenu(submenu) = top {
+                            for (index, item) in submenu.items()?.into_iter().enumerate() {
+                                if let MenuItemKind::Predefined(predefined) = item {
+                                    if predefined.text()?.starts_with("Quit ") {
+                                        submenu.remove_at(index)?;
+                                        let quit = MenuItem::with_id(app, "atc-awaited-quit", "Quit ATC", true, Some("CmdOrCtrl+Q"))?;
+                                        submenu.insert(&quit, index)?;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    app.set_menu(menu)?;
+                }
                 #[cfg(desktop)]
                 {
                     app.handle().plugin(tauri_plugin_process::init())?;
