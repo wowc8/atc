@@ -42,6 +42,11 @@ pub(super) fn verify(parent: &Path, expected: &[u8]) -> Result<Vec<(Vec<u8>, u32
             let name = entry["name"]
                 .as_str()
                 .ok_or_else(|| io::Error::other("name"))?;
+            if entry["kind"] == "macos_appbundle" {
+                super::bundle_checkpoint::verify(&directory.join(name), &entry["graph"])?;
+                verified.push((Vec::new(), 0));
+                continue;
+            }
             let (bytes, mode) = read(&directory.join(name))?;
             if entry["bytes"] != bytes.len() as u64
                 || entry["sha256"] != digest(&bytes)

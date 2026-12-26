@@ -7,10 +7,43 @@ use std::{
 
 #[test]
 fn actual_execute_success_and_stopped_candidate_rollback() {
-    for fault in [false, true] {
-        let home = std::env::temp_dir().join(format!("atc-finish-{}-{fault}", std::process::id()));
+    for (fault, bundled) in [(false, false), (true, false), (true, true)] {
+        let bundle_resource = "Contents/Resources/data";
+        let home = std::env::temp_dir().join(format!(
+            "atc-finish-{}-{fault}-{bundled}",
+            std::process::id()
+        ));
         fs::create_dir(&home).unwrap();
         let home = home.canonicalize().unwrap();
+        let bundle = home.join("Fixture.app");
+        if bundled {
+            fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            fs::create_dir_all(bundle.join("Contents/Resources")).unwrap();
+            fs::write(bundle.join(bundle_resource), b"original signed resource").unwrap();
+            fs::write(bundle.join("Contents/Info.plist"), b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>Fixture</string><key>CFBundleIdentifier</key><string>test.atc.fixture</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>").unwrap();
+            let c = home.join("fixture.c");
+            fs::write(&c, b"int main(void) { return 0; }").unwrap();
+            assert!(Command::new("/usr/bin/clang")
+                .arg(&c)
+                .arg("-o")
+                .arg(bundle.join("Contents/MacOS/Fixture"))
+                .status()
+                .unwrap()
+                .success());
+            // Synthetic ad-hoc only; NOT Developer ID/distribution trust.
+            assert!(Command::new("/usr/bin/codesign")
+                .args(["--force", "--sign", "-"])
+                .arg(&bundle)
+                .status()
+                .unwrap()
+                .success());
+            assert!(Command::new("/usr/bin/codesign")
+                .args(["--verify", "--deep", "--strict"])
+                .arg(&bundle)
+                .status()
+                .unwrap()
+                .success());
+        }
         fs::create_dir(home.join(".atc")).unwrap();
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -26,6 +59,7 @@ fn actual_execute_success_and_stopped_candidate_rollback() {
         let config = home.join("config.yaml");
         fs::write(&payload, b"exact old executable\0bytes").unwrap();
         fs::write(&config, b"exact old config\n").unwrap();
+
         let mut adapter = NativeAdapter::provision_owned_journaled(
             Generation(7),
             home.join(".atc/maintenance-intent.json"),
@@ -74,13 +108,17 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
         // Establish real backend startup before Lifecycle reserves intent.
         adapter.fence(Generation(7)).unwrap();
         let mut lifecycle = Lifecycle::new(Generation(7));
+        if bundled {
+            // Select the synthetic native source before execution (test-only binding).
+            adapter.checkpoint_sources.as_mut().unwrap().0 = bundle.clone();
+        }
         let result = lifecycle.execute(&mut adapter,Purpose::RestoreActivation,|| {
+            if bundled { fs::write(bundle.join(bundle_resource), b"mutated resource bytes!!").unwrap(); }
             fs::write(&payload,b"replacement payload").unwrap();
             fs::write(&config,b"replacement config").unwrap();
             let database = home.join("atc.db");
             let saved = home.join(".atc/native-checkpoint/database");
             assert_eq!(fs::read(&database).unwrap(),fs::read(&saved).unwrap());
-            // Deliberate byte damage is restored before rollback's real review startup.
             if fault {
                 let mutation = Command::new("python3").args(["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"PRAGMA application_id=123\"); c.commit(); c.close()"]).arg(&database).output().unwrap();
                 assert!(mutation.status.success());
@@ -96,7 +134,21 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
         let generation = if fault {
             assert_eq!(result.unwrap_err().rolled_back, true);
             assert_eq!(lifecycle.phase(), Phase::RolledBack);
-            assert_eq!(fs::read(&payload).unwrap(), b"exact old executable\0bytes");
+            if bundled {
+                assert_eq!(
+                    fs::read(bundle.join(bundle_resource)).unwrap(),
+                    b"original signed resource"
+                );
+                assert!(Command::new("/usr/bin/codesign")
+                    .args(["--verify", "--deep", "--strict"])
+                    .arg(&bundle)
+                    .status()
+                    .unwrap()
+                    .success());
+                assert!(bundle.with_extension("atc-restore-pending").exists());
+            } else {
+                assert_eq!(fs::read(&payload).unwrap(), b"exact old executable\0bytes");
+            }
             assert_eq!(fs::read(&config).unwrap(), b"exact old config\n");
             assert_eq!(
                 fs::read(home.join("atc.db")).unwrap(),
@@ -180,6 +232,7 @@ fn checkpoint_corruption_refuses_before_first_restore_write() {
         let config = home.join("config.yaml");
         fs::write(&payload, b"exact old executable\0bytes").unwrap();
         fs::write(&config, b"exact old config\n").unwrap();
+
         let mut adapter = NativeAdapter::provision_owned_journaled(
             Generation(7),
             home.join(".atc/maintenance-intent.json"),

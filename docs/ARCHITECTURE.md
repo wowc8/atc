@@ -77,6 +77,11 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Draft bundle graph preservation now supplements the regular-file recovery path;
+see [bundle checkpoint evidence and acceptance gaps](../evidence/feedback-bundle-checkpoint.md).
+It supports internal versioned-framework links and staged atomic bundle exchange,
+but does not yet authorize updater enablement or replace the confirmed preflight gate.
+
 Restricted retained-owner finish and verified stopped-candidate single-file
 rollback are described in [decision 039](design_logs/039-restricted-transaction-finish.md).
 They retain recovery blockers and do not enable normal-runtime resume or crash replay.

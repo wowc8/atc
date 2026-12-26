@@ -95,7 +95,7 @@ impl NativeAdapter {
     }
 
     /// Trusted native paths only; not an IPC or caller-provided install surface.
-    /// Single-file sidecar payloads only: app bundles require a separate checkpoint.
+    /// Regular sidecar files or macOS signed appbundle graphs; no path-reading IPC.
     pub fn bind_checkpoint_sources(
         &mut self,
         payload: std::path::PathBuf,
@@ -412,6 +412,7 @@ impl Backend for NativeAdapter {
             database,
             &identity,
         )?);
+        checkpoint_integrity::verify(parent, self.checkpoint_record.as_deref().unwrap())?;
         transaction_files::phase(parent, "checkpointed_before_mutation")
     }
     fn start_paused(&mut self, generation: Generation) -> Result<(), &'static str> {
@@ -542,7 +543,22 @@ impl Backend for NativeAdapter {
             }
         }
         transaction_files::phase(parent, "rollback_restoring")?;
-        checkpoint_integrity::restore_set(&verified, &[payload, config, database])?;
+        let manifest: serde_json::Value =
+            serde_json::from_slice(self.checkpoint_record.as_deref().unwrap())
+                .map_err(|_| "rollback_checkpoint_invalid")?;
+        if manifest["entries"][0]["kind"] == "macos_appbundle" {
+            let staged = bundle_checkpoint::stage(
+                &parent.join("native-checkpoint/payload"),
+                payload,
+                &manifest["entries"][0]["graph"],
+            )
+            .map_err(|_| "rollback_checkpoint_invalid")?;
+            checkpoint_integrity::restore_set(&verified[1..], &[config, database])?;
+            bundle_checkpoint::commit(&staged, payload)
+                .map_err(|_| "transaction_restore_uncertain")?;
+        } else {
+            checkpoint_integrity::restore_set(&verified, &[payload, config, database])?;
+        }
         paused_candidate::retire_marker(
             parent.parent().unwrap(),
             self.current.0 + 1,
@@ -587,6 +603,9 @@ impl Backend for NativeAdapter {
 #[cfg(unix)]
 #[path = "paused_candidate.rs"]
 mod paused_candidate;
+
+#[path = "bundle_checkpoint.rs"]
+mod bundle_checkpoint;
 
 #[path = "payload_checkpoint.rs"]
 mod payload_checkpoint;

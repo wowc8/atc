@@ -127,7 +127,7 @@ pub fn run() {
                         let command = app
                             .shell()
                             .sidecar("atc-server")?
-                            .current_dir(home)
+                            .current_dir(&home)
                             // PyInstaller's bootloader has a worker child; own the
                             // group so normal app exit does not leave that listener.
                             .set_process_group(true);
@@ -155,7 +155,24 @@ pub fn run() {
                             };
                         #[cfg(unix)]
                         {
-                            let executable = std::env::current_exe()?;
+                            let executable = tauri::utils::platform::current_exe()?;
+                            #[cfg(target_os = "macos")]
+                            {
+                                let bundle = tauri_plugin_updater::extract_path_from_executable(
+                                    &executable,
+                                )?;
+                                if bundle.extension().is_some_and(|e| e == "app")
+                                    && executable.parent()
+                                        == Some(bundle.join("Contents/MacOS").as_path())
+                                {
+                                    adapter
+                                        .bind_checkpoint_sources(
+                                            bundle.canonicalize()?,
+                                            home.join("config.yaml"),
+                                        )
+                                        .map_err(std::io::Error::other)?;
+                                }
+                            }
                             let selected = executable
                                 .parent()
                                 .ok_or_else(|| std::io::Error::other("sidecar_parent_missing"))?
