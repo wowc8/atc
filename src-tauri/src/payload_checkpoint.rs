@@ -54,6 +54,12 @@ pub(super) fn save_complete(
             (config, "config.yaml"),
             (database, "database"),
         ] {
+            #[cfg(target_os = "macos")]
+            if name == "payload" && fs::symlink_metadata(source)?.is_dir() {
+                let graph = super::bundle_checkpoint::save(source, &directory.join(name))?;
+                entries.push(serde_json::json!({"name":name,"source":source,"kind":"macos_appbundle","graph":graph}));
+                continue;
+            }
             let mut options = OpenOptions::new();
             options.read(true);
             #[cfg(unix)]
@@ -108,7 +114,7 @@ pub(super) fn save_complete(
             "purpose": if purpose == Purpose::RestoreActivation { "restore_activation" } else { "signed_update" },
             "mode": if purpose == Purpose::RestoreActivation { "review" } else { "paused" },
             "activation_allowed": false, "entries": entries,
-            "scope": "single_file_payload_config_closed_database",
+            "scope": if entries.iter().any(|e| e["kind"] == "macos_appbundle") { "macos_appbundle_config_closed_database" } else { "single_file_payload_config_closed_database" },
             "home": parent.parent(), "transaction": identity
         }))?;
         let mut options = OpenOptions::new();
@@ -121,10 +127,11 @@ pub(super) fn save_complete(
         let mut marker = options.open(directory.join("complete.pending"))?;
         marker.write_all(&bytes)?;
         marker.sync_all()?;
-        fs::rename(
+        fs::hard_link(
             directory.join("complete.pending"),
             directory.join("complete.json"),
         )?;
+        fs::remove_file(directory.join("complete.pending"))?;
         File::open(&directory)?.sync_all()?;
         File::open(parent)?.sync_all()?;
         Ok(bytes)
