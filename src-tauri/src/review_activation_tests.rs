@@ -59,7 +59,14 @@ with sqlite3.connect(h/'atc.db') as db:
             Command::new("python3").args(["-c", "import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"]).arg(base.join(".atc-backend-staged.lock")).status().unwrap().success()
         };
         assert!(!probe(), "competing process acquired active destination");
-        assert!(session.inventory().unwrap().contains("activation_allowed"));
+        let inventory = session.inventory().unwrap();
+        let decoded = serde_json::to_value(inventory).unwrap();
+        assert_eq!(decoded["activation_allowed"], false);
+        assert_eq!(decoded["schema"], "supported_exact_schema");
+        assert!(decoded["projects"].is_array());
+        assert!(decoded["context"].is_array());
+        assert!(!decoded.to_string().contains("HTTP/1.1"));
+        assert!(!decoded.to_string().contains("http_capability"));
         assert!(ReviewSession::open(&program, &args, &source, &home, Generation(3)).is_err());
         session.close().unwrap();
         drop(session);

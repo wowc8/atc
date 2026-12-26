@@ -1,0 +1,7 @@
+# 044 — Restricted review teardown and inventory contract
+
+A reaped Child's cached PID is not signal authority. Forced teardown checks the exclusively owned Child before signaling. Only an unreaped child whose OS group equals its positive PID and differs from the desktop group can anchor a group kill. Exit between observation and signal remains safe because an unreaped zombie reserves its PID; this depends on exclusive child reaping (no external SIGCHLD reaper). A reaped child's group may only be observed for absence, never signaled. Surviving descendants cause bounded refusal and retained destination ownership. Uncertain Drop retains the duplicated lease for application lifetime, not durable crash recovery.
+
+Native inventory now returns a serialized typed object, not raw HTTP. The restricted HTTP/1.1 parser requires 200, unique bounded Content-Length, application/json, no transfer encoding, exact body length/EOF, 16KiB headers and 4MiB body under one two-second read deadline. Invalid responses expose only static errors. Headers, bearer capabilities and arbitrary error bodies are never returned. Native and frontend use the decoded inventory contract; the real archive/mapping/staging/session test validates its shape. Packaged acceptance and UI enablement remain blocked.
+
+Main PR384 merge 8a2fd2f9e2ba6f8cfc8ee7f96d0e34350e76221b is integrated by normal branch merge, not cherry-pick. No PR merge or production enablement is authorized.

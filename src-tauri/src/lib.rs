@@ -10,7 +10,7 @@ async fn recovery_review_open(
     app: tauri::AppHandle,
     home: String,
     confirmed: bool,
-) -> Result<String, String> {
+) -> Result<native_adapter::paused_candidate::inventory::ReviewInventory, String> {
     if !confirmed {
         return Err("explicit_confirmation_required".into());
     }

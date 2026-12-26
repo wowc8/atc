@@ -13,9 +13,48 @@ use std::{
 fn invalid() -> io::Error {
     io::Error::other("unsupported or changed bundle graph")
 }
+const MAX_NODES: usize = 100_000;
+const MAX_DEPTH: usize = 128;
+const MAX_GRAPH_BYTES: usize = 64 * 1024 * 1024;
+fn charge(used: &mut usize, amount: usize, limit: usize) -> io::Result<()> {
+    *used = used.checked_add(amount).ok_or_else(invalid)?;
+    if *used > limit {
+        return Err(invalid());
+    }
+    Ok(())
+}
+/// Flat deterministic preorder; links are leaves. Charge discovered nodes before
+/// retaining children, not after collecting an unbounded directory listing.
+fn paths(
+    root: &Path,
+    node_limit: usize,
+    depth_limit: usize,
+) -> io::Result<Vec<std::path::PathBuf>> {
+    let mut pending = vec![(root.to_path_buf(), 0usize)];
+    let mut out = Vec::new();
+    let mut nodes = 0;
+    charge(&mut nodes, 1, node_limit)?;
+    while let Some((path, depth)) = pending.pop() {
+        if fs::symlink_metadata(&path)?.is_dir() {
+            let mut children = Vec::new();
+            for entry in fs::read_dir(&path)? {
+                let entry = entry?;
+                if depth >= depth_limit {
+                    return Err(invalid());
+                }
+                charge(&mut nodes, 1, node_limit)?;
+                children.push(entry.path());
+            }
+            children.sort();
+            pending.extend(children.into_iter().rev().map(|p| (p, depth + 1)));
+        }
+        out.push(path);
+    }
+    Ok(out)
+}
 // Native read-only, no-follow metadata; no human-readable command output parsing.
 #[cfg(target_os = "macos")]
-fn metadata(path: &Path) -> io::Result<Value> {
+fn metadata(path: &Path, budget: &mut usize) -> io::Result<Value> {
     use std::os::unix::ffi::OsStrExt;
     let p = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| invalid())?;
     const LIMIT: usize = 16 * 1024 * 1024;
@@ -24,6 +63,7 @@ fn metadata(path: &Path) -> io::Result<Value> {
     if size < 0 || size as usize > LIMIT {
         return Err(invalid());
     }
+    charge(budget, size as usize, MAX_GRAPH_BYTES)?;
     let mut names = vec![0u8; size as usize];
     if unsafe {
         libc::listxattr(
@@ -57,6 +97,7 @@ fn metadata(path: &Path) -> io::Result<Value> {
         if total > LIMIT {
             return Err(invalid());
         }
+        charge(budget, size as usize, MAX_GRAPH_BYTES)?;
         let mut bytes = vec![0u8; size as usize];
         if unsafe {
             libc::getxattr(
@@ -101,8 +142,8 @@ fn metadata(path: &Path) -> io::Result<Value> {
     let result = if len < 0 || len as usize > LIMIT {
         Err(invalid())
     } else {
-        Ok(
-            json!({"acl":unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) },"xattrs":attrs}),
+        charge(budget, len as usize, MAX_GRAPH_BYTES).map(|()|
+            json!({"acl":unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) },"xattrs":attrs})
         )
     };
     unsafe {
@@ -111,7 +152,7 @@ fn metadata(path: &Path) -> io::Result<Value> {
     result
 }
 #[cfg(not(target_os = "macos"))]
-fn metadata(_: &Path) -> io::Result<Value> {
+fn metadata(_: &Path, _: &mut usize) -> io::Result<Value> {
     Err(invalid())
 }
 fn signature(root: &Path) -> io::Result<()> {
@@ -128,11 +169,17 @@ fn signature(root: &Path) -> io::Result<()> {
 }
 /// Enumerate real directories without traversing links; accept relative links resolving
 /// inside this exact bundle, including Versions/Current and framework facade links.
+/// Iterative DFS to avoid stack overflow on deep directory trees.
 fn graph(root: &Path) -> io::Result<Value> {
     if root.canonicalize()? != root || !fs::symlink_metadata(root)?.is_dir() {
         return Err(invalid());
     }
-    fn walk(root: &Path, path: &Path, out: &mut Vec<Value>) -> io::Result<()> {
+    fn process_entry(
+        root: &Path,
+        path: &Path,
+        out: &mut Vec<Value>,
+        budget: &mut usize,
+    ) -> io::Result<()> {
         let m = fs::symlink_metadata(path)?;
         if m.mode() & 0o7000 != 0 {
             return Err(invalid());
@@ -187,26 +234,29 @@ fn graph(root: &Path) -> io::Result<Value> {
         } else {
             return Err(invalid());
         }
-        entry["metadata"] = metadata(path)?;
+        entry["metadata"] = metadata(path, budget)?;
         #[cfg(target_os = "macos")]
         {
             entry["flags"] = json!(m.st_flags());
         }
         out.push(entry);
-        if m.is_dir() {
-            let mut children = fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
-            children.sort_by_key(|e| e.file_name());
-            for child in children {
-                walk(root, &child.path(), out)?;
-            }
-        }
         Ok(())
     }
     let mut entries = Vec::new();
-    walk(root, root, &mut entries)?;
-    Ok(json!(entries))
+    let mut bytes = 0usize;
+    let mut metadata_bytes = 0usize;
+    for current in paths(root, MAX_NODES, MAX_DEPTH)? {
+        process_entry(root, &current, &mut entries, &mut metadata_bytes)?;
+        charge(
+            &mut bytes,
+            serde_json::to_vec(entries.last().ok_or_else(invalid)?)?.len(),
+            MAX_GRAPH_BYTES,
+        )?;
+    }
+    Ok(Value::Array(entries))
 }
 fn copy(source: &Path, target: &Path) -> io::Result<()> {
+    let source_paths = paths(source, MAX_NODES, MAX_DEPTH)?;
     // Exclusive reservation: never let ditto merge into a pre-existing graph.
     fs::create_dir(target)?;
     if !Command::new("/usr/bin/ditto")
@@ -221,11 +271,6 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     }
     fn sync(path: &Path) -> io::Result<()> {
         let m = fs::symlink_metadata(path)?;
-        if m.is_dir() {
-            for e in fs::read_dir(path)? {
-                sync(&e?.path())?;
-            }
-        }
         if !m.file_type().is_symlink() {
             File::open(path)?.sync_all()?;
         }
@@ -236,12 +281,7 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     fn times(source: &Path, target: &Path) -> io::Result<()> {
         use std::os::unix::ffi::OsStrExt;
         let m = fs::symlink_metadata(source)?;
-        if m.is_dir() {
-            for e in fs::read_dir(source)? {
-                let e = e?;
-                times(&e.path(), &target.join(e.file_name()))?;
-            }
-        }
+
         let p = std::ffi::CString::new(target.as_os_str().as_bytes()).map_err(|_| invalid())?;
         let t = [
             libc::timespec {
@@ -266,8 +306,15 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
         }
         Ok(())
     }
-    times(source, target)?;
-    sync(target)?;
+    for path in source_paths.iter().rev() {
+        times(
+            path,
+            &target.join(path.strip_prefix(source).map_err(|_| invalid())?),
+        )?;
+    }
+    for path in paths(target, MAX_NODES, MAX_DEPTH)?.iter().rev() {
+        sync(path)?;
+    }
     File::open(target.parent().ok_or_else(invalid)?)?.sync_all()
 }
 pub(super) fn save(source: &Path, target: &Path) -> io::Result<Value> {
@@ -334,6 +381,96 @@ mod tests {
         ));
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
+    }
+    #[test]
+    fn resource_caps_fail_closed() {
+        let p = fixture();
+        fs::create_dir(p.join("a")).unwrap();
+        fs::write(p.join("a/file"), b"resource").unwrap();
+        assert_eq!(paths(&p, 3, 2).unwrap().len(), 3);
+        assert!(paths(&p, 2, 2).is_err());
+        assert!(paths(&p, 3, 1).is_err());
+        let mut used = MAX_GRAPH_BYTES - 1;
+        charge(&mut used, 1, MAX_GRAPH_BYTES).unwrap();
+        assert!(charge(&mut used, 1, MAX_GRAPH_BYTES).is_err());
+        let mut overflow = usize::MAX;
+        assert!(charge(&mut overflow, 1, usize::MAX).is_err());
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "test.atc.cap", "value"])
+            .arg(p.join("a/file"))
+            .status()
+            .unwrap()
+            .success());
+        let mut full = MAX_GRAPH_BYTES;
+        assert!(metadata(&p.join("a/file"), &mut full).is_err());
+        let mut deep = p.join("deep");
+        for _ in 0..MAX_DEPTH {
+            deep = deep.join("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        assert!(graph(&p).is_err());
+        assert!(copy(&p, &p.with_extension("refused")).is_err());
+        assert!(!p.with_extension("refused").exists());
+        fs::remove_dir_all(p).unwrap();
+    }
+    #[test]
+    fn signed_deep_save_subprocess() {
+        const CHILD: &str = "ATC_DEEP_BUNDLE_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "native_adapter::bundle_checkpoint::tests::signed_deep_save_subprocess",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "child {:?}: {} {}",
+                output.status,
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        }
+        let p = fixture();
+        let app = p.join("Deep.app");
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), b"<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>Deep</string><key>CFBundleIdentifier</key><string>test.atc.deep</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>").unwrap();
+        assert!(Command::new("/usr/bin/clang")
+            .args(["-x", "c", "-", "-o"])
+            .arg(app.join("Contents/MacOS/Deep"))
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .map(|mut c| {
+                use std::io::Write;
+                c.stdin
+                    .take()
+                    .unwrap()
+                    .write_all(b"int main(void){return 0;}")
+                    .unwrap();
+                c.wait().unwrap().success()
+            })
+            .unwrap());
+        let mut deep = app.join("Contents/Resources");
+        for _ in 0..48 {
+            deep = deep.join("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("resource"), b"signed deep resource").unwrap();
+        assert!(Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&app)
+            .status()
+            .unwrap()
+            .success());
+        signature(&app).unwrap();
+        let expected = save(&app, &p.join("Saved.app")).unwrap();
+        verify(&p.join("Saved.app"), &expected).unwrap();
+        fs::remove_dir_all(p).unwrap();
     }
     #[test]
     fn metadata_damage_links_and_large_file_bound() {

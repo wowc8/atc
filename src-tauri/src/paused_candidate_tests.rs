@@ -43,7 +43,7 @@ if mode=='foreignready':
 if mode=='dead':
  if os.fork():
   time.sleep(.1); os._exit(0)
- time.sleep(.4); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(.8); s.close(); os._exit(0)
+ time.sleep(.4); s.sendall(json.dumps(e).encode()+b'\n'); time.sleep(3); s.close(); os._exit(0)
 elif mode=='trickle':
  s.sendall(json.dumps(e).encode()+b'\n')
  s.recv(4096)
@@ -73,8 +73,17 @@ elif mode=='trickle':
             Some(libc::ECHILD)
         );
         assert!(candidate.child.try_wait().unwrap().unwrap().success());
-        // Let the finite socket holder exit before removing its disposable home.
-        std::thread::sleep(Duration::from_millis(900));
+        // A cached, reaped Child conveys NO authority to signal its old number.
+        // The original implementation killed this surviving descendant here.
+        assert_eq!(
+            candidate.terminate_verified(),
+            Err("candidate_group_uncertain_lease_retained")
+        );
+        assert_eq!(unsafe { libc::kill(-(candidate.child.id() as i32), 0) }, 0);
+        assert!(candidate.retained_lease.is_some());
+        // Retry must also refuse rather than signaling on Drop/second teardown.
+        // Let this finite descendant exit naturally before final verification.
+        std::thread::sleep(Duration::from_millis(1200));
     } else if mode == "trickle" {
         assert!(ready.is_ok());
         let now = Instant::now();
