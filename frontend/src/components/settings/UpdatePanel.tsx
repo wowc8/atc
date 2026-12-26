@@ -39,6 +39,13 @@ export function UpdatePanel() {
         onInstall={() => void updater.downloadAndInstall()}
       />
       <p>{updater.installBlocker}</p>
+      <button className="btn" disabled={!updater.version} onClick={() => void updater.prepareSignedUpdate()}>
+        Prepare signed update (no install)
+      </button>
+      <button className="btn" disabled={!updater.version} onClick={() => void updater.cancelSignedUpdate()}>
+        Discard signed candidate
+      </button>
+      <p aria-live="polite">{updater.signedState}</p>
       <p>ATC will not install updates or restart automatically.</p>
     </section>
   );

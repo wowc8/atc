@@ -7,7 +7,12 @@ use std::{
 
 #[test]
 fn actual_execute_success_and_stopped_candidate_rollback() {
-    for (fault, bundled) in [(false, false), (true, false), (true, true)] {
+    for (fault, bundled, install_fault) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (true, true, true),
+    ] {
         let bundle_resource = "Contents/Resources/data";
         let home = std::env::temp_dir().join(format!(
             "atc-finish-{}-{fault}-{bundled}",
@@ -112,7 +117,12 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             // Select the synthetic native source before execution (test-only binding).
             adapter.checkpoint_sources.as_mut().unwrap().0 = bundle.clone();
         }
-        let result = lifecycle.execute(&mut adapter,Purpose::RestoreActivation,|| {
+        let purpose = if install_fault {
+            Purpose::SignedUpdate
+        } else {
+            Purpose::RestoreActivation
+        };
+        let result = lifecycle.execute(&mut adapter,purpose,|| {
             if bundled { fs::write(bundle.join(bundle_resource), b"mutated resource bytes!!").unwrap(); }
             fs::write(&payload,b"replacement payload").unwrap();
             fs::write(&config,b"replacement config").unwrap();
@@ -123,7 +133,7 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
                 let mutation = Command::new("python3").args(["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"PRAGMA application_id=123\"); c.commit(); c.close()"]).arg(&database).output().unwrap();
                 assert!(mutation.status.success());
             }
-            Ok(())
+            if install_fault { Err("signed_install_failed") } else { Ok(()) }
         });
         let output = child.wait_with_output().unwrap();
         assert!(

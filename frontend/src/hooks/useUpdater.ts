@@ -3,6 +3,7 @@ import {
   createElement,
   useContext,
   useState,
+  useRef,
   type ReactNode,
 } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -33,6 +34,9 @@ export interface UseUpdaterReturn {
   checkForUpdates: () => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   dismissUpdate: () => void;
+  signedState: string;
+  prepareSignedUpdate: () => Promise<void>;
+  cancelSignedUpdate: () => Promise<void>;
 }
 interface UpdaterAvailability {
   available: boolean;
@@ -41,7 +45,7 @@ interface UpdaterAvailability {
   channel: "stable" | "prerelease";
 }
 export const UPDATER_UNAVAILABLE =
-  "Installation is unavailable: this build has no updater signing key or signed release feed. Restart coordination is not enabled.";
+  "Installation is unavailable: signed-fixture acceptance and installed-app lifecycle validation are pending.";
 const UpdaterContext = createContext<UseUpdaterReturn | null>(null);
 
 /** One shell-owned controller shared by Settings and the banner. No automatic
@@ -50,6 +54,32 @@ function useUpdaterController(): UseUpdaterReturn {
   const desktop =
     typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const [dismissed, setDismissed] = useState(false);
+  const [signedState, setSignedState] = useState("Not prepared");
+  const signedEpoch = useRef(0);
+  const prepareSignedUpdate = async () => {
+    const epoch = ++signedEpoch.current;
+    setSignedState("Downloading and verifying signature; backend remains running…");
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      const result = await invoke<{version: string | null; state: string}>("updater_prepare");
+      if (epoch !== signedEpoch.current) return;
+      setSignedState(result.state === "verified"
+        ? `Signature verified for ${result.version}. Installation awaits signed-fixture acceptance; nothing installed.`
+        : "No newer signed update on this channel.");
+    } catch {
+      if (epoch === signedEpoch.current) setSignedState("Signed update unavailable or signature verification failed. Nothing installed.");
+    }
+  };
+  const cancelSignedUpdate = async () => {
+    ++signedEpoch.current;
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("updater_cancel");
+      setSignedState("Cancelled. Candidate discarded; backend and files unchanged.");
+    } catch {
+      setSignedState("Cancellation could not be confirmed. Nothing installed by this build.");
+    }
+  };
   const [attemptedInstall, setAttemptedInstall] = useState(false);
   const native = useQuery({
     queryKey: ["updater", "native"],
@@ -117,6 +147,9 @@ function useUpdaterController(): UseUpdaterReturn {
     downloadAndInstall: async () => {
       setAttemptedInstall(true);
     },
+    signedState,
+    prepareSignedUpdate,
+    cancelSignedUpdate,
     dismissUpdate: () => setDismissed(true),
   };
 }

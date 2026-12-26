@@ -77,6 +77,12 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Signed updater preparation now retains the exact Tauri Update object and verified
+bytes in native custody, with epoch-based discard and a source-gated final lifecycle
+install seam. No installation or shell restart is enabled; see the
+[bounded updater activation report](../evidence/feedback-updater-activation.md)
+for precise acceptance gaps.
+
 PR385 staged-review corrections stream receipt verification and retain a duplicated
 canonical destination lease until exact-child reaping and group absence. Uncertain
 Drop deliberately retains the descriptor for application lifetime; this is not
