@@ -1,0 +1,2 @@
+3642ce22b8dd2d9d57d789337c27178cc03724edded922053964ac7b8143d96d  src-tauri/target/debug/atc
+a5c7a26f89a4c777c56ca400f7edd6c1a37c07d4f6812189c28685d338173663  src-tauri/target/debug/atc-server
