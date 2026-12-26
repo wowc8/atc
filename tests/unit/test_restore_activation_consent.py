@@ -139,3 +139,168 @@ async def test_interrupted_publication_retains_blocker(source, disposable_home, 
     with pytest.raises(ValueError, match="activation.*pending"):
         review_home()
     assert (destination / activation.PENDING).read_bytes() == b'{"partial":'
+
+
+@pytest.mark.parametrize("kind", ["partial", "directory", "symlink", "io"])
+@pytest.mark.parametrize("starter", ["public", "internal", "review", "private_review"])
+def test_pending_guard_matrix(tmp_path, monkeypatch, kind, starter):
+    from atc.api.app import _create_app, create_app
+    from atc.backup.activation import PENDING
+    from atc.backup.review import _create_review_app, create_review_app
+
+    monkeypatch.setenv("ATC_HOME", str(tmp_path))
+    pending = tmp_path / PENDING
+    if kind == "partial":
+        pending.write_bytes(b"{")
+    elif kind == "directory":
+        pending.mkdir()
+    elif kind == "symlink":
+        pending.symlink_to(tmp_path / "absent")
+    else:
+        original = Path.lstat
+
+        def uncertain(path, *args, **kwargs):
+            if path == pending:
+                raise OSError("injected uncertain pending lookup")
+            return original(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "lstat", uncertain)
+    starters = {
+        "public": create_app,
+        "internal": _create_app,
+        "review": lambda: create_review_app(tmp_path),
+        "private_review": lambda: _create_review_app(tmp_path),
+    }
+    with pytest.raises(ValueError, match="activation.*pending"):
+        starters[starter]()
+    # Failed construction must release the destination lease.
+    from atc.core.home_ownership import HomeLease
+
+    HomeLease(tmp_path).close()
+
+
+async def test_simultaneous_prepare_has_one_owner(source, disposable_home):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from atc.backup.activation import PENDING, activation_plan, prepare_activation
+    from atc.core.home_ownership import HomeLease
+
+    destination = Path((await staged(source))["home"])
+    document = activation_plan(destination)
+    before = {p.name: p.read_bytes() for p in destination.iterdir()}
+    barrier = Barrier(2)
+
+    def prepare():
+        barrier.wait(timeout=5)
+        try:
+            return prepare_activation(destination, document)
+        except BlockingIOError:
+            return None
+        except ValueError as exc:
+            assert "activation transition pending" in str(exc)
+            return None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda _: prepare(), range(2)))
+    winners = [result for result in results if result is not None]
+    assert len(winners) == 1
+    assert (
+        json.loads((destination / PENDING).read_bytes())["transaction_id"]
+        == winners[0]["transaction_id"]
+    )
+    assert {p.name: p.read_bytes() for p in destination.iterdir() if p.name != PENDING} == before
+    HomeLease(destination).close()
+
+
+@pytest.mark.parametrize("boundary", ["file", "directory"])
+async def test_real_publish_sync_failure_retains_guard(
+    source, disposable_home, monkeypatch, boundary
+):
+    import os
+    import stat
+
+    from atc.backup.activation import PENDING, activation_plan, prepare_activation
+    from atc.backup.review import guard_incomplete
+    from atc.core.home_ownership import HomeLease
+
+    destination = Path((await staged(source))["home"])
+    document = activation_plan(destination)
+    original = os.fsync
+    injected = []
+
+    def fail_sync(fd):
+        is_directory = stat.S_ISDIR(os.fstat(fd).st_mode)
+        if is_directory == (boundary == "directory"):
+            injected.append(boundary)
+            raise OSError("injected real fsync failure")
+        return original(fd)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "fsync", fail_sync)
+        with pytest.raises(OSError, match="real fsync"):
+            prepare_activation(destination, document)
+    assert injected == [boundary]
+    record = (destination / PENDING).read_bytes()
+    assert json.loads(record)["document"] == document
+    with pytest.raises(ValueError, match="activation.*pending"):
+        guard_incomplete(destination)
+    with pytest.raises(ValueError, match="activation.*pending"):
+        prepare_activation(destination, document)
+    assert (destination / PENDING).read_bytes() == record
+    HomeLease(destination).close()
+
+
+async def test_review_rechecks_pending_after_lease_acquisition(
+    source, disposable_home, monkeypatch
+):
+    from atc.backup.activation import PENDING
+    from atc.backup.review import create_review_app, review_home
+    from atc.core import home_ownership
+
+    destination = Path((await staged(source))["home"])
+    monkeypatch.setenv("ATC_HOME", str(destination))
+    assert review_home() == destination
+    original = home_ownership.HomeLease
+
+    def raced_lease(home):
+        lease = original(home)
+        (destination / PENDING).write_bytes(b"{")
+        return lease
+
+    with monkeypatch.context() as patch:
+        patch.setattr(home_ownership, "HomeLease", raced_lease)
+        with pytest.raises(ValueError, match="activation.*pending"):
+            create_review_app(destination)
+    original(destination).close()
+
+
+async def test_review_cannot_open_during_prepare_publication(source, disposable_home, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    from atc.backup import activation
+    from atc.backup.review import create_review_app
+
+    destination = Path((await staged(source))["home"])
+    document = activation.activation_plan(destination)
+    entered, release = Event(), Event()
+    publish = activation._publish
+
+    def held_publish(path, data):
+        entered.set()
+        assert release.wait(timeout=5)
+        publish(path, data)
+
+    monkeypatch.setattr(activation, "_publish", held_publish)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(activation.prepare_activation, destination, document)
+        try:
+            assert entered.wait(timeout=5)
+            with pytest.raises(BlockingIOError):
+                create_review_app(destination)
+        finally:
+            release.set()
+        assert future.result(timeout=5)["state"] == "activation_prepared"
+    with pytest.raises(ValueError, match="activation.*pending"):
+        create_review_app(destination)

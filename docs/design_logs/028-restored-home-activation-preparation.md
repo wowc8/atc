@@ -17,7 +17,9 @@ this retains the existing trusted same-user local-filesystem API boundary.
 Any pending entry (including truncated data, directory or dangling symlink) blocks
 Python startup/review. Native ReviewSession also checks it before and after taking
 the canonical destination lease. That post-lock check closes the check/flock race
-with preparation. The source process and lease are not transferred by this slice.
+with preparation. Python now accepts only explicit lstat FileNotFoundError as
+absence for pending/staging guards; other lookup errors refuse startup as uncertain.
+The source process and lease are not transferred by this slice.
 
 ## Not merge-ready / exact continuation gates
 
