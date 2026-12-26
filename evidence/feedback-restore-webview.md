@@ -1,30 +1,20 @@
-# Webview recovery acceptance — draft, activation remains fail-closed
+# PR389 real native webview acceptance — resumed
 
-## Isolation and scope
-Sol owns `sol/restore-webview` in `atc-restore-webview-sol`; PR388's worktree is untouched. Requested base text combined PR388 with its SHA: actual verified base is `7fb3df0faa0a18db7f3a6d89802d74a3420239a4`.
-No merge, production credentials, release signing keys or production agent launch authorized/performed.
+**BLOCKED / INCOMPLETE. Keep production gate false; do not merge as accepted.** Tested source efa1cfdb0df612a3e0dbb8ca32bc0eb8138dc595 using its completed standard Tauri debug app. No duplicate build; initial process/log inspection found no active owned build/app and8420 free.
 
-## Startup correction
-- Failing test first: executing the actual parsed production lifespan callback with user projects yielded **3 failed / 1 passed** before the fix (`autostart-red.log`). This is not a copied simulation and not complete lifespan acceptance.
-- Callback now honors both `tower.enabled` and `tower.auto_start`. Enabled+auto_start true preserves existing idle/project/restored-session checks and background behavior. Explicit manual Start semantics are unchanged.
-- Found a second bypass: TowerPanel automatically called `/tower/start` independent of backend configuration. Status now exports authoritative `auto_start_allowed`; frontend waits for true before automatic start (unknown/disabled fail closed). Config false does not disable deliberate manual Start.
-- Fresh callback/status plus adjacent lazy-start checks: **12 passed** (`autostart-green.log`). Ruff changed-file checks passed. Restored-review code and activation gate are unchanged: restored agents never resume.
+## Fresh real-app results
+- Disposable HOME/ATC_HOME `evidence/restore-webview/resumed/home`, TMUX_TMPDIR `/tmp/atc389-resume`, cwd `/`, packaged frozen backend only. Tower disabled + auto_start false; provider commands /usr/bin/false. No production data, keys, release or agent execution.
+- Actual WKWebView AXPress opened Settings (header button4). Visually inspected `03-settings.png` confirms real Settings and short Backup/Restore copy.
+- Created a separate synthetic archive (2 projects, 1 path context, one historical Ace). Through actual native Settings: typed archive path → Inspect backup → map p to disposable local repo and detach q → Review restore plan → explicit approval → Create review home. Native screenshot `13-staged.png` visually inspected: map/detach choices, consent, created home, generation, verified2projects, restored agents never resume.
+- Confirmed read-only review checkbox; actual Open button remained disabled (`false` AX enabled state). Production `accepted=false` unchanged.
+- **Explicit test-only/unshipped continuation:** opened actual app's Web Inspector Console and called real `window.__TAURI_INTERNALS__.invoke("recovery_review_open", {home, confirmed:true})` using the staged home read from the actual DOM. No mocked IPC, source server, binary edits or gate edits. Verified registered native command in src-tauri/src/lib.rs before invocation. Harness and exact JS retained in resumed/console.py and last-console.js.
+- **Actual native command rejects with `review_home_invalid`.** `15-native-result.png` visually inspected shows actual console rejection. Native typed inventory and review-close/reopen were **NOT REACHED**; harness stops on first failure. Console also contains transient health/WebSocket connection failures, so no clean-network claim.
+- Concrete mismatch: wizard stages under source `$ATC_HOME/.atc-restore-homes/review-*`, while `src-tauri/src/review_activation.rs:35` rejects `destination.starts_with(source)`. This is a product path-contract blocker, not inability to automate native UI. Preserve ownership protections; reconcile staging location/native contract before rerun, rather than flipping acceptance gate.
 
-## Packaging and native acceptance status
-Durable evidence: `/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview`.
-- Built actual PyInstaller sidecar from this owned source using established `scripts/build_sidecar.sh`, reused declared build venv; Python3.14.4, arm64, PyInstaller6.22.3. Existing sitecustomize hermes_constants warnings are recorded.
-- Fresh frontend tsc/Vite build passed (see frontend-build.log); node_modules and Rust target caches copied into owned worktree, not shared writable links.
-- First standard Tauri command ran from frontend directory and aborted because Tauri project discovery requires repository root. Preserved failure `standard-build.log`. Root-cwd standard build retry is tracked separately; no Cargo+bundle substitution.
-- Local diagnostic bundle uses standard Tauri `build --debug --bundles app` with ad-hoc signing and updater artifacts disabled. This is not production signing/notarization or release acceptance.
-- Packaged webview, archive/map/stage/confirmation/native IPC, typed inventory, close/reopen and source/staged hashes remain separate required gates. They are NOT established by these unit tests. Activation stays disabled until exact candidate packaged acceptance succeeds; no gate flip or mocked IPC.
+## Preservation and cleanup
+`resumed/report.json`: synthetic source archive+DB hashes unchanged; every pre-invocation staged file hash unchanged; source sessions0. Persistent `.atc-review.json`, mapping audit, source.db, atc.db and activation receipt retained. Full runtime/no-autoresume native inventory assertion remains blocked because review open failed.
 
-## Final bounded native result
-- Root-cwd standard Tauri build **passed exit0** (`standard-build-retry.log`). Deep/strict bundle signature verification passed. Bundle executable hashes recorded in `bundle-sha256.txt`.
-- Launched exact newly built bundle twice, disposable HOME + ATC_HOME + short isolated TMUX_TMPDIR, cwd `/`, fixed8420 verified free before each launch. Automatic packaged sidecar health succeeded, authoritative `auto_start_allowed=false`, zero sessions created, normal Quit exit0 and8420 free afterward (`native-report.json`). No mock IPC or source-backed substitute.
-- Visually inspected `01-dashboard.png`: meaningful complete native Dashboard, Idle Tower, zero sessions/projects. `02-settings.png` was also inspected and **rejected as Settings evidence**: it still shows Dashboard with highlighted gear. OCR text-target Settings could not locate icon; alternative cliclick gear-coordinate interaction did not open panel before capture. Native accessibility inspection *did* expose the WKWebView subtree (saved in native-report.json); Settings gear is anonymous button4 in the header group. This is an unfinished automation step, not an authentication/console blocker or proof Settings is broken. Next use AXPress on that actual button; then real archive/map/stage/confirmation/native invoke.
-- Therefore archive→map→stage→confirmation, typed native inventory, close/reopen and source/staged preservation are **unexecuted**, and recovery activation remains disabled. No claim of complete recovery acceptance.
-- Normal Quit leaves the owned empty tmux server (PID75891) and shell (75892): verified disposable HOME/TMUX_TMPDIR plus exact Unix socket. Additional targeted `tmux -S /tmp/atc-webview-sol/tmux-501/default kill-server` removed both; independent ps confirmed neither exists,8420 remained free. Other tmux servers untouched. Normal Quit is not full tmux lifecycle acceptance.
-- Candidate artifact was built before report/test-format-only commit; runtime inputs unchanged. No production signing/updater keys used. Draft PR389, no merge/release.
+Normal Quit requested via owned capture helper; app and packaged backend exited. Owned tmux77156/shell77157 survived normal Quit: verified exact disposable HOME/TMUX_TMPDIR and Unix socket, then targeted `/tmp/atc389-resume/tmux-501/default kill-server`. Independent ps confirmed app77078/backend77095/tmux77156/shell77157 absent;8420 free. Other tmux servers untouched. This manual cleanup is not a full normal-Quit lifecycle pass.
 
-## Evidence and follow-up
-Inspected native images: external evidence root `01-dashboard.png`, `02-settings.png` (the latter rejected for Settings claims). Full screenshot paths and AX/native lifecycle report remain under the durable evidence directory above. No console/network capture instrumentation was installed; those surfaces are unverified. Remaining mandatory gate is actual native Settings staged-review workflow, followed by enablement only after that exact packaged path passes.
+## Evidence
+External durable root: `/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/resumed` (AX dumps, screenshots, exact native-console attempt, fixture/source manifests, report and logs). Only03-settings,10-map,13-staged,15-native-result visually inspected this pass; other captures are not asserted visually accepted. Selected inspected images and report copied into PR evidence directory for durable GitHub links. No source changes or enablement variant shipped. No merge/release.
