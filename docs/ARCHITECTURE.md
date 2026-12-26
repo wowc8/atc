@@ -75,6 +75,14 @@ and retain the exact process admission owner. Channel stop or resource teardown
 failure also retains ownership; only successful channel/resource closure releases
 it. Channel cancellation is awaited before resources close.
 Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
+The same admission owner now requests fresh exact-identity provider quiescence
+through `runtime.quiescence` during drain (250 ms total provider budget, at most
+256 retained identities). Retained rows, including terminal/error rows without a
+pane, remain unknown without authoritative evidence. Active DB/admitted work
+blocks drain. Providers may implement read-only `inspect_quiescence(identity)`;
+existing terminal providers do not yet prove independent-input exclusion and
+therefore remain unknown, never automatically interrupted or resumed. A successful
+mock contract is not live provider quiescence or whole-process/DB exit.
 Generation tracking is neither a DB lease nor health/readiness proof. Signed
 installation and live restore remain disabled. Restored-home readiness must retain
 persistent REVIEW MODE, never resume old agents. See

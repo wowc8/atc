@@ -21,7 +21,8 @@ class MaintenanceRefused(RuntimeError):  # noqa: N818 -- stable refusal contract
 
 
 class Admission:
-    def __init__(self, instance_id: str, generation: str) -> None:
+    def __init__(self, instance_id: str, generation: str, *, quiescence_check: Any = None) -> None:
+        self.quiescence_check = quiescence_check
         self.instance_id = instance_id
         self.generation = generation
         self.fenced = False
@@ -71,13 +72,47 @@ class Admission:
                     await cursor.close()
                 if any(status in {"working", "connecting"} for status, _ in rows):
                     work = "active"
-                elif all(
-                    not pane and status in {"error", "disconnected", "completed", "cancelled"}
-                    for status, pane in rows
-                ):
+                elif not rows:
                     work = "idle"
-                # Even an 'idle' provider pane can accept independent input or
-                # have unobserved work. Never claim provider quiescence from DB.
+                # Idle labels/pane absence are not authoritative runtime proof.
+                if work == "unknown" and self.quiescence_check is not None:
+                    from atc.runtime.quiescence import (
+                        QuiescenceEvidence,
+                        QuiescenceState,
+                        RetainedRuntime,
+                    )
+
+                    # One absolute budget and a capped complete inventory. No
+                    # per-agent timeout multiplication or persistent evidence cache.
+                    async with asyncio.timeout(0.25):
+                        cursor = await db.execute(
+                            "SELECT id, provider, host, tmux_pane FROM sessions LIMIT 257"
+                        )
+                        try:
+                            identities = await cursor.fetchall()
+                        finally:
+                            await cursor.close()
+                        if len(identities) <= 256:
+                            states = []
+                            for row in identities:
+                                identity = RetainedRuntime(*row)
+                                evidence = await self.quiescence_check(identity)
+                                state = QuiescenceState.UNKNOWN
+                                if (
+                                    isinstance(evidence, QuiescenceEvidence)
+                                    and evidence.identity == identity
+                                    and isinstance(evidence.state, QuiescenceState)
+                                ):
+                                    state = evidence.state
+                                states.append(state)
+                                if state is QuiescenceState.ACTIVE:
+                                    work = "active"
+                                    break
+                            else:
+                                if states and all(
+                                    state is QuiescenceState.QUIESCENT for state in states
+                                ):
+                                    work = "idle"
             except Exception:
                 work = "unknown"
         # An admitted operation cannot be overlooked across the DB await.
