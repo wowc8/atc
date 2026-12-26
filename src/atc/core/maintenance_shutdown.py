@@ -22,7 +22,7 @@ async def prepare(app: Any, gate: Any, transport: Any) -> dict[str, object]:
         row = await cursor.fetchone()
     if status["work"] != "idle" or row is None or row[0] != 0:
         raise MaintenanceRefused("retained_runtime_shutdown_unavailable")
-    if not (lease.home / ".atc" / "database-checkpoint.sqlite3").is_file():
+    if not (lease.home / ".atc" / f"database-checkpoint-{lease.generation}.sqlite3").is_file():
         raise MaintenanceRefused("database_checkpoint_required")
     if not (lease.home / ".atc" / "maintenance-intent.json").is_file():
         raise MaintenanceRefused("maintenance_intent_required")

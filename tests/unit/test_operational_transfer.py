@@ -103,7 +103,10 @@ def test_real_server_db_transfer(tmp_path, crash):
                         HomeLease(tmp_path)
                     import sqlite3
 
-                    with sqlite3.connect(tmp_path / ".atc/database-checkpoint.sqlite3") as db:
+                    checkpoint = tmp_path / (
+                        f".atc/database-checkpoint-{discovered['generation']}.sqlite3"
+                    )
+                    with sqlite3.connect(checkpoint) as db:
                         assert db.execute("SELECT value FROM payload").fetchone() == ("retained",)
         finally:
             if child.poll() is None:

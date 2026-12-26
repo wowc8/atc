@@ -1,0 +1,14 @@
+{
+  "fixture_pid": 72019,
+  "fixture_executable_verified": true,
+  "fixture_lock_verified": true,
+  "signal_cleanup_not_quit": true,
+  "pid_absent": true,
+  "intent_bytes_unchanged": true,
+  "port_8420_listener_at_inspection": false,
+  "time_wait_reproduction": {
+    "False": "[Errno 48] Address already in use",
+    "True": "bind succeeded"
+  },
+  "historical_live_owner_not_captured": true
+}

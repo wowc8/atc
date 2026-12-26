@@ -33,7 +33,7 @@ async def main():
                     gate = Admission(lease.instance_id, lease.generation)
                     await start(app, gate)
                     assert lease.fd >= 0
-                    assert (home / ".atc" / "database-checkpoint.sqlite3").is_file()
+                    assert (home / ".atc" / f"database-checkpoint-{lease.generation}.sqlite3").is_file()
                     try:
                         HomeLease(home)
                     except BlockingIOError:

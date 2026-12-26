@@ -10,6 +10,7 @@ use std::{
 fn selected_normal_runtime_transfers_ledger_and_quits() {
     for case in [
         "success",
+        "delayed_success",
         "rollback",
         "group",
         "ledger",
@@ -85,13 +86,14 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             root.join("src"),
             if fault { "sys.exit(23) if os.environ['ATC_REPLACEMENT_GENERATION']=='2' else None; " }
             else if case == "activation" { "from pathlib import Path; _read=Path.read_bytes; Path.read_bytes=lambda p: b'{}' if p.name=='transaction-state.json' else _read(p); " }
+            else if case == "delayed_success" { "import time; time.sleep(3); " }
             else { "" }
         );
         adapter
             .bind_normal_command(program, vec!["-c".into(), script])
             .unwrap();
         adapter.fence(generation).unwrap();
-        if !matches!(case, "success" | "rollback") {
+        if !matches!(case, "success" | "delayed_success" | "rollback") {
             adapter.begin(generation, Purpose::SignedUpdate).unwrap();
             adapter.drain(generation).unwrap();
             adapter.stop_owned(generation).unwrap();

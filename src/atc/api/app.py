@@ -840,9 +840,21 @@ def _create_app(settings: Settings | None = None) -> FastAPI:
     return install(app)
 
 
+def _check_server_port(host: str, port: int) -> None:
+    """Match Uvicorn's reuse policy; TIME_WAIT is not a competing owner.
+
+    This is only a diagnostic preflight, not a reservation. The actual server
+    bind remains authoritative and still refuses another live listener.
+    """
+    import socket
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+
+
 def main() -> None:
     """Entry point for the ATC server."""
-    import socket
     import sys
 
     from atc.backup.review import create_review_app, review_home
@@ -867,21 +879,18 @@ def main() -> None:
     # Check if port is already in use before starting
     host = settings.server.host
     port = settings.server.port
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        sock.bind((host, port))
+        _check_server_port(host, port)
     except OSError as exc:
         logger.error(
-            "Port %d is already in use on %s: %s. "
-            "Kill the stale process (lsof -i :%d) or choose a different port.",
+            "Cannot bind port %d on %s: %s. "
+            "Inspect listener ownership (lsof -i :%d) or choose a different port.",
             port,
             host,
             exc,
             port,
         )
         raise SystemExit(1) from exc
-    finally:
-        sock.close()
 
     from atc.core.maintenance_shutdown import run
 
