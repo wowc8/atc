@@ -1,9 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 from pathlib import Path
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 root = Path(SPECPATH).parent
 datas, binaries, hiddenimports = collect_all('atc')
+# Exact-schema recovery gates must work in the frozen sidecar too.
+datas += collect_data_files('atc', includes=['backup/*.json'])
 
 a = Analysis(
     [str(root / 'src/atc/server_main.py')],
