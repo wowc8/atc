@@ -46,8 +46,15 @@ class UpdaterUnavailableTests(unittest.TestCase):
         self.assertIn("Mutex<OwnedBackend<CommandChild>>", native)
         self.assertIn("owned.owns(generation)", native)
         workflow = (ROOT / ".github/workflows/release-contract.yml").read_text()
-        self.assertIn("rustc --edition=2021 --test src-tauri/src/maintenance.rs", workflow)
-        self.assertIn('"$RUNNER_TEMP/maintenance-tests"', workflow)
+        self.assertIn(
+            "cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked maintenance::",
+            workflow,
+        )
+        harness = (ROOT / "tests/native-maintenance/lib.rs").read_text()
+        for module in ("maintenance", "process_group"):
+            self.assertIn(f'#[path = "../../src-tauri/src/{module}.rs"]', harness)
+            self.assertIn(f"pub mod {module};", harness)
+        self.assertNotIn("rustc --edition=2021 --test src-tauri/src/maintenance.rs", workflow)
         # This protocol is NOT permission to install or restart from IPC.
         self.assertNotIn("updater_install", native)
         self.assertNotIn("download_and_install", native)

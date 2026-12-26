@@ -93,7 +93,11 @@ Active DB/admitted work blocks drain. Providers may implement read-only
 existing terminal providers do not yet prove independent-input exclusion and
 therefore remain unknown, never automatically interrupted or resumed. A successful
 mock contract is not live provider quiescence or whole-process/DB exit.
-Generation tracking is neither a DB lease nor health/readiness proof. Signed
+Generation tracking is neither a DB lease nor health/readiness proof. The native
+owner also captures its spawned POSIX process group and provides a bounded,
+exact-generation whole-group absence prerequisite; this does not prove escaped
+processes/DB users exited and does not release ownership. See
+[owned-group exit and DB-handoff prerequisites](native-owned-group-exit.md). Signed
 installation and live restore remain disabled. Restored-home readiness must retain
 persistent REVIEW MODE, never resume old agents. See
 [decision 031](design_logs/031-native-maintenance-lifecycle.md).

@@ -3,6 +3,7 @@
 pub mod maintenance;
 pub mod native_adapter;
 pub mod owned_transport;
+pub mod process_group;
 
 use maintenance::OwnedBackend;
 use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex};
@@ -137,13 +138,19 @@ pub fn run() {
                             return Err(error.into());
                         }
                     };
-                    if let Err(child) = app
-                        .state::<BackendState>()
-                        .child
-                        .lock()
-                        .unwrap()
-                        .attach(generation, child)
-                    {
+                    // Capture only the actual native spawn result. A fast-exited
+                    // leader or unsupported platform keeps ordinary cleanup, but
+                    // cannot satisfy the later group-exit prerequisite.
+                    let group = process_group::OwnedProcessGroup::capture(child.pid()).ok();
+                    let attachment = {
+                        let state = app.state::<BackendState>();
+                        let mut owner = state.child.lock().unwrap();
+                        match group {
+                            Some(group) => owner.attach_process_group(generation, child, group),
+                            None => owner.attach(generation, child),
+                        }
+                    };
+                    if let Err(child) = attachment {
                         // Never overwrite an owned handle, even on a rejected attach.
                         let _ = child.kill();
                         return Err(std::io::Error::other(
