@@ -3,6 +3,7 @@
 mod confirmed_maintenance;
 #[cfg(unix)]
 mod review_activation;
+mod signed_update;
 
 #[cfg(unix)]
 #[tauri::command]
@@ -132,7 +133,7 @@ fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
     let version = app.package_info().version.to_string();
     UpdaterAvailability {
         available: false,
-        reason: "In-app updates are unavailable in this build. Signed update delivery is not configured.",
+        reason: "Signed update preparation is available; installation awaits signed-fixture and installed-app lifecycle acceptance.",
         channel: release_channel(&version),
         version,
     }
@@ -143,9 +144,13 @@ pub fn run() {
     let app =
         tauri::Builder::default()
             .manage(BackendState::default())
+            .manage(signed_update::Candidates::default())
             .invoke_handler(tauri::generate_handler![
                 backend_startup_error,
                 updater_availability,
+                signed_update::updater_prepare,
+                signed_update::updater_cancel,
+                signed_update::updater_install_confirmed,
                 maintenance_confirmed,
                 recovery_review_open,
                 recovery_review_close

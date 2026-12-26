@@ -12,6 +12,7 @@ on:
       - 'src/atc/runtime/service.py'
       - 'src/atc/tower/session.py'
       - 'src-tauri/**'
+      - 'frontend/**'
       - 'tests/native-maintenance/**'
       - 'tests/lease-receiver-probes/**'
       - 'tests/fixtures/owned_transport_child.py'
@@ -43,3 +44,14 @@ jobs:
           for iteration in $(seq 1 20); do
             cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked process_group::tests:: -- --test-threads=8
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Full frontend tests and types
+        working-directory: frontend
+        run: npm ci --ignore-scripts && npx tsc --noEmit && npm test
+      - name: Desktop custody and fail-closed tests (no bundled sidecar)
+        env:
+          TAURI_CONFIG: '{"bundle":{"externalBin":[]},"build":{"frontendDist":"../frontend"}}'
+          PYTHONPATH: '${{ github.workspace }}/src'
+        run: cargo test --manifest-path src-tauri/Cargo.toml --locked --lib -- --test-threads=1

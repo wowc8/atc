@@ -77,6 +77,12 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Signed updater preparation now retains the exact Tauri Update object and verified
+bytes in native custody, with epoch-based discard and a source-gated final lifecycle
+install seam. No installation or shell restart is enabled; see the
+[bounded updater activation report](../evidence/feedback-updater-activation.md)
+for precise acceptance gaps.
+
 Candidate startup has a single capped 30-second identity-handshake budget for
 one-file frozen extraction/import (measured cold handshake: 7.93 seconds).
 Generation, exact readiness identity, capability validation and short stop/HTTP

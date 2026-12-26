@@ -82,10 +82,19 @@ mod owned_tests {
             ));
             std::fs::create_dir(&home).unwrap();
             let home = home.canonicalize().unwrap();
-            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .canonicalize()
-                .unwrap();
+            let root = {
+                let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+                let root = if manifest.ends_with("src-tauri") {
+                    manifest.parent().unwrap().to_path_buf()
+                } else {
+                    manifest.join("../..")
+                };
+                let root = root.canonicalize().unwrap();
+                assert!(root
+                    .join("tests/fixtures/managed_transfer_child.py")
+                    .is_file());
+                root
+            };
             let mut adapter = NativeAdapter::provision_owned_journaled(
                 Generation(7),
                 home.join(".atc/maintenance-intent.json"),
