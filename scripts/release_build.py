@@ -75,8 +75,28 @@ def signing_environment(env: Mapping[str, str]) -> Iterator[dict[str, str]]:
 def checked_output(args: list[str]) -> str:
     try:
         result = subprocess.run(args, check=True, capture_output=True, text=True)
-    except subprocess.CalledProcessError:
-        raise RuntimeError("Trust verification failed: " + args[0]) from None
+    except subprocess.CalledProcessError as error:
+        # Never echo arbitrary tool output: it can include credentials or CI control
+        # sequences. Translate recognized diagnostics to fixed, safe reason labels.
+        output = ((error.stdout or "") + (error.stderr or "")).lower()
+        reasons = {
+            "no such file": "artifact missing",
+            "code object is not signed at all": "unsigned code object",
+            "invalid signature": "invalid signature",
+            "a sealed resource is missing or invalid": "invalid sealed resource",
+            "rejected": "assessment rejected",
+            "ticket not found": "notarization ticket missing",
+            "resource busy": "resource busy",
+        }
+        reason = next(
+            (label for text, label in reasons.items() if text in output),
+            "tool rejected artifact (output withheld)",
+        )
+        # Call sites supply only fixed operations and artifact paths, never secrets.
+        operation = " ".join(args)
+        raise RuntimeError(
+            f"Trust verification failed: {operation!r}; exit={error.returncode}; {reason}"
+        ) from None
     return result.stdout + result.stderr
 
 
@@ -132,15 +152,21 @@ def verify_artifacts(args: list[str], env: Mapping[str, str]) -> None:
     if target not in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
         raise RuntimeError("Unsupported macOS release target")
     bundle = ROOT / "src-tauri/target" / target / "release/bundle"
-    verify_app(bundle / "macos/ATC.app")
+    # With --bundles dmg, bundler 2.11.1 removes the intermediate macos/ATC.app.
+    # The signed installer and its contained app are the distribution trust boundary.
     dmgs = list((bundle / "dmg").glob("*.dmg"))
     if len(dmgs) != 1:
         raise RuntimeError("Expected exactly one release DMG")
     dmg = dmgs[0]
     verify_signature(dmg)
+    standalone = bundle / "macos/ATC.app"
+    if standalone.exists():
+        # Also gate a separately retained app when app,dmg are requested together.
+        verify_app(standalone)
     # Pinned Tauri notarizes/staples the APP before creating/signing the DMG.
     # Validate the ticket in the actual read-only installer, not a nonexistent DMG ticket.
-    with tempfile.TemporaryDirectory(prefix="atc-dmg-", dir=env["RUNNER_TEMP"]) as directory:
+    directory = tempfile.mkdtemp(prefix="atc-dmg-", dir=env["RUNNER_TEMP"])
+    try:
         mounted = False
         try:
             checked_output(
@@ -157,8 +183,25 @@ def verify_artifacts(args: list[str], env: Mapping[str, str]) -> None:
             mounted = True
             verify_app(Path(directory) / "ATC.app")
         finally:
-            if mounted:
-                checked_output(["hdiutil", "detach", directory])
+            if mounted or os.path.ismount(directory):
+                primary = sys.exception()
+                try:
+                    checked_output(["hdiutil", "detach", directory])
+                except RuntimeError:
+                    # A busy filesystem must not leave a verified/rejected image mounted.
+                    try:
+                        checked_output(["hdiutil", "detach", "-force", directory])
+                    except RuntimeError as detach_error:
+                        if isinstance(primary, RuntimeError):
+                            raise RuntimeError(
+                                f"{primary}; cleanup failed: {detach_error}"
+                            ) from None
+                        raise
+    finally:
+        # Never recursively clean a mountpoint if the OS refuses detachment.
+        # rmdir only removes the empty host directory after a successful detach.
+        if not os.path.ismount(directory):
+            Path(directory).rmdir()
 
 
 def main(args: list[str]) -> None:
