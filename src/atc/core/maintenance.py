@@ -6,6 +6,7 @@ A trusted native transport is deliberately not exposed as an unauthenticated API
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable, Iterator  # noqa: TC003 -- decorator contract
 from contextlib import contextmanager
 from functools import wraps
@@ -25,6 +26,8 @@ class Admission:
         self.generation = generation
         self.fenced = False
         self.inflight = 0
+        # Task identity, not inherited ContextVars: detached work must re-admit.
+        self._owners: set[asyncio.Task[Any] | None] = set()
 
     def fence(self, instance_id: str, generation: str) -> None:
         if (instance_id, generation) != (self.instance_id, self.generation):
@@ -32,14 +35,25 @@ class Admission:
         self.fenced = True
 
     @contextmanager
-    def enter(self) -> Iterator[None]:
+    def enter(self, *, logical_operation: bool = True) -> Iterator[None]:
         # No await between check and increment; same backend event loop only.
+        try:
+            owner = asyncio.current_task()
+        except RuntimeError:  # Synchronous callers have no running event loop.
+            owner = None
+        if logical_operation and owner in self._owners:
+            yield
+            return
         if self.fenced:
             raise MaintenanceRefused("maintenance_admission_fenced")
         self.inflight += 1
+        if logical_operation:
+            self._owners.add(owner)
         try:
             yield
         finally:
+            if logical_operation:
+                self._owners.remove(owner)
             self.inflight -= 1
 
     async def drain(self, db: Any) -> dict[str, object]:
@@ -109,7 +123,12 @@ class AdmissionMiddleware:
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         mutation = scope["type"] == "websocket" or (
-            scope["type"] == "http" and scope["method"] not in {"GET", "HEAD", "OPTIONS"}
+            scope["type"] == "http"
+            and (
+                scope["method"] not in {"GET", "HEAD", "OPTIONS"}
+                # Legacy GET performs DB deletion and filesystem cleanup.
+                or scope.get("path", "").rstrip("/") == "/api/system/cleanup"
+            )
         )
         if scope.get("path") == "/api/maintenance/fence" and scope["type"] == "http":
             mutation = False  # separately authenticated and generation-bound
@@ -117,7 +136,8 @@ class AdmissionMiddleware:
             await self.app(scope, receive, send)
             return
         try:
-            with self.gate.enter():
+            # Socket lifetime is accounting only, never ownership for later input.
+            with self.gate.enter(logical_operation=scope["type"] != "websocket"):
                 await self.app(scope, receive, send)
         except MaintenanceRefused:
             if scope["type"] == "websocket":

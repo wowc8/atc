@@ -12,6 +12,23 @@ input is separately guarded. Already admitted operations are counted, not
 cancelled. No pause, interrupt, stop, resume or unfence operation is introduced.
 Existing sockets conservatively remain in-flight until disconnected.
 
+Nested admission belongs only to the exact asyncio task holding an open logical
+operation on the same gate. Nested runtime calls in an admitted HTTP/runtime
+operation may finish after fencing and count once. New/detached tasks never
+inherit admission (no ContextVar capability); they must independently enter and
+are refused after fencing, even while their parent is still admitted. Exceptions
+and cancellation release the outer ownership and counter in `finally`. Socket
+lifetime admission is accounting only, not logical-operation ownership: later
+messages on an existing socket must pass their own admission check.
+
+The legacy mutating GET `/api/system/cleanup` (including its trailing-slash
+alias) is explicitly guarded and counted before DB/filesystem cleanup. Read-only
+HTTP verbs are not by themselves proof of read-only effects. The existing
+`send_tower_message` boundary also holds authoritative admission across DB lookup,
+status updates, pane inspection and actual key delivery; background notifications
+cannot bypass it by calling outside RuntimeService. Provider mechanics are
+unchanged.
+
 ## Trusted native adapter contract
 
 The spawning owner must provision a fresh secret capability of at least 32
