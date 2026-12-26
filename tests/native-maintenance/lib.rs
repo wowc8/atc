@@ -1,4 +1,6 @@
 // Compile the actual production modules without Tauri/PyInstaller startup.
+#[path = "../../src-tauri/src/confirmed_maintenance.rs"]
+pub mod confirmed_maintenance;
 #[path = "../../src-tauri/src/maintenance.rs"]
 pub mod maintenance;
 #[path = "../../src-tauri/src/maintenance_journal.rs"]
@@ -9,3 +11,6 @@ pub mod native_adapter;
 pub mod owned_transport;
 #[path = "../../src-tauri/src/process_group.rs"]
 pub mod process_group;
+#[cfg(unix)]
+#[path = "../../src-tauri/src/review_activation.rs"]
+pub mod review_activation;

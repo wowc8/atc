@@ -65,8 +65,15 @@ def test_native_sidecar_output_and_cross_build_rejection(
     log = tmp_path / "calls"
     stubs = {
         "rustc": f'#!/bin/bash\nprintf "host: {target}\\n"\n',
-        "pyinstaller": (
-            '#!/bin/bash\nprintf "%s\\n" "$@" > "$CALLS"\n'
+        "selected python": (
+            '#!/bin/bash\n'
+            'if [[ "$1" == */check_sidecar_dependencies.py ]]; then\n'
+            '  printf "%s\\n" "$1" > "$CALLS.preflight"\n'
+            '  exit 0\n'
+            'fi\n'
+            '[[ "$1" == "-m" && "$2" == "PyInstaller" ]] || exit 91\n'
+            '[[ -f "$CALLS.preflight" ]] || exit 92\n'
+            'shift 2\nprintf "%s\\n" "$@" > "$CALLS"\n'
             'printf "%s" "$PYTHONPATH" > "$CALLS.pythonpath"\n'
             'mkdir -p "$2"\nprintf sidecar > "$2/atc-server"\n'
         ),
@@ -76,7 +83,10 @@ def test_native_sidecar_output_and_cross_build_rejection(
         tool = tools / name
         tool.write_text(content)
         tool.chmod(0o755)
-    env = {**os.environ, "PATH": f"{tools}:/usr/bin:/bin", "CALLS": str(log)}
+    env = {
+        **os.environ, "PATH": f"{tools}:/usr/bin:/bin", "CALLS": str(log),
+        "ATC_BUILD_PYTHON": str(tools / "selected python"),
+    }
     result = subprocess.run(["bash", str(script)], env=env, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
     assert Path(f"{log}.pythonpath").read_text().split(":")[0] == str(root / "src")
@@ -89,12 +99,14 @@ def test_native_sidecar_output_and_cross_build_rejection(
     else:
         assert "-verify_arch" not in calls
     log.unlink()
+    Path(f"{log}.preflight").unlink()
     result = subprocess.run(
         ["bash", str(script), "not-the-native-target"], env=env, capture_output=True, text=True
     )
     assert result.returncode != 0
     assert "native" in result.stderr.lower()
     assert not log.exists(), "cross-build rejection must happen before PyInstaller"
+    assert not Path(f"{log}.preflight").exists()
 
 
 def test_local_and_release_builds_share_locked_packaging() -> None:

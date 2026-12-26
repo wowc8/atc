@@ -1,6 +1,78 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
+mod confirmed_maintenance;
+#[cfg(unix)]
+mod review_activation;
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_review_open(
+    app: tauri::AppHandle,
+    home: String,
+    confirmed: bool,
+) -> Result<native_adapter::paused_candidate::inventory::ReviewInventory, String> {
+    if !confirmed {
+        return Err("explicit_confirmation_required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut session = state.review.lock().map_err(|_| "review_busy")?;
+        if session.is_some() {
+            return Err("review_already_open".to_string());
+        }
+        let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+        let mut opened = owner
+            .as_mut()
+            .ok_or("maintenance_owner_missing")?
+            .open_review(std::path::Path::new(&home))
+            .map_err(str::to_string)?;
+        let inventory = opened.inventory().map_err(str::to_string)?;
+        *session = Some(opened);
+        Ok(inventory)
+    })
+    .await
+    .map_err(|_| "review_worker_failed".to_string())?
+}
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_review_close(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut session = state.review.lock().map_err(|_| "review_busy")?;
+        if let Some(ref mut owned) = *session {
+            owned.close().map_err(str::to_owned)?;
+        }
+        session.take();
+        Ok(())
+    })
+    .await
+    .map_err(|_| "review_close_worker_failed".to_string())?
+}
 pub mod maintenance;
+
+#[tauri::command]
+async fn maintenance_confirmed(
+    app: tauri::AppHandle,
+    confirmed: bool,
+    action: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let mut adapter = state
+            .maintenance
+            .lock()
+            .map_err(|_| "maintenance_busy".to_string())?;
+        confirmed_maintenance::execute(
+            adapter.as_mut().ok_or("maintenance_owner_missing")?,
+            confirmed,
+            &action,
+        )
+        .map_err(str::to_string)
+    })
+    .await
+    .map_err(|_| "maintenance_worker_failed".to_string())?
+}
 pub mod maintenance_journal;
 pub mod native_adapter;
 pub mod owned_transport;
@@ -14,6 +86,8 @@ use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt}
 #[derive(Default)]
 struct BackendState {
     error: Mutex<Option<String>>,
+    #[cfg(unix)]
+    review: Mutex<Option<review_activation::ReviewSession>>,
     child: Mutex<OwnedBackend<CommandChild>>,
     // Private trusted adapter only; no maintenance/install IPC is registered.
     maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
@@ -66,149 +140,188 @@ fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .manage(BackendState::default())
-        .invoke_handler(tauri::generate_handler![
-            backend_startup_error,
-            updater_availability
-        ])
-        .setup(|app| {
-            #[cfg(desktop)]
-            {
-                app.handle().plugin(tauri_plugin_process::init())?;
-                app.handle().plugin(tauri_plugin_shell::init())?;
-                // Registration is safe without a key/feed. Check-only permission;
-                // install IPC remains denied until lifecycle/signing acceptance.
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+    let app =
+        tauri::Builder::default()
+            .manage(BackendState::default())
+            .invoke_handler(tauri::generate_handler![
+                backend_startup_error,
+                updater_availability,
+                maintenance_confirmed,
+                recovery_review_open,
+                recovery_review_close
+            ])
+            .setup(|app| {
+                #[cfg(desktop)]
+                {
+                    app.handle().plugin(tauri_plugin_process::init())?;
+                    app.handle().plugin(tauri_plugin_shell::init())?;
+                    // Registration is safe without a key/feed. Check-only permission;
+                    // install IPC remains denied until lifecycle/signing acceptance.
+                    app.handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())?;
 
-                // Keep the window alive on setup failure so the startup gate can
-                // show a useful error instead of an invisible crash/spinner.
-                let start = || -> Result<(), Box<dyn std::error::Error>> {
-                    let home = runtime_home(app.path().home_dir()?)?;
-                    let journal = home.join(".atc").join("maintenance-intent.json");
-                    maintenance_journal::ensure_clear(&journal).map_err(std::io::Error::other)?;
-                    let logs = home.join(".atc").join("logs");
-                    std::fs::create_dir_all(&logs)?;
-                    let log_path = logs.join("desktop-backend.log");
-                    let mut log = OpenOptions::new()
-                        .create(true)
-                        .truncate(true)
-                        .write(true)
-                        .open(&log_path)?;
-                    writeln!(log, "Starting atc-server in {}", home.display())?;
-                    let command = app
-                        .shell()
-                        .sidecar("atc-server")?
-                        .current_dir(home)
-                        // PyInstaller's bootloader has a worker child; own the
-                        // group so normal app exit does not leave that listener.
-                        .set_process_group(true);
-                    let generation = app
-                        .state::<BackendState>()
-                        .child
-                        .lock()
-                        .unwrap()
-                        .reserve()
-                        .map_err(std::io::Error::other)?;
-                    let adapter = match native_adapter::NativeAdapter::provision_owned_journaled(
-                        generation, journal,
-                    ) {
-                        Ok(adapter) => adapter,
-                        Err(reason) => {
-                            let _ = app
-                                .state::<BackendState>()
-                                .child
-                                .lock()
-                                .unwrap()
-                                .cancel(generation);
-                            return Err(std::io::Error::other(reason).into());
-                        }
-                    };
-                    // Do not inherit an operator capability or provision a bearer
-                    // until maintenance has a trusted owned-child transport.
-                    let command = command
-                        .env("ATC_MAINTENANCE_TOKEN", "")
-                        .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
-                        .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());
-                    let (mut rx, child) = match command.spawn() {
-                        Ok(spawned) => spawned,
-                        Err(error) => {
-                            let _ = app
-                                .state::<BackendState>()
-                                .child
-                                .lock()
-                                .unwrap()
-                                .cancel(generation);
-                            return Err(error.into());
-                        }
-                    };
-                    // Capture only the actual native spawn result. A fast-exited
-                    // leader or unsupported platform keeps ordinary cleanup, but
-                    // cannot satisfy the later group-exit prerequisite.
-                    let group = process_group::OwnedProcessGroup::capture(child.pid()).ok();
-                    let attachment = {
-                        let state = app.state::<BackendState>();
-                        let mut owner = state.child.lock().unwrap();
-                        match group {
-                            Some(group) => owner.attach_process_group(generation, child, group),
-                            None => owner.attach(generation, child),
-                        }
-                    };
-                    if let Err(child) = attachment {
-                        // Never overwrite an owned handle, even on a rejected attach.
-                        let _ = child.kill();
-                        return Err(std::io::Error::other(
-                            "Backend ownership changed during spawn",
-                        )
-                        .into());
-                    }
-                    *app.state::<BackendState>().maintenance.lock().unwrap() = Some(adapter);
-                    let handle = app.handle().clone();
-                    tauri::async_runtime::spawn(async move {
-                        while let Some(event) = rx.recv().await {
-                            let failure = match event {
-                                CommandEvent::Stdout(bytes) | CommandEvent::Stderr(bytes) => {
-                                    // Drain both pipes continuously; never discard the receiver.
-                                    let _ = log.write_all(&bytes);
-                                    let _ = log.write_all(b"\n");
-                                    None
+                    // Keep the window alive on setup failure so the startup gate can
+                    // show a useful error instead of an invisible crash/spinner.
+                    let start = || -> Result<(), Box<dyn std::error::Error>> {
+                        let home = runtime_home(app.path().home_dir()?)?;
+                        let journal = home.join(".atc").join("maintenance-intent.json");
+                        maintenance_journal::ensure_clear(&journal)
+                            .map_err(std::io::Error::other)?;
+                        let logs = home.join(".atc").join("logs");
+                        std::fs::create_dir_all(&logs)?;
+                        let log_path = logs.join("desktop-backend.log");
+                        let mut log = OpenOptions::new()
+                            .create(true)
+                            .truncate(true)
+                            .write(true)
+                            .open(&log_path)?;
+                        writeln!(log, "Starting atc-server in {}", home.display())?;
+                        let command = app
+                            .shell()
+                            .sidecar("atc-server")?
+                            .current_dir(&home)
+                            // PyInstaller's bootloader has a worker child; own the
+                            // group so normal app exit does not leave that listener.
+                            .set_process_group(true);
+                        let generation = app
+                            .state::<BackendState>()
+                            .child
+                            .lock()
+                            .unwrap()
+                            .reserve()
+                            .map_err(std::io::Error::other)?;
+                        let mut adapter =
+                            match native_adapter::NativeAdapter::provision_owned_journaled(
+                                generation, journal,
+                            ) {
+                                Ok(adapter) => adapter,
+                                Err(reason) => {
+                                    let _ = app
+                                        .state::<BackendState>()
+                                        .child
+                                        .lock()
+                                        .unwrap()
+                                        .cancel(generation);
+                                    return Err(std::io::Error::other(reason).into());
                                 }
-                                CommandEvent::Error(error) => {
-                                    Some(format!("Backend process error: {error}"))
-                                }
-                                CommandEvent::Terminated(status) => Some(format!(
-                                    "Backend exited (code {:?}, signal {:?})",
-                                    status.code, status.signal
-                                )),
-                                _ => None,
                             };
-                            if let Some(failure) = failure {
-                                let _ = writeln!(log, "{failure}");
-                                let state = handle.state::<BackendState>();
-                                let owned = state.child.lock().unwrap();
-                                // Old receivers cannot poison a newer generation.
-                                if owned.owns(generation) {
-                                    // Retain the handle for app-exit group cleanup:
-                                    // bootloader termination alone does not prove
-                                    // that all descendants/DB users have exited.
-                                    *state.error.lock().unwrap() =
-                                        Some(format!("{failure}. See {}", log_path.display()));
+                        #[cfg(unix)]
+                        {
+                            let executable = tauri::utils::platform::current_exe()?;
+                            #[cfg(target_os = "macos")]
+                            {
+                                let bundle = tauri_plugin_updater::extract_path_from_executable(
+                                    &executable,
+                                )?;
+                                if bundle.extension().is_some_and(|e| e == "app")
+                                    && executable.parent()
+                                        == Some(bundle.join("Contents/MacOS").as_path())
+                                {
+                                    adapter
+                                        .bind_checkpoint_sources(
+                                            bundle.canonicalize()?,
+                                            home.join("config.yaml"),
+                                        )
+                                        .map_err(std::io::Error::other)?;
                                 }
                             }
+                            let selected = executable
+                                .parent()
+                                .ok_or_else(|| std::io::Error::other("sidecar_parent_missing"))?
+                                .join("atc-server");
+                            if selected.is_file() {
+                                adapter
+                                    .bind_candidate_command(
+                                        selected,
+                                        vec!["--maintenance-review-worker".into()],
+                                    )
+                                    .map_err(std::io::Error::other)?;
+                            }
                         }
-                    });
-                    Ok(())
-                };
-                if let Err(error) = start() {
-                    *app.state::<BackendState>().error.lock().unwrap() =
-                        Some(format!("Unable to start ATC backend: {error}"));
+                        // Do not inherit an operator capability or provision a bearer
+                        // until maintenance has a trusted owned-child transport.
+                        let command = command
+                            .env("ATC_MAINTENANCE_TOKEN", "")
+                            .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
+                            .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());
+                        let (mut rx, child) = match command.spawn() {
+                            Ok(spawned) => spawned,
+                            Err(error) => {
+                                let _ = app
+                                    .state::<BackendState>()
+                                    .child
+                                    .lock()
+                                    .unwrap()
+                                    .cancel(generation);
+                                return Err(error.into());
+                            }
+                        };
+                        // Capture only the actual native spawn result. A fast-exited
+                        // leader or unsupported platform keeps ordinary cleanup, but
+                        // cannot satisfy the later group-exit prerequisite.
+                        let group = process_group::OwnedProcessGroup::capture(child.pid()).ok();
+                        let attachment = {
+                            let state = app.state::<BackendState>();
+                            let mut owner = state.child.lock().unwrap();
+                            match group {
+                                Some(group) => owner.attach_process_group(generation, child, group),
+                                None => owner.attach(generation, child),
+                            }
+                        };
+                        if let Err(child) = attachment {
+                            // Never overwrite an owned handle, even on a rejected attach.
+                            let _ = child.kill();
+                            return Err(std::io::Error::other(
+                                "Backend ownership changed during spawn",
+                            )
+                            .into());
+                        }
+                        *app.state::<BackendState>().maintenance.lock().unwrap() = Some(adapter);
+                        let handle = app.handle().clone();
+                        tauri::async_runtime::spawn(async move {
+                            while let Some(event) = rx.recv().await {
+                                let failure = match event {
+                                    CommandEvent::Stdout(bytes) | CommandEvent::Stderr(bytes) => {
+                                        // Drain both pipes continuously; never discard the receiver.
+                                        let _ = log.write_all(&bytes);
+                                        let _ = log.write_all(b"\n");
+                                        None
+                                    }
+                                    CommandEvent::Error(error) => {
+                                        Some(format!("Backend process error: {error}"))
+                                    }
+                                    CommandEvent::Terminated(status) => Some(format!(
+                                        "Backend exited (code {:?}, signal {:?})",
+                                        status.code, status.signal
+                                    )),
+                                    _ => None,
+                                };
+                                if let Some(failure) = failure {
+                                    let _ = writeln!(log, "{failure}");
+                                    let state = handle.state::<BackendState>();
+                                    let owned = state.child.lock().unwrap();
+                                    // Old receivers cannot poison a newer generation.
+                                    if owned.owns(generation) {
+                                        // Retain the handle for app-exit group cleanup:
+                                        // bootloader termination alone does not prove
+                                        // that all descendants/DB users have exited.
+                                        *state.error.lock().unwrap() =
+                                            Some(format!("{failure}. See {}", log_path.display()));
+                                    }
+                                }
+                            }
+                        });
+                        Ok(())
+                    };
+                    if let Err(error) = start() {
+                        *app.state::<BackendState>().error.lock().unwrap() =
+                            Some(format!("Unable to start ATC backend: {error}"));
+                    }
                 }
-            }
-            Ok(())
-        })
-        .build(tauri::generate_context!())
-        .expect("error while building tauri application");
+                Ok(())
+            })
+            .build(tauri::generate_context!())
+            .expect("error while building tauri application");
     app.run(|handle, event| {
         if let tauri::RunEvent::Exit = event {
             // Kill only the child owned by this app, never an existing listener.

@@ -1,0 +1,135 @@
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+Collecting pyinstaller
+  Downloading pyinstaller-6.22.3-py3-none-macosx_10_13_universal2.whl (1.1 MB)
+Requirement already satisfied: altgraph in /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/site-packages (from pyinstaller) (0.17.2)
+Collecting pyinstaller-hooks-contrib>=2026.7
+  Downloading pyinstaller_hooks_contrib-2026.11-py3-none-any.whl (469 kB)
+Requirement already satisfied: setuptools>=42.0.0 in /private/tmp/atc385-packager/lib/python3.9/site-packages (from pyinstaller) (58.0.4)
+Requirement already satisfied: macholib>=1.8 in /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/site-packages (from pyinstaller) (1.15.2)
+Collecting packaging>=22.0
+  Downloading packaging-26.3-py3-none-any.whl (129 kB)
+Collecting importlib-metadata>=4.6
+  Downloading importlib_metadata-8.7.1-py3-none-any.whl (27 kB)
+Collecting zipp>=3.20
+  Downloading zipp-3.23.1-py3-none-any.whl (10 kB)
+Installing collected packages: zipp, packaging, importlib-metadata, pyinstaller-hooks-contrib, pyinstaller
+Successfully installed importlib-metadata-8.7.1 packaging-26.3 pyinstaller-6.22.3 pyinstaller-hooks-contrib-2026.11 zipp-3.23.1
+WARNING: You are using pip version 21.2.4; however, version 26.0.1 is available.
+You should consider upgrading via the '/private/tmp/atc385-packager/bin/python3 -m pip install --upgrade pip' command.
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+77 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+77 INFO: Python: 3.9.6
+82 INFO: Platform: macOS-26.6.2-arm64-arm-64bit
+82 INFO: Python environment: /private/tmp/atc385-packager
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+46 WARNING: Failed to collect submodules for 'atc.terminal' because importing 'atc.terminal' raised: ImportError: cannot import name 'StrEnum' from 'enum' (/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/enum.py)
+214 INFO: Module search paths (PYTHONPATH):
+['/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src',
+ '/Users/mcole_studio/AI_Stack/agents/skunkworks/runtime/hermes-cron-00409366cb7d',
+ '/Users/mcole_studio/AI_Stack/agents/skunkworks/runtime/hermes-cron-00409366cb7d/deployment',
+ '/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation',
+ '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python39.zip',
+ '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9',
+ '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/lib-dynload',
+ '/private/tmp/atc385-packager/lib/python3.9/site-packages',
+ '/Users/mcole_studio/Library/Python/3.9/lib/python/site-packages',
+ '/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/site-packages',
+ '/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src']
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+282 INFO: Appending 'datas' from .spec
+284 INFO: checking Analysis
+284 INFO: Building Analysis because Analysis-00.toc is non existent
+284 INFO: Looking for Python shared library...
+288 INFO: Using Python shared library: /Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/Python3
+288 INFO: Running Analysis Analysis-00.toc
+288 INFO: Target bytecode optimization level: 0
+288 INFO: Initializing module dependency graph...
+288 INFO: Initializing module graph hook caches...
+292 INFO: Analyzing modules for base_library.zip ...
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+481 INFO: Processing standard module hook 'hook-encodings.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+625 INFO: Processing standard module hook 'hook-math.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+850 INFO: Processing standard module hook 'hook-pickle.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1088 INFO: Processing standard module hook 'hook-heapq.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1197 INFO: Caching module dependency graph...
+1216 INFO: Analyzing /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src/atc/server_main.py
+1227 INFO: Processing standard module hook 'hook-multiprocessing.util.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1275 INFO: Processing standard module hook 'hook-xml.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1390 INFO: Processing standard module hook 'hook-_ctypes.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1553 INFO: Processing standard module hook 'hook-sqlite3.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+1636 INFO: Processing standard module hook 'hook-platform.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks'
+1871 INFO: Analyzing hidden import 'uvicorn.loops.auto'
+1871 ERROR: Hidden import 'uvicorn.loops.auto' not found
+1871 INFO: Analyzing hidden import 'uvicorn.lifespan.on'
+1871 ERROR: Hidden import 'uvicorn.lifespan.on' not found
+1871 INFO: Analyzing hidden import 'uvicorn.protocols.http.auto'
+1871 ERROR: Hidden import 'uvicorn.protocols.http.auto' not found
+1871 INFO: Analyzing hidden import 'atc.__main__'
+1871 INFO: Analyzing hidden import 'atc.agents.plugins'
+1871 INFO: Analyzing hidden import 'atc.api.ws.browser'
+1871 INFO: Analyzing hidden import 'atc.api.ws.state'
+1871 INFO: Analyzing hidden import 'atc.backup.portable'
+1873 INFO: Analyzing hidden import 'atc.cli'
+1873 INFO: Analyzing hidden import 'atc.cli.ace'
+1936 INFO: Analyzing hidden import 'atc.cli.leader'
+1938 INFO: Analyzing hidden import 'atc.cli.main'
+1943 INFO: Analyzing hidden import 'atc.core.orchestrator'
+1944 INFO: Analyzing hidden import 'atc.core.state_leader'
+1944 INFO: Analyzing hidden import 'atc.mcp'
+1944 INFO: Analyzing hidden import 'atc.mcp.cli'
+1947 INFO: Analyzing hidden import 'atc.memory.project_log'
+1948 INFO: Analyzing hidden import 'atc.qa'
+1948 INFO: Analyzing hidden import 'atc.qa.loop'
+1951 INFO: Analyzing hidden import 'atc.qa.runner'
+1953 INFO: Analyzing hidden import 'atc.qa.vision'
+1954 INFO: Analyzing hidden import 'atc.rws'
+1955 INFO: Analyzing hidden import 'atc.rws.daemon'
+1955 INFO: Analyzing hidden import 'atc.server_main'
+1955 INFO: Analyzing hidden import 'atc.state.migrations'
+1956 INFO: Analyzing hidden import 'atc.tower.allocator'
+1956 INFO: Analyzing hidden import 'atc.tower.memory'
+1957 INFO: Processing module hooks (post-graph stage)...
+1973 INFO: Performing binary vs. data reclassification (177 entries)
+1982 INFO: Looking for ctypes DLLs
+1983 INFO: Analyzing run-time hooks ...
+1984 INFO: Including run-time hook 'pyi_rth_inspect.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks/rthooks'
+1985 INFO: Including run-time hook 'pyi_rth_pkgutil.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks/rthooks'
+1985 INFO: Including run-time hook 'pyi_rth_multiprocessing.py' from '/private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/hooks/rthooks'
+1989 INFO: Creating base_library.zip...
+1996 INFO: Looking for dynamic libraries
+2086 INFO: Warnings written to /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/build/atc-server/warn-atc-server.txt
+2096 INFO: Graph cross-reference written to /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/build/atc-server/xref-atc-server.html
+2140 INFO: checking PYZ
+2140 INFO: Building PYZ because PYZ-00.toc is non existent
+2140 INFO: Building PYZ (ZlibArchive) /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/build/atc-server/PYZ-00.pyz
+2234 INFO: Building PYZ (ZlibArchive) /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/build/atc-server/PYZ-00.pyz completed successfully.
+2237 INFO: EXE target arch: arm64
+2237 INFO: Code signing identity: None
+2239 INFO: checking PKG
+2239 INFO: Building PKG because PKG-00.toc is non existent
+2239 INFO: Building PKG (CArchive) atc-server.pkg
+3949 INFO: Building PKG (CArchive) atc-server.pkg completed successfully.
+3952 INFO: Bootloader /private/tmp/atc385-packager/lib/python3.9/site-packages/PyInstaller/bootloader/Darwin-64bit/run
+3952 INFO: checking EXE
+3952 INFO: Building EXE because EXE-00.toc is non existent
+3952 INFO: Building EXE from EXE-00.toc
+3952 INFO: Copying bootloader EXE to /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src-tauri/binaries/atc-server
+3952 INFO: Converting EXE to target arch (arm64)
+3961 INFO: Removing signature(s) from EXE
+3968 INFO: Modifying Mach-O image UUID(s) in EXE
+3973 INFO: Appending PKG archive to EXE
+3974 INFO: Fixing EXE headers for code signing
+3976 INFO: Re-signing the EXE
+3987 INFO: Building EXE from EXE-00.toc completed successfully.
+3989 INFO: Build complete! The results are available in: /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-activation/src-tauri/binaries

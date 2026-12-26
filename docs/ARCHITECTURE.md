@@ -83,6 +83,20 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+PR385 staged-review corrections stream receipt verification and retain a duplicated
+canonical destination lease until exact-child reaping and group absence. Uncertain
+Drop deliberately retains the descriptor for application lifetime; this is not
+crash reconciliation. See [correction evidence and packaged gate](../evidence/feedback385-fix.md).
+
+Draft bundle graph preservation now supplements the regular-file recovery path;
+see [bundle checkpoint evidence and acceptance gaps](../evidence/feedback-bundle-checkpoint.md).
+It supports internal versioned-framework links and staged atomic bundle exchange,
+but does not yet authorize updater enablement or replace the confirmed preflight gate.
+
+Restricted retained-owner finish and verified stopped-candidate single-file
+rollback are described in [decision 039](design_logs/039-restricted-transaction-finish.md).
+They retain recovery blockers and do not enable normal-runtime resume or crash replay.
+
 The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
 with monotonic owner-local generations; stale process events cannot clear a newer
 handle or overwrite its startup error. The shared native maintenance transaction
@@ -108,7 +122,10 @@ review marker. The dependent paused-candidate slice now starts the existing
 restricted review app lifespan in a real private child inheriting the retained
 canonical lease, persists its review marker before spawn and verifies exact private
 generation-bound readiness; orderly stop requires reaped exit/group absence.
-This worker does not yet expose HTTP or launch a packaged selected sidecar.
+The worker now serves restricted HTTP on an exact native-bound inherited loopback
+listener, with packaged entry dispatch and a confirmed preflight-only lifecycle
+command. See [decision 040](design_logs/040-packaged-review-http.md) for the remaining
+packaged execution and staged-home invocation gates.
 Rollback and durable finish still refuse; signed installation/live restore remain
 disabled. See [paused candidate boundary](design_logs/038-paused-review-candidate.md) and
 [operational handoff](design_logs/036-operational-lease-transfer.md),

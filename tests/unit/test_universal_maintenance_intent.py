@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import runpy
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -120,3 +121,33 @@ def test_absent_marker_ordinary_startup_and_native_bootstrap(homes, monkeypatch)
     finally:
         # Construction-only fixture: no lifespan resources were started.
         app.state.home_lease.close()
+
+
+def test_sidecar_normal_dispatch_preserves_gate_and_owned_main(homes, monkeypatch):
+    calls = []
+    monkeypatch.setattr(sys, "argv", ["atc-backend"])
+    monkeypatch.setattr(review, "review_home", lambda: calls.append("review"))
+    monkeypatch.setattr(app_module, "main", lambda: calls.append("owned-main"))
+    runpy.run_module("atc.server_main", run_name="__main__")
+    assert calls == ["review", "owned-main"]
+
+
+def test_sidecar_worker_dispatch_remains_restricted(homes, monkeypatch):
+    from atc.core import paused_candidate
+
+    # A maintenance worker is not an alternate normal-server starter.
+    marker = homes[0] / ".atc" / "maintenance-intent.json"
+    marker.parent.mkdir()
+    marker.touch()
+    before = marker.lstat()
+    args = ["atc-backend", "--maintenance-review-worker", "review-home", "3", "4", "{}"]
+    monkeypatch.setattr(sys, "argv", args)
+    calls = []
+    monkeypatch.setattr(paused_candidate, "main", lambda: calls.append(list(sys.argv)))
+    forbidden = Mock(side_effect=AssertionError("normal startup in worker"))
+    monkeypatch.setattr(review, "review_home", forbidden)
+    monkeypatch.setattr(app_module, "main", forbidden)
+    runpy.run_module("atc.server_main", run_name="__main__")
+    assert calls == [["atc-backend", "review-home", "3", "4", "{}"]]
+    forbidden.assert_not_called()
+    assert marker.lstat() == before

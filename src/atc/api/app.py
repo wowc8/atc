@@ -819,8 +819,16 @@ def _create_app(settings: Settings | None = None) -> FastAPI:
 def main() -> None:
     """Entry point for the ATC server."""
     import socket
+    import sys
 
     from atc.backup.review import create_review_app, review_home
+
+    if sys.argv[1:2] == ["--maintenance-review-worker"]:
+        from atc.core.paused_candidate import main as review_worker
+
+        del sys.argv[1]
+        review_worker()
+        return
 
     home = review_home()
     if home is not None:
