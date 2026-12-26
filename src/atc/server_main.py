@@ -42,4 +42,10 @@ import uvicorn  # noqa: E402
 
 if __name__ == "__main__":
     multiprocessing.freeze_support()
+    from atc.backup.review import review_home
+
+    # Same pre-settings recovery gate as console and app-factory startup.
+    # Provisioning the owned native channel does not create an intent marker;
+    # an unresolved intent must never be bypassed using inherited owner env.
+    review_home()
     uvicorn.run("atc.api.app:create_app", factory=True, host="127.0.0.1", port=8420, log_level="info")
