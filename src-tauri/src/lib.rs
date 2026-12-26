@@ -1,6 +1,7 @@
 // Tauri 2 desktop shell — owns the Python backend sidecar.
 
 pub mod maintenance;
+pub mod maintenance_journal;
 pub mod native_adapter;
 pub mod owned_transport;
 pub mod process_group;
@@ -85,6 +86,8 @@ pub fn run() {
                 // show a useful error instead of an invisible crash/spinner.
                 let start = || -> Result<(), Box<dyn std::error::Error>> {
                     let home = runtime_home(app.path().home_dir()?)?;
+                    let journal = home.join(".atc").join("maintenance-intent.json");
+                    maintenance_journal::ensure_clear(&journal).map_err(std::io::Error::other)?;
                     let logs = home.join(".atc").join("logs");
                     std::fs::create_dir_all(&logs)?;
                     let log_path = logs.join("desktop-backend.log");
@@ -108,7 +111,9 @@ pub fn run() {
                         .unwrap()
                         .reserve()
                         .map_err(std::io::Error::other)?;
-                    let adapter = match native_adapter::NativeAdapter::provision_owned(generation) {
+                    let adapter = match native_adapter::NativeAdapter::provision_owned_journaled(
+                        generation, journal,
+                    ) {
                         Ok(adapter) => adapter,
                         Err(reason) => {
                             let _ = app
