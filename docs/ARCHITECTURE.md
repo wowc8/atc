@@ -75,7 +75,11 @@ and retain the exact process admission owner. Channel stop or resource teardown
 failure also retains ownership; only successful channel/resource closure releases
 it. Channel cancellation is awaited before resources close.
 Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
-Generation tracking is neither a DB lease nor health/readiness proof. Signed
+Generation tracking is neither a DB lease nor health/readiness proof. The native
+owner also captures its spawned POSIX process group and provides a bounded,
+exact-generation whole-group absence prerequisite; this does not prove escaped
+processes/DB users exited and does not release ownership. See
+[owned-group exit and DB-handoff prerequisites](native-owned-group-exit.md). Signed
 installation and live restore remain disabled. Restored-home readiness must retain
 persistent REVIEW MODE, never resume old agents. See
 [decision 031](design_logs/031-native-maintenance-lifecycle.md).

@@ -262,6 +262,7 @@ pub struct OwnedBackend<C> {
     last: u64,
     reserved: Option<Generation>,
     child: Option<C>,
+    process_group: Option<crate::process_group::OwnedProcessGroup>,
 }
 impl<C> Default for OwnedBackend<C> {
     fn default() -> Self {
@@ -269,6 +270,7 @@ impl<C> Default for OwnedBackend<C> {
             last: 0,
             reserved: None,
             child: None,
+            process_group: None,
         }
     }
 }
@@ -297,6 +299,35 @@ impl<C> OwnedBackend<C> {
         self.reserved = None;
         Ok(())
     }
+    /// Bind observation to the existing child owner, not a second lifecycle owner.
+    pub fn attach_process_group(
+        &mut self,
+        generation: Generation,
+        child: C,
+        group: crate::process_group::OwnedProcessGroup,
+    ) -> Result<(), C> {
+        self.attach(generation, child)?;
+        self.process_group = Some(group);
+        Ok(())
+    }
+
+    /// Necessary, not sufficient, before universal DB-lease handoff. Run on a
+    /// blocking worker. Success retains ownership; it neither proves escaped
+    /// descendants/DB users exited nor grants mutation or lease authority.
+    pub fn verify_group_exit_prerequisite(
+        &self,
+        generation: Generation,
+        budget: std::time::Duration,
+    ) -> Result<(), &'static str> {
+        if !self.owns(generation) {
+            return Err("ownership_mismatch");
+        }
+        self.process_group
+            .as_ref()
+            .ok_or("owned_process_group_missing")?
+            .wait_absent(budget)
+    }
+
     pub fn owns(&self, generation: Generation) -> bool {
         self.reserved == Some(generation)
     }
@@ -312,6 +343,7 @@ impl<C> OwnedBackend<C> {
     /// App-exit cleanup only. Taking a handle is NOT confirmation of process exit.
     pub fn take(&mut self) -> Option<C> {
         self.reserved = None;
+        self.process_group = None;
         self.child.take()
     }
 }
