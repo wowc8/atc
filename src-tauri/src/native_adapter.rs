@@ -16,6 +16,7 @@ pub struct NativeAdapter {
     identity: Option<(String, String)>,
     fenced: bool,
     database: Option<std::path::PathBuf>,
+    checkpoint_record: Option<Vec<u8>>,
     stopped_candidate: bool,
     rolled_back: bool,
     ready: Option<Generation>,
@@ -55,6 +56,7 @@ impl NativeAdapter {
             identity: None,
             fenced: false,
             database: None,
+            checkpoint_record: None,
             stopped_candidate: false,
             rolled_back: false,
             ready: None,
@@ -372,7 +374,7 @@ impl Backend for NativeAdapter {
             .checkpoint_sources
             .as_ref()
             .ok_or("maintenance_checkpoint_sources_missing")?;
-        payload_checkpoint::save(parent, self.current, purpose, payload, config)?;
+
         let database = self
             .database
             .as_ref()
@@ -385,7 +387,17 @@ impl Backend for NativeAdapter {
                 return Err("maintenance_database_not_closed");
             }
         }
-        transaction_files::replace(database, &parent.join("native-checkpoint/database"))?;
+        let identity = serde_json::json!({"owner": self.identity,
+            "intent": std::fs::read(self.journal.as_ref().unwrap()).map_err(|_| "maintenance_journal_unavailable")?});
+        self.checkpoint_record = Some(payload_checkpoint::save_complete(
+            parent,
+            self.current,
+            purpose,
+            payload,
+            config,
+            database,
+            &identity,
+        )?);
         transaction_files::phase(parent, "checkpointed_before_mutation")
     }
     fn start_paused(&mut self, generation: Generation) -> Result<(), &'static str> {
@@ -491,18 +503,12 @@ impl Backend for NativeAdapter {
             .ok_or("maintenance_journal_unavailable")?
             .parent()
             .unwrap();
-        let saved = parent.join("native-checkpoint");
-        let manifest: serde_json::Value = serde_json::from_slice(
-            &std::fs::read(saved.join("complete.json"))
-                .map_err(|_| "rollback_checkpoint_missing")?,
-        )
-        .map_err(|_| "rollback_checkpoint_invalid")?;
-        if manifest["generation"] != self.current.0
-            || manifest["scope"] != "single_file_payload_and_config_only"
-        {
-            return Err("rollback_checkpoint_invalid");
-        }
-        transaction_files::phase(parent, "rollback_restoring")?;
+        let verified = checkpoint_integrity::verify(
+            parent,
+            self.checkpoint_record
+                .as_deref()
+                .ok_or("rollback_checkpoint_missing")?,
+        )?;
         let (payload, config) = self
             .checkpoint_sources
             .as_ref()
@@ -516,9 +522,8 @@ impl Backend for NativeAdapter {
                 return Err("rollback_database_not_closed");
             }
         }
-        transaction_files::replace(&saved.join("payload"), payload)?;
-        transaction_files::replace(&saved.join("config.yaml"), config)?;
-        transaction_files::replace(&saved.join("database"), database)?;
+        transaction_files::phase(parent, "rollback_restoring")?;
+        checkpoint_integrity::restore_set(&verified, &[payload, config, database])?;
         paused_candidate::retire_marker(
             parent.parent().unwrap(),
             self.current.0 + 1,
@@ -566,6 +571,9 @@ mod paused_candidate;
 
 #[path = "payload_checkpoint.rs"]
 mod payload_checkpoint;
+
+#[path = "checkpoint_integrity.rs"]
+mod checkpoint_integrity;
 
 #[path = "transaction_files.rs"]
 mod transaction_files;

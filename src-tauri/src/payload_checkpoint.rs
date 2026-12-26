@@ -7,6 +7,7 @@ use std::{
     path::Path,
 };
 
+#[cfg(test)]
 pub(super) fn save(
     parent: &Path,
     generation: Generation,
@@ -14,6 +15,27 @@ pub(super) fn save(
     payload: &Path,
     config: &Path,
 ) -> Result<(), &'static str> {
+    save_complete(
+        parent,
+        generation,
+        purpose,
+        payload,
+        config,
+        config,
+        &serde_json::json!("test"),
+    )
+    .map(|_| ())
+}
+
+pub(super) fn save_complete(
+    parent: &Path,
+    generation: Generation,
+    purpose: Purpose,
+    payload: &Path,
+    config: &Path,
+    database: &Path,
+    identity: &serde_json::Value,
+) -> Result<Vec<u8>, &'static str> {
     let directory = parent.join("native-checkpoint");
     let mut builder = fs::DirBuilder::new();
     #[cfg(unix)]
@@ -24,10 +46,14 @@ pub(super) fn save(
     builder
         .create(&directory)
         .map_err(|_| "maintenance_checkpoint_exists")?;
-    let result = (|| -> io::Result<()> {
+    let result = (|| -> io::Result<Vec<u8>> {
         File::open(parent)?.sync_all()?;
         let mut entries = Vec::new();
-        for (source, name) in [(payload, "payload"), (config, "config.yaml")] {
+        for (source, name) in [
+            (payload, "payload"),
+            (config, "config.yaml"),
+            (database, "database"),
+        ] {
             let mut options = OpenOptions::new();
             options.read(true);
             #[cfg(unix)]
@@ -70,14 +96,20 @@ pub(super) fn save(
                 output.set_permissions(fs::Permissions::from_mode(before.mode() & 0o777))?;
             }
             output.sync_all()?;
-            entries.push(serde_json::json!({"name": name, "source": source, "bytes": size}));
+            use std::os::unix::fs::MetadataExt;
+            entries.push(
+                serde_json::json!({"name": name, "source": source, "bytes": size, "mode": before.mode() & 0o777,
+                "sha256": super::checkpoint_integrity::digest(&fs::read(directory.join(name))?)}),
+            );
         }
+        File::open(&directory)?.sync_all()?;
         let bytes = serde_json::to_vec(&serde_json::json!({
             "protocol_version": 1, "generation": generation.0,
             "purpose": if purpose == Purpose::RestoreActivation { "restore_activation" } else { "signed_update" },
             "mode": if purpose == Purpose::RestoreActivation { "review" } else { "paused" },
             "activation_allowed": false, "entries": entries,
-            "scope": "single_file_payload_and_config_only"
+            "scope": "single_file_payload_config_closed_database",
+            "home": parent.parent(), "transaction": identity
         }))?;
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -86,11 +118,16 @@ pub(super) fn save(
             use std::os::unix::fs::OpenOptionsExt;
             options.mode(0o600);
         }
-        let mut marker = options.open(directory.join("complete.json"))?;
+        let mut marker = options.open(directory.join("complete.pending"))?;
         marker.write_all(&bytes)?;
         marker.sync_all()?;
+        fs::rename(
+            directory.join("complete.pending"),
+            directory.join("complete.json"),
+        )?;
         File::open(&directory)?.sync_all()?;
-        File::open(parent)?.sync_all()
+        File::open(parent)?.sync_all()?;
+        Ok(bytes)
     })();
     result.map_err(|_| "maintenance_checkpoint_io")
 }
@@ -174,6 +211,27 @@ mod tests {
             fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
             0o700
         );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn checkpoint_missing_database_never_publishes_completion() {
+        let root = fixture();
+        fs::write(root.join("payload"), b"old").unwrap();
+        fs::write(root.join("config"), b"config").unwrap();
+        assert_eq!(
+            save_complete(
+                &root,
+                Generation(1),
+                Purpose::RestoreActivation,
+                &root.join("payload"),
+                &root.join("config"),
+                &root.join("missing-db"),
+                &serde_json::json!("fixture")
+            ),
+            Err("maintenance_checkpoint_io")
+        );
+        assert!(root.join("native-checkpoint/config.yaml").exists());
+        assert!(!root.join("native-checkpoint/complete.json").exists());
         fs::remove_dir_all(root).unwrap();
     }
     #[test]
