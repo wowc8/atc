@@ -95,7 +95,9 @@ are retained in exclusive `native-history-OLD-NEXT` directories, and only a new
 successfully reserved transaction resets rollback/readiness/checkpoint state.
 Journal cleanup opens the parent before unlink and syncs a hard-linked
 `maintenance-intent.cleanup-pending` blocker before removing intent. Both native
-and Python ordinary startup reject either blocker. The guard's final unlink is
+and Python ordinary startup reject either blocker in both native HOME and runtime
+home, even when those roots differ. Authenticated replacement authority admits
+only its own validated JSON intent, never a cleanup-pending blocker. The guard's final unlink is
 last (no fallible operation follows); a crash may conservatively resurrect it
 and require recovery, rather than permit startup after a reported cleanup error.
 This is not physical power-loss acceptance. PR391's early-Quit fix is included by ancestry.

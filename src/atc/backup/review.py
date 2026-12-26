@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -47,21 +48,31 @@ def guard_maintenance_intent(home: Path, replacement: HomeLease | None = None) -
     Environment values and unrelated native-home markers never grant admission.
     """
     for root in (Path.home(), home):
-        marker = root / ".atc" / "maintenance-intent.json"
-        if replacement is not None and root.resolve() == replacement.home:
-            replacement.validate_replacement()
-            continue
-        try:
-            marker.lstat()
-        except FileNotFoundError:
-            # A missing marker is clear, but a dangling .atc parent is uncertain.
-            if not marker.parent.is_symlink():
+        # Cleanup is never covered by replacement authority, even in its own home.
+        for name in ("maintenance-intent.cleanup-pending", "maintenance-intent.json"):
+            marker = root / ".atc" / name
+            if (
+                name == "maintenance-intent.json"
+                and replacement is not None
+                and root.resolve() == replacement.home
+            ):
+                replacement.validate_replacement()
                 continue
-            if marker.parent.is_dir():
-                continue
-        except OSError as exc:
-            raise ValueError("maintenance_recovery_required") from exc
-        raise ValueError("maintenance_recovery_required")
+            try:
+                try:
+                    marker.lstat()
+                except FileNotFoundError:
+                    # Missing is clear only if the parent is not a dangling link.
+                    try:
+                        parent_info = marker.parent.lstat()
+                    except FileNotFoundError:
+                        continue
+                    if stat.S_ISLNK(parent_info.st_mode):
+                        marker.parent.stat()
+                    continue
+            except OSError as exc:
+                raise ValueError("maintenance_recovery_required") from exc
+            raise ValueError("maintenance_recovery_required")
 
 
 def review_home(*, replacement: HomeLease | None = None) -> Path | None:

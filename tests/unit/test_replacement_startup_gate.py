@@ -34,10 +34,15 @@ def test_ordinary_review_never_uses_replacement_environment(replacement):
         review_home()
 
 
-def test_authenticated_factory_reaches_settings_fenced(replacement, monkeypatch):
+@pytest.mark.parametrize("distinct_native", [False, True])
+def test_authenticated_factory_reaches_settings_fenced(replacement, monkeypatch, distinct_native):
     from atc.config import Settings
 
     home, marker, _ = replacement
+    if distinct_native:
+        native = home / "native"
+        native.mkdir()
+        monkeypatch.setenv("HOME", str(native))
     before = marker.read_bytes()
     monkeypatch.setattr(module, "load_settings", Mock(return_value=Settings()))
     monkeypatch.setattr(module, "init_sentry", Mock())
@@ -83,6 +88,46 @@ def test_invalid_replacement_refused_before_settings(replacement, monkeypatch, f
         module.create_app()
     settings.assert_not_called()
     assert marker.exists()
+
+
+@pytest.mark.parametrize("name", ["maintenance-intent.json", "maintenance-intent.cleanup-pending"])
+@pytest.mark.parametrize("entry", ["empty", "corrupt", "directory", "dangling", "io"])
+def test_distinct_native_blocker_refuses_authenticated_replacement(
+    replacement, monkeypatch, name, entry
+):
+    from pathlib import Path
+
+    home, own_marker, _ = replacement
+    native = home / "native"
+    native.mkdir()
+    monkeypatch.setenv("HOME", str(native))
+    marker = native / ".atc" / name
+    marker.parent.mkdir()
+    if entry == "directory":
+        marker.mkdir()
+    elif entry == "dangling":
+        marker.symlink_to(marker.parent / "absent")
+    elif entry == "io":
+        original = Path.lstat
+
+        def denied(path):
+            if path == marker:
+                raise PermissionError("synthetic denial")
+            return original(path)
+
+        monkeypatch.setattr(Path, "lstat", denied)
+    else:
+        marker.write_bytes(b"{" if entry == "corrupt" else b"")
+    before = own_marker.read_bytes()
+    settings = Mock(side_effect=AssertionError("settings must not load"))
+    monkeypatch.setattr(module, "load_settings", settings)
+    with pytest.raises(ValueError, match="maintenance_recovery_required"):
+        module.create_app()
+    settings.assert_not_called()
+    assert own_marker.read_bytes() == before
+    assert not (home / "atc.db").exists()
+    if entry != "io":
+        assert marker.lstat()
 
 
 def test_unlocked_canonical_fd_is_not_inherited(tmp_path):

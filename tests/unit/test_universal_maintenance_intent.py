@@ -44,11 +44,12 @@ def start(kind):
     "starter", ["factory", "explicit-settings", "console", "module", "sidecar"]
 )
 @pytest.mark.parametrize("location", [0, 1])
+@pytest.mark.parametrize("name", ["maintenance-intent.json", "maintenance-intent.cleanup-pending"])
 @pytest.mark.parametrize("entry", ["empty", "corrupt", "directory", "dangling", "intent"])
 def test_every_starter_refuses_before_settings_or_resources(
-    homes, monkeypatch, starter, location, entry
+    homes, monkeypatch, starter, location, name, entry
 ):
-    marker = homes[location] / ".atc" / "maintenance-intent.json"
+    marker = homes[location] / ".atc" / name
     marker.parent.mkdir()
     if entry == "directory":
         marker.mkdir()
@@ -89,15 +90,36 @@ def test_cwd_cannot_bypass_native_intent(homes, monkeypatch):
         review.review_home()
 
 
-def test_uncertain_io_fails_closed(homes, monkeypatch):
+@pytest.mark.parametrize("location", [0, 1])
+@pytest.mark.parametrize("name", ["maintenance-intent.json", "maintenance-intent.cleanup-pending"])
+def test_uncertain_io_fails_closed(homes, monkeypatch, location, name):
     original = Path.lstat
 
     def denied(path):
-        if path.name == "maintenance-intent.json":
+        if path == homes[location] / ".atc" / name:
             raise PermissionError("synthetic denial")
         return original(path)
 
     monkeypatch.setattr(Path, "lstat", denied)
+    with pytest.raises(ValueError, match="maintenance_recovery_required"):
+        review.review_home()
+
+
+@pytest.mark.parametrize("location", [0, 1])
+@pytest.mark.parametrize("fault", ["dangling", "io"])
+def test_uncertain_parent_fails_closed(homes, monkeypatch, location, fault):
+    parent = homes[location] / ".atc"
+    if fault == "dangling":
+        parent.symlink_to(homes[location] / "absent")
+    else:
+        original = Path.lstat
+
+        def denied(path):
+            if path == parent:
+                raise PermissionError("synthetic parent denial")
+            return original(path)
+
+        monkeypatch.setattr(Path, "lstat", denied)
     with pytest.raises(ValueError, match="maintenance_recovery_required"):
         review.review_home()
 
