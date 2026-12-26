@@ -171,6 +171,15 @@ impl Candidate {
         })
     }
     pub fn readiness(&mut self, expected: Generation) -> Result<Readiness, &'static str> {
+        // One-file frozen workers must extract/load Python before the identity handshake.
+        // Keep one absolute startup budget; transaction/stop deadlines remain short.
+        self.readiness_with_budget(expected, Duration::from_secs(30))
+    }
+    fn readiness_with_budget(
+        &mut self,
+        expected: Generation,
+        budget: Duration,
+    ) -> Result<Readiness, &'static str> {
         if expected != self.generation {
             return Err("candidate_generation_mismatch");
         }
@@ -182,7 +191,7 @@ impl Candidate {
         {
             return Err("candidate_exited");
         }
-        let deadline = Instant::now() + Duration::from_secs(2);
+        let deadline = Instant::now() + budget.min(Duration::from_secs(30));
         let mut bytes = Vec::new();
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
