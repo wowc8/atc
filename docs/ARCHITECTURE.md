@@ -77,6 +77,12 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+The restart follow-up adds an awaited `ExitRequested` path (empty retained-runtime
+inventory only) and a generation-bound non-reaping runtime-death observer with a
+durable recovery blocker. It does not yet implement selected normal replacement,
+candidate-to-desktop transfer, or automatic runtime-death rollback. The signed
+installation gate remains disabled. See `evidence/feedback-updater-restart.md`.
+
 The draft updater-supervisor follow-up shares exact-child custody between the
 native adapter and desktop generation ledger. Maintenance shutdown requires
 natural successful child exit and group absence while retaining the canonical

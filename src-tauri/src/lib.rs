@@ -89,6 +89,8 @@ type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;
 #[derive(Default)]
 struct BackendState {
     error: Mutex<Option<String>>,
+    quit_busy: std::sync::atomic::AtomicBool,
+    quit_approved: std::sync::atomic::AtomicBool,
     #[cfg(unix)]
     review: Mutex<Option<review_activation::ReviewSession>>,
     child: Mutex<OwnedBackend<ManagedChild>>,
@@ -323,9 +325,33 @@ pub fn run() {
                         }
                         // Binding cannot strand a raw child: the desktop ledger already owns it.
                         adapter
-                            .bind_managed_child(child)
+                            .bind_managed_child(child.clone())
                             .map_err(std::io::Error::other)?;
                         *app.state::<BackendState>().maintenance.lock().unwrap() = Some(adapter);
+                        #[cfg(unix)]
+                        {
+                            let handle = app.handle().clone();
+                            std::thread::spawn(move || loop {
+                                std::thread::sleep(std::time::Duration::from_millis(250));
+                                let state = handle.state::<BackendState>();
+                                // Serialize observations with maintenance/quit, without reaping.
+                                let Ok(adapter) = state.maintenance.try_lock() else { continue };
+                                if adapter.as_ref().is_some_and(|a| !a.runtime_observation_expected()) { break; }
+                                if state.quit_approved.load(std::sync::atomic::Ordering::SeqCst)
+                                    || !state.child.lock().unwrap().owns(generation) { break; }
+                                match child.lock().unwrap().exited_without_reaping() {
+                                    Ok(false) => continue,
+                                    outcome => {
+                                        let durable = adapter.as_ref().ok_or("maintenance_owner_missing")
+                                            .and_then(|a| a.report_runtime_death());
+                                        *state.error.lock().unwrap() = Some(format!(
+                                            "Owned backend generation {} ended unexpectedly: {:?}; durable recovery blocker: {:?}",
+                                            generation.0, outcome, durable));
+                                        break;
+                                    }
+                                }
+                            });
+                        }
                         Ok(())
                     };
                     if let Err(error) = start() {
@@ -338,14 +364,40 @@ pub fn run() {
             .build(tauri::generate_context!())
             .expect("error while building tauri application");
     app.run(|handle, event| {
-        if let tauri::RunEvent::Exit = event {
-            // Kill only the child owned by this app, never an existing listener.
-            if let Some(child) = handle.state::<BackendState>().child.lock().unwrap().take() {
-                let _ = child
-                    .lock()
-                    .unwrap()
-                    .terminate(std::time::Duration::from_secs(2));
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            use std::sync::atomic::Ordering;
+            let state = handle.state::<BackendState>();
+            if state.quit_approved.load(Ordering::SeqCst) {
+                return;
             }
+            api.prevent_exit();
+            if state.quit_busy.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let handle = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let state = handle.state::<BackendState>();
+                // No take/drop on refusal: exact child, adapter and lease stay owned.
+                let result = (|| {
+                    if state.review.lock().map_err(|_| "review_busy")?.is_some() {
+                        return Err("close_recovery_review_before_quit");
+                    }
+                    let mut adapter = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+                    if let Some(adapter) = adapter.as_mut() {
+                        adapter.graceful_quit()?;
+                    }
+                    state.quit_approved.store(true, Ordering::SeqCst);
+                    Ok::<(), &'static str>(())
+                })();
+                match result {
+                    Ok(()) => handle.exit(0),
+                    Err(reason) => {
+                        *state.error.lock().unwrap() =
+                            Some(format!("Quit refused; ownership retained: {reason}"));
+                        state.quit_busy.store(false, Ordering::SeqCst);
+                    }
+                }
+            });
         }
     });
 }
