@@ -45,7 +45,9 @@ async def test_shared_gate_before_resources_and_awaited_channel_cleanup(monkeypa
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("failure", ["startup", "cancel", "channel-start", "channel-stop", "resources-stop"])
+@pytest.mark.parametrize(
+    "failure", ["startup", "cancel", "channel-start", "channel-stop", "resources-stop"]
+)
 async def test_failed_lifecycle_retains_fenced_exact_owner(monkeypatch, failure):
     events = []
     waiting = asyncio.Event()
