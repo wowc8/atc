@@ -51,6 +51,37 @@ class HomeLease:
         self.instance_id = str(uuid5(NAMESPACE_URL, self.home.as_uri()))
         self.ready = False
 
+    @classmethod
+    def inherited_replacement(cls, home: Path, fd: int, generation: int) -> HomeLease:
+        """Adopt native-retained canonical description; never reopen/unlock."""
+        import json
+
+        lease = cls.__new__(cls)
+        lease.home = home.resolve(strict=True)
+        path = lease.home.parent / (".atc-backend-" + lease.home.name + ".lock")
+        actual, expected = os.fstat(fd), path.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(actual.st_mode)
+            or actual.st_nlink != 1
+            or (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)
+        ):
+            raise ValueError("replacement_lease_mismatch")
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        record = json.loads((lease.home / ".atc/maintenance-intent.json").read_bytes())
+        if record.get("purpose") != "signed_update" or generation not in (
+            record.get("candidate_generation"),
+            record.get("rollback_generation"),
+        ):
+            raise ValueError("replacement_intent_mismatch")
+        lease.fd = os.dup(fd)
+        os.close(fd)
+        os.set_inheritable(lease.fd, False)
+        lease.generation = str(uuid4())
+        lease.instance_id = str(uuid5(NAMESPACE_URL, lease.home.as_uri()))
+        lease.ready = False
+        lease.replacement = True
+        return lease
+
     def close(self) -> None:
         self.ready = False
         if self.fd >= 0:
@@ -73,6 +104,9 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
         # owned-channel start. Do not create a parallel admission owner.
         gate.instance_id = lease.instance_id
         gate.generation = lease.generation
+        if getattr(lease, "replacement", False):
+            gate.fence(lease.instance_id, lease.generation)
+            app.state.replacement_pending = True
 
     @asynccontextmanager
     async def owned_lifespan(app: FastAPI) -> Any:

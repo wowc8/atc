@@ -24,6 +24,18 @@ pub struct OwnedTransport {
     lease_validated: bool,
 }
 impl OwnedTransport {
+    #[cfg(unix)]
+    pub(crate) fn inherit_retained(&mut self, fd: i32) -> Result<(), &'static str> {
+        use std::os::fd::FromRawFd;
+        let fd = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+        if fd < 0 {
+            return Err("candidate_lease_failed");
+        }
+        self.retained
+            .push(unsafe { std::fs::File::from_raw_fd(fd) });
+        self.lease_validated = true;
+        self.validate_retained_lease()
+    }
     pub fn create() -> Result<Self, &'static str> {
         #[cfg(unix)]
         {
@@ -98,8 +110,14 @@ impl OwnedTransport {
                 fd::{AsRawFd, FromRawFd},
                 unix::fs::MetadataExt,
             };
-            if self.failed || self.lease_validated || !self.retained.is_empty() {
+            if self.failed || (!self.lease_validated && !self.retained.is_empty()) {
                 return Err("maintenance_lease_state_invalid");
+            }
+            // The inherited duplicate is already validated and remains held by
+            // the server/queued SCM_RIGHTS while adopting its shutdown return.
+            if self.lease_validated {
+                self.retained.clear();
+                self.lease_validated = false;
             }
             let result = (|| {
                 let stream = self.stream.as_ref().ok_or("maintenance_channel_closed")?;

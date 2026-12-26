@@ -45,10 +45,13 @@ class UpdaterUnavailableTests(unittest.TestCase):
         self.assertIn("pub mod maintenance;", native)
         # The desktop ledger and native adapter must share the exact Child owner.
         # A plugin CommandChild/event receiver would introduce a competing reaper.
+        self.assertIn("type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;", native)
+        self.assertIn("child: std::sync::Arc<Mutex<OwnedBackend<ManagedChild>>>", native)
         self.assertIn(
-            "type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;", native
+            "adapter.bind_runtime_ledger(app.state::<BackendState>().child.clone())", native
         )
-        self.assertIn("child: Mutex<OwnedBackend<ManagedChild>>", native)
+        self.assertIn("let generation = current.current_generation();", native)
+        self.assertIn("current.observed_child()", native)
         self.assertIn("owner.attach_process_group(generation, child.clone(), group)", native)
         self.assertIn("None => owner.attach(generation, child.clone())", native)
         self.assertIn(".bind_managed_child(child.clone())", native)
@@ -62,7 +65,8 @@ class UpdaterUnavailableTests(unittest.TestCase):
         self.assertNotIn("CommandEvent::", native)
         adapter = (ROOT / "src-tauri/src/native_adapter.rs").read_text()
         self.assertIn(
-            "managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>",
+            "managed_child: Option<std::sync::Arc<"
+            "std::sync::Mutex<crate::owned_child::OwnedChild>>>",
             adapter,
         )
         self.assertIn(".wait_natural(Duration::from_secs(2))?", adapter)

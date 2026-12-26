@@ -9,7 +9,23 @@ use std::{
 };
 
 /// No Debug/Serialize/Clone or IPC exposure. Only provision_owned enables transport.
+pub type RuntimeLedger = std::sync::Arc<
+    std::sync::Mutex<
+        crate::maintenance::OwnedBackend<
+            std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>,
+        >,
+    >,
+>;
+#[path = "normal_replacement.rs"]
+mod normal_replacement;
+#[cfg(test)]
+#[path = "normal_replacement_tests.rs"]
+mod normal_replacement_tests;
 pub struct NativeAdapter {
+    runtime_ledger: Option<RuntimeLedger>,
+    normal_command: Option<(std::path::PathBuf, Vec<String>)>,
+    replacement: Option<normal_replacement::Replacement>,
+    purpose: Option<Purpose>,
     managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
     owned: Option<crate::owned_transport::OwnedTransport>,
@@ -61,6 +77,10 @@ impl NativeAdapter {
     /// child channel exists; a loopback port cannot establish child ownership.
     pub fn provision(current: Generation) -> Result<Self, &'static str> {
         Ok(Self {
+            runtime_ledger: None,
+            normal_command: None,
+            replacement: None,
+            purpose: None,
             managed_child: None,
             current,
             owned: None,
@@ -335,6 +355,7 @@ impl NativeAdapter {
 impl Backend for NativeAdapter {
     fn begin(&mut self, current: Generation, purpose: Purpose) -> Result<(), &'static str> {
         self.check(current)?;
+        self.purpose = Some(purpose);
         crate::maintenance_journal::reserve(
             self.journal
                 .as_ref()
@@ -505,6 +526,9 @@ impl Backend for NativeAdapter {
     }
     fn start_paused(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
+        if self.purpose == Some(Purpose::SignedUpdate) && self.normal_command.is_some() {
+            return self.start_normal(generation);
+        }
         #[cfg(unix)]
         {
             if generation.0
@@ -551,6 +575,9 @@ impl Backend for NativeAdapter {
     }
     fn readiness(&mut self, generation: Generation) -> Result<Readiness, &'static str> {
         self.acquire_home_lease()?;
+        if self.replacement.is_some() {
+            return self.normal_readiness(generation);
+        }
         #[cfg(unix)]
         {
             let ready = self
@@ -575,6 +602,22 @@ impl Backend for NativeAdapter {
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
+        if let Some(replacement) = self.replacement.as_mut() {
+            replacement
+                .child
+                .lock()
+                .map_err(|_| "managed_child_poisoned")?
+                .terminate(Duration::from_secs(2))?;
+            replacement
+                .group
+                .as_ref()
+                .map_err(|_| "replacement_group_uncertain")?
+                .wait_absent(Duration::from_secs(2))?;
+            self.replacement = None;
+            self.ready = None;
+            self.stopped_candidate = true;
+            return Ok(());
+        }
         #[cfg(unix)]
         {
             if self.candidate.is_none() {
@@ -647,15 +690,20 @@ impl Backend for NativeAdapter {
         } else {
             checkpoint_integrity::restore_set(&verified, &[payload, config, database])?;
         }
-        paused_candidate::retire_marker(
-            parent.parent().unwrap(),
-            self.current.0 + 1,
-            &self.identity.as_ref().unwrap().0,
-        )?;
+        if self.normal_command.is_none() || self.purpose != Some(Purpose::SignedUpdate) {
+            paused_candidate::retire_marker(
+                parent.parent().unwrap(),
+                self.current.0 + 1,
+                &self.identity.as_ref().unwrap().0,
+            )?;
+        }
         self.rolled_back = true;
         transaction_files::phase(parent, "rollback_restored")
     }
     fn finish(&mut self, generation: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        if purpose == Purpose::SignedUpdate && self.normal_command.is_some() {
+            return self.finish_normal(generation);
+        }
         // A restricted review worker is not a replacement normal backend/shell.
         // On update success refuse completion so Lifecycle performs owned rollback.
         // Recovery may retain the restored generation in restricted review.

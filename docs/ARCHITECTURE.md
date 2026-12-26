@@ -52,6 +52,24 @@ expanded restore preserve manual scroll anchors. These are shared hook/CSS
 contracts, not backend/session lifecycle changes. See
 [decision 023](design_logs/023-terminal-pointer-activation.md).
 
+## Normal updater replacement — recovered draft, not enabled
+
+The `sol/normal-runtime-handoff` draft extends the private native adapter with a
+selected normal-server command and shared desktop runtime ledger. Signed-update
+candidates inherit a duplicate of the retained canonical home lease, start with
+admission fenced and automatic agent startup/reconnect suppressed, report readiness
+on the private generation-bound channel, and transfer their exact child/process
+group into the desktop ledger. Candidate-startup failure is exercised through
+checkpoint restoration and a fresh rollback generation. Restore continues through
+the restricted paused/review candidate path, not this normal-server path.
+
+This is **not an accepted or enabled updater**. The signed-fixture gate remains
+false. Finish activation/journal/ledger crash ordering, replacement failure cleanup,
+malformed inherited-descriptor cases and continuous lease exclusion need independent
+fault coverage before acceptance. The separate PR391 startup/early-Quit blocker is
+unchanged. A disposable source-level integration run is not a packaged installed
+application, release, or approval to resume agents.
+
 ## Offline recovery staging boundary
 
 `backup.staging` provides library-only complete artifact inspection, SHA-bound

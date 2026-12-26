@@ -30,6 +30,21 @@ pub fn reserve(path: &Path, current: Generation, purpose: Purpose) -> Result<(),
     reserve_kind(path, current, purpose, candidate, rollback)
 }
 
+pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(path).map_err(|_| "update_intent_uncertain")?)
+            .map_err(|_| "update_intent_uncertain")?;
+    if record["purpose"] != "signed_update"
+        || record["current_generation"] != old.0
+        || (record["candidate_generation"] != next.0 && record["rollback_generation"] != next.0)
+    {
+        return Err("update_intent_mismatch");
+    }
+    fs::remove_file(path)
+        .and_then(|_| fs::File::open(path.parent().unwrap())?.sync_all())
+        .map_err(|_| "update_intent_uncertain")
+}
+
 pub fn reserve_quit(path: &Path, current: Generation) -> Result<(), &'static str> {
     reserve_kind(path, current, "normal_quit", current.0, current.0)
 }
