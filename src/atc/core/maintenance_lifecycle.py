@@ -1,0 +1,51 @@
+"""Install process-local admission and the private owned desktop channel.
+
+This is deliberately independent of home leasing: no shutdown, activation or DB
+exclusivity is inferred from an idle admission report. Review apps never install it.
+"""
+from __future__ import annotations
+
+import asyncio
+import os
+from contextlib import asynccontextmanager, suppress
+from pathlib import Path
+from typing import Any
+from uuid import NAMESPACE_URL, uuid4, uuid5
+
+from fastapi import FastAPI  # noqa: TC002 -- public lifecycle annotation
+
+from atc.core import maintenance, owned_transport
+
+
+def install(app: FastAPI) -> FastAPI:
+    """Fence all normal runtime front doors with one exact-task-owned gate."""
+    if hasattr(app.state, "maintenance"):
+        raise RuntimeError("maintenance_already_installed")
+    home = Path(os.environ.get("ATC_HOME", os.getcwd())).resolve()
+    gate = maintenance.Admission(str(uuid5(NAMESPACE_URL, home.as_uri())), str(uuid4()))
+    app.state.maintenance = gate
+    app.add_middleware(maintenance.AdmissionMiddleware, gate=gate)
+    original = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> Any:
+        if maintenance.active is not None:
+            raise RuntimeError("A normal runtime already owns process admission")
+        maintenance.active = gate
+        # Any startup/resource shutdown failure retains the gate. Never infer
+        # process or DB exit from an exception; process exit clears this state.
+        async with original(app):
+            channel = owned_transport.start(app, gate)
+            try:
+                yield
+            finally:
+                gate.fence(gate.instance_id, gate.generation)
+                if channel is not None:
+                    channel.cancel()
+                    with suppress(asyncio.CancelledError):
+                        await channel
+        if maintenance.active is gate:
+            maintenance.active = None
+
+    app.router.lifespan_context = lifespan
+    return app

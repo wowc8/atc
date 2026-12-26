@@ -1,0 +1,88 @@
+"""Owned desktop AF_UNIX channel; no HTTP capability or caller text reflection.
+
+The shell exclusively creates the 0700 rendezvous directory before spawn.
+Same-UID processes are trusted, as with the local home lease. Never reconnect
+or adopt a replacement endpoint after channel loss.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import stat
+from contextlib import suppress
+from typing import Any
+
+from atc.core.maintenance import Admission, MaintenanceRefused
+
+
+async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
+    writer = None
+    try:
+        info = os.stat(os.path.dirname(path), follow_symlinks=False)
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or info.st_uid != os.getuid()
+            or stat.S_IMODE(info.st_mode) != 0o700
+        ):
+            return
+        reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path, limit=1024), 2)
+        while True:
+            # Idle time is allowed; every actual frame and operation is bounded.
+            first = await reader.read(1)
+            if not first:
+                return
+            async with asyncio.timeout(2):
+                line = first + await reader.readline()
+                if len(line) > 1024 or not line.endswith(b"\n"):
+                    return
+                request = json.loads(line)
+                if not isinstance(request, dict) or set(request) != {
+                    "protocol_version",
+                    "owner",
+                    "operation",
+                    "identity",
+                }:
+                    return
+                if (
+                    type(request["owner"]) is not int
+                    or request["owner"] != owner
+                    or type(request["protocol_version"]) is not int
+                    or request["protocol_version"] != 1
+                ):
+                    return
+                operation = request["operation"]
+                if operation == "identity" and request["identity"] is None:
+                    response = {"instance_id": gate.instance_id, "generation": gate.generation}
+                else:
+                    if request["identity"] != [gate.instance_id, gate.generation]:
+                        return
+                    if operation == "fence":
+                        gate.fence(gate.instance_id, gate.generation)
+                    elif operation != "status":
+                        return
+                    response = await gate.drain(getattr(app.state, "db", None))
+                payload = json.dumps(response, separators=(",", ":")).encode() + b"\n"
+                if len(payload) > 16384:
+                    return
+                writer.write(payload)
+                await writer.drain()
+    except (OSError, ValueError, TimeoutError, MaintenanceRefused):
+        # Static, silent failure; never log supplied frame/path/secret bytes.
+        return
+    finally:
+        if writer is not None:
+            writer.close()
+            with suppress(OSError):
+                await writer.wait_closed()
+
+
+def start(app: Any, gate: Admission) -> asyncio.Task[None] | None:
+    path = os.environ.get("ATC_MAINTENANCE_SOCKET")
+    owner = os.environ.get("ATC_MAINTENANCE_OWNER", "")
+    if not path:
+        return None
+    if not owner.isascii() or not owner.isdecimal() or not 0 < int(owner) < 2**64:
+        raise ValueError("maintenance_owner_invalid")
+    return asyncio.create_task(serve(path, int(owner), gate, app))
