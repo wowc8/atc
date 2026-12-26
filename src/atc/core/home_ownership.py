@@ -67,11 +67,21 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
             maintenance.active = gate
         try:
             async with original(app):
+                import asyncio
+                from contextlib import suppress
+
+                from atc.core import owned_transport
+
+                channel = owned_transport.start(app, gate) if mode == "normal" else None
                 lease.ready = True
                 try:
                     yield
                 finally:
                     lease.ready = False
+                    if channel is not None:
+                        channel.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await channel
         except ValueError:
             # Review validation closes its read-only connection before raising.
             # Cancellation and arbitrary runtime failures still retain ownership.

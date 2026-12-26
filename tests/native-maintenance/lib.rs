@@ -3,3 +3,5 @@
 pub mod maintenance;
 #[path = "../../src-tauri/src/native_adapter.rs"]
 pub mod native_adapter;
+#[path = "../../src-tauri/src/owned_transport.rs"]
+pub mod owned_transport;

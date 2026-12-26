@@ -1,4 +1,4 @@
-//! Unavailable maintenance adapter: unauthenticated discovery is NOT child identity.
+//! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
@@ -8,9 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// No Debug/Serialize/Clone or IPC exposure. This adapter is not usable yet.
+/// No Debug/Serialize/Clone or IPC exposure. Only provision_owned enables transport.
 pub struct NativeAdapter {
     current: Generation,
+    owned: Option<crate::owned_transport::OwnedTransport>,
     port: u16,
     identity: Option<(String, String)>,
     fenced: bool,
@@ -39,10 +40,30 @@ impl NativeAdapter {
     pub fn provision(current: Generation) -> Result<Self, &'static str> {
         Ok(Self {
             current,
+            owned: None,
             port: 8420,
             identity: None,
             fenced: false,
         })
+    }
+
+    pub fn provision_owned(current: Generation) -> Result<Self, &'static str> {
+        let mut adapter = Self::provision(current)?;
+        adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        Ok(adapter)
+    }
+
+    pub fn owned_path(&self) -> Option<String> {
+        self.owned.as_ref().map(|channel| channel.path())
+    }
+
+    fn owned_request(&mut self, operation: &str) -> Result<Vec<u8>, &'static str> {
+        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,
+            "operation": operation, "identity": self.identity});
+        self.owned
+            .as_mut()
+            .ok_or("maintenance_owned_transport_unavailable")?
+            .exchange(&serde_json::to_vec(&request).map_err(|_| "maintenance_request_invalid")?)
     }
 
     fn check(&self, generation: Generation) -> Result<(), &'static str> {
@@ -157,9 +178,12 @@ impl Backend for NativeAdapter {
     fn fence(&mut self, current: Generation) -> Result<(), &'static str> {
         self.check(current)?;
         if self.identity.is_none() {
-            let identity: Identity =
-                serde_json::from_slice(&self.request("GET", "/api/readiness", false)?)
-                    .map_err(|_| "maintenance_identity_invalid")?;
+            let identity: Identity = serde_json::from_slice(&if self.owned.is_some() {
+                self.owned_request("identity")?
+            } else {
+                self.request("GET", "/api/readiness", false)?
+            })
+            .map_err(|_| "maintenance_identity_invalid")?;
             // UUID strings are backend identities, NOT the native integer generation.
             let valid = |s: &str| {
                 s.len() == 36
@@ -176,8 +200,12 @@ impl Backend for NativeAdapter {
             }
             self.identity = Some((identity.instance_id, identity.generation));
         }
-        let body = self.request("POST", &self.path("fence")?, true)?;
-        self.status(&body)?; // Unreachable until an owned-child transport is implemented.
+        let body = if self.owned.is_some() {
+            self.owned_request("fence")?
+        } else {
+            self.request("POST", &self.path("fence")?, true)?
+        };
+        self.status(&body)?; // Accept only conservative generation-bound status.
         self.fenced = true;
         Ok(())
     }
@@ -186,7 +214,12 @@ impl Backend for NativeAdapter {
         if !self.fenced {
             return Err("maintenance_fence_required");
         }
-        self.status(&self.request("GET", &self.path("status")?, true)?)
+        let body = if self.owned.is_some() {
+            self.owned_request("status")?
+        } else {
+            self.request("GET", &self.path("status")?, true)?
+        };
+        self.status(&body)
     }
     fn stop_owned(&mut self, current: Generation) -> Result<(), &'static str> {
         self.check(current)?;
@@ -217,6 +250,10 @@ impl Backend for NativeAdapter {
         Err("durable_handoff_unavailable")
     }
 }
+
+#[cfg(test)]
+#[path = "owned_transport_tests.rs"]
+mod owned_tests;
 
 #[cfg(test)]
 #[path = "native_adapter_tests.rs"]

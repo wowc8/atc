@@ -2,6 +2,7 @@
 
 pub mod maintenance;
 pub mod native_adapter;
+pub mod owned_transport;
 
 use maintenance::OwnedBackend;
 use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex};
@@ -106,7 +107,7 @@ pub fn run() {
                         .unwrap()
                         .reserve()
                         .map_err(std::io::Error::other)?;
-                    let adapter = match native_adapter::NativeAdapter::provision(generation) {
+                    let adapter = match native_adapter::NativeAdapter::provision_owned(generation) {
                         Ok(adapter) => adapter,
                         Err(reason) => {
                             let _ = app
@@ -120,7 +121,10 @@ pub fn run() {
                     };
                     // Do not inherit an operator capability or provision a bearer
                     // until maintenance has a trusted owned-child transport.
-                    let command = command.env("ATC_MAINTENANCE_TOKEN", "");
+                    let command = command
+                        .env("ATC_MAINTENANCE_TOKEN", "")
+                        .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
+                        .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());
                     let (mut rx, child) = match command.spawn() {
                         Ok(spawned) => spawned,
                         Err(error) => {
