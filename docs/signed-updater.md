@@ -25,8 +25,13 @@ future enablement; no enabled install path is claimed in this slice.
 The release workflow now validates all SemVer tag channels and passes a generated
 version-only Tauri config override, so future packaged app metadata follows the
 release tag rather than static `0.1.0`. This does not retrofit existing installs.
-The development config/Cargo version remains `0.1.0`. Apple Developer ID signing
-and notarization remain unchanged and are independent of updater signatures.
+The development config/Cargo version remains `0.1.0`. Legacy installs reporting
+`0.1.0` are stable-channel clients: they will not discover `0.1.0-rc.*` (older by
+SemVer) or `1.0.0-rc.*` (prerelease channel), even if their original download was
+labeled RC. A future stable release can be discovered; RC testing requires a
+correctly versioned prerelease build. No tag-name or historical-release heuristic
+silently changes the installed channel. Apple Developer ID signing and
+notarization remain unchanged and are independent of updater signatures.
 
 Backup and Restore exact short descriptions already landed on main in #357;
 limitations remain in contextual details. This PR does not modify backend restore.

@@ -8,6 +8,22 @@ const release = (tag_name: string, prerelease = false) => ({
   draft: false,
 });
 describe("release channel selection", () => {
+  it("treats legacy 0.1.0 as stable rather than inferring an RC channel", () => {
+    // SemVer considers 0.1.0 newer than 0.1.0-rc.*, and a stable
+    // installation must not opt into even a numerically newer RC.
+    expect(
+      newerRelease("0.1.0", [
+        release("v0.1.0-rc.29", true),
+        release("v1.0.0-rc.29", true),
+      ]),
+    ).toBeNull();
+    expect(
+      newerRelease("0.1.0", [
+        release("v1.0.0-rc.29", true),
+        release("v0.2.0"),
+      ])?.version,
+    ).toBe("0.2.0");
+  });
   it("orders numeric prerelease components and promotes to stable", () => {
     expect(
       newerRelease("1.0.0-rc.9", [release("v1.0.0-rc.10", true)])?.version,
