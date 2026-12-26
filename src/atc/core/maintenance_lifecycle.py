@@ -32,19 +32,27 @@ def install(app: FastAPI) -> FastAPI:
         if maintenance.active is not None:
             raise RuntimeError("A normal runtime already owns process admission")
         maintenance.active = gate
-        # Any startup/resource shutdown failure retains the gate. Never infer
-        # process or DB exit from an exception; process exit clears this state.
-        async with original(app):
-            channel = owned_transport.start(app, gate)
-            try:
-                yield
-            finally:
-                gate.fence(gate.instance_id, gate.generation)
-                if channel is not None:
-                    channel.cancel()
-                    with suppress(asyncio.CancelledError):
-                        await channel
-        if maintenance.active is gate:
+        # Only a fully successful lifecycle proves orderly closure. Even if the
+        # original context suppresses a failure, it must not release this owner.
+        completed = False
+        try:
+            async with original(app):
+                channel = None
+                try:
+                    channel = owned_transport.start(app, gate)
+                    yield
+                finally:
+                    gate.fence(gate.instance_id, gate.generation)
+                    if channel is not None:
+                        channel.cancel()
+                        with suppress(asyncio.CancelledError):
+                            await channel
+                completed = True
+        finally:
+            # Also covers resource entry failure/cancellation before its yield.
+            # No await: fence this exact retained gate before failure escapes.
+            gate.fence(gate.instance_id, gate.generation)
+        if completed and maintenance.active is gate:
             maintenance.active = None
 
     app.router.lifespan_context = lifespan
