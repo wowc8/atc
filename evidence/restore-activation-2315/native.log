@@ -28,4 +28,3 @@ BlockingIOError: [Errno 35] Resource temporarily unavailable
 test review_activation::tests::real_review_http_preserves_both_homes_and_rejects_changed_stage ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 71 filtered out; finished in 1.23s
-

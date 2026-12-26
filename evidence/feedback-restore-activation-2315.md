@@ -1,5 +1,13 @@
 # Sol restored-home activation implementation — 23:15 assignment
 
+## Publication
+
+Draft PR: https://github.com/wowc8/atc/pull/396 . Implementation commit
+`7712a34` (follow-up evidence-only commit records publication and log whitespace).
+No merge, release or hosted-CI conclusion. An initial staged whitespace check
+flagged only an extra final blank line in the retained native log; removed in the
+publication follow-up, with final full branch diff check required below.
+
 ## Result: committed implementation slice; full activation INCOMPLETE / draft only
 
 Author: Sol (`gpt-6.1-sol`). Isolated worktree:
