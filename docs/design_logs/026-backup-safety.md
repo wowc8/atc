@@ -113,3 +113,70 @@ invalid/missing databases, unsafe/duplicate members, metadata size limits,
 foreign-key violations, existing target/sidecar rejection, POSIX permissions, and
 rotation. This is focused regression coverage, not complete integration/e2e or
 whole-machine portability certification.
+
+## Independent integration review of PR #353 (Sol)
+
+Reviewed base `4bc5a64` independently, including snapshot source handling,
+archive publication/cleanup, member validation, offline-target guards, and the
+Settings integration. No additional blocking defect was found in the new
+snapshot/no-clobber logic **under the trusted-directory, exclusive offline
+ownership constraints above**. SQLite's backup API, private same-filesystem
+staging, fsync before publication, no-clobber hard links, strict member allowlist,
+and existing-target/sidecar rejection are appropriate for this bounded contract.
+The sidecar race, hard-link filesystem requirement, unbounded snapshot completion,
+missing directory fsync/power-loss guarantees, and non-sandboxed archive validation
+remain real, documented limits; this review does not certify hostile-input or
+live recovery safety. No backend logic was changed in this follow-up.
+
+Two integration issues required correction before this PR could truthfully ship:
+
+- Settings called archives “Full-system” with “secrets excluded,” although external
+  files are omitted and the complete DB can contain secrets. Copy now distinguishes
+  the database snapshot, optional filtered reference YAML, omitted external files,
+  unchanged paths, and unencrypted/sensitive content.
+- Settings accepted a restore path and submitted requests to the intentionally
+  disabled endpoint, with obsolete success/embedding-rebuild messaging. Remove
+  that input, handler, state, and response type. Display an unconditionally disabled
+  Restore button with an accessible explanation of unavailable safe portable
+  restore and required shutdown/restart coordination. Keep it disabled even when
+  status loading fails. Creation, status/history, and cloud connection handlers
+  remain unchanged. No download/export route or existing download workflow was
+  changed; BackupPanel itself had no download button to preserve.
+
+Added five focused component regressions: coverage/security copy, inaccessible
+restore action/no POST, creation with refreshed status/history, creation failure,
+and safety explanation during status-load failure. Tests were first run against
+unchanged UI: three failed, two existing-behavior checks passed. All five pass
+with the fix. This is component/in-process verification, not desktop e2e.
+
+Exact follow-up verification commands (from `/tmp/atc-backup-safety`, with
+`PATH=/opt/homebrew/bin:$PATH` for Node tools):
+
+```sh
+cd frontend
+npm ci --ignore-scripts --no-audit --no-fund
+npm test -- src/components/settings/__tests__/BackupPanel.test.tsx src/components/tower/__tests__/SettingsPane.test.tsx
+# 10 passed across 2 files
+npm test
+# 237 passed across 31 files
+npx tsc -b
+# passed
+ESLINT_USE_FLAT_CONFIG=false npx eslint src/components/settings/BackupPanel.tsx src/components/settings/__tests__/BackupPanel.test.tsx
+# passed, with existing eslintrc deprecation warning
+npx prettier --check src/components/settings/BackupPanel.tsx src/components/settings/__tests__/BackupPanel.test.tsx
+# passed
+cd ..
+HOME=/tmp/atc-backup-ui-verify.XYO65U/home PYTHONPATH=src /Users/mcole_studio/AI_Stack/agents/skunkworks/workspace/atc/.venv/bin/python -m pytest tests/unit/test_backup.py -q
+# 43 passed; isolated HOME created with mktemp/mkdir before invocation
+# one upstream FastAPI/Starlette httpx deprecation warning
+git diff --check
+# passed
+```
+
+The default ESLint 9 invocation could not discover the repo's legacy
+`.eslintrc.cjs`; using its explicit compatibility environment above succeeds.
+The full frontend suite emits unrelated React act(), canvas, and Node localStorage
+warnings but passes. No production application lifespan, production data writes,
+live restore, cloud upload, packaged startup, or cross-machine acceptance run was
+performed. See [027](027-portable-restore-proposal.md) for the proposed staged next
+implementation, not a claim that portable restore is complete.

@@ -78,8 +78,12 @@ files; optional filtered YAML is reference-only. The live restore endpoint fails
 closed with HTTP 409: replacing an open database and coordinating service restart
 are not implemented. Service-level recovery validates strict archive members and
 SQLite integrity, then publishes only to a new, unused offline database path,
-never overwriting existing DBs or sidecars. See [backup safety and portability
-limits](design_logs/026-backup-safety.md) before recovery.
+never overwriting existing DBs or sidecars. Settings describes this limited
+coverage, warns that secrets may remain, and keeps Restore disabled with an
+explanation; backup creation and recent-history controls remain available.
+See [backup safety and portability limits](design_logs/026-backup-safety.md)
+before recovery. The [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
+is future work, not an enabled portable restore feature.
 
 ### Application Layer (`src/atc/api/`)
 
