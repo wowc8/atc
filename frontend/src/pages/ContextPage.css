@@ -26,6 +26,20 @@
   margin-top: var(--space-4);
 }
 
+.context-page__file-list {
+  margin-top: var(--space-3);
+}
+
+.context-page__file-list details {
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--border-color, #454545);
+}
+
+.context-page__sources summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
 .context-page__sources pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

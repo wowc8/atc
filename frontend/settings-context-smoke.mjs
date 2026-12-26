@@ -13,12 +13,21 @@ const report = {
   reads: [],
   writes: [],
   errors: [],
+  console: [],
+  httpErrors: [],
   failures: [],
   screenshots: [],
 };
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
 page.on("pageerror", (e) => report.errors.push(String(e)));
+page.on("console", (m) =>
+  report.console.push({ type: m.type(), text: m.text() }),
+);
+page.on("response", (r) => {
+  if (r.status() >= 400)
+    report.httpErrors.push({ url: r.url(), status: r.status() });
+});
 page.on("requestfailed", (r) =>
   report.failures.push({ url: r.url(), error: r.failure()?.errorText }),
 );
@@ -165,7 +174,22 @@ await page.route("**/api/**", async (route) => {
         project_id: null,
       },
     ];
-  else if (/context$/.test(p)) data = saved(p);
+  else if (p.endsWith("/context-files")) {
+    const owner = p.split("/")[2];
+    data = {
+      status: "available",
+      source: p.startsWith("/projects/") ? "repository" : "deployment",
+      message: "Read-only saved mock files",
+      files: [
+        {
+          name: "AGENTS.md",
+          status: "available",
+          content: `# Saved ${owner} instructions\nMock file content — not a live prompt.`,
+        },
+        { name: "CLAUDE.md", status: "missing", content: null },
+      ],
+    };
+  } else if (/context$/.test(p)) data = saved(p);
   else if (p === "/backup/status")
     data = {
       auto_backup_enabled: true,
@@ -271,7 +295,9 @@ try {
   await expect(
     page.getByText("Actual saved mock memory content", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(/current API does not expose/)).toBeVisible();
+  await expect(
+    page.getByText(/Global context is saved in the app/),
+  ).toBeVisible();
   await shot("context-global-and-saved-memory");
   await page
     .getByLabel("Context scope", { exact: true })
@@ -283,6 +309,26 @@ try {
   await expect(
     page.getByText("Saved owner /projects/alpha/context", { exact: true }),
   ).toBeVisible();
+  await page.getByText("AGENTS.md", { exact: true }).click();
+  await expect(
+    page.getByLabel("AGENTS.md content", { exact: true }),
+  ).toContainText("Saved alpha instructions");
+  await page.getByText("CLAUDE.md — unavailable", { exact: true }).click();
+  await expect(
+    page.getByText("Not found in this folder.", { exact: true }),
+  ).toBeVisible();
+  const fileWritesBefore = report.writes.length;
+  await page
+    .getByRole("button", { name: "Refresh files", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Refresh files", exact: true }),
+  ).toBeEnabled();
+  check(
+    "File preview and refresh are read-only",
+    report.writes.length === fileWritesBefore,
+  );
+  await shot("context-project-alpha-files-readonly");
   await page.getByTestId("context-hub-create-btn").click();
   await page
     .getByPlaceholder("Key", { exact: true })
@@ -310,6 +356,11 @@ try {
   await expect(
     page.getByText("Browser saved note", { exact: true }),
   ).toHaveCount(0);
+  await page.getByText("AGENTS.md", { exact: true }).click();
+  await expect(
+    page.getByLabel("AGENTS.md content", { exact: true }),
+  ).toContainText("Saved beta instructions");
+  await expect(page.getByText(/Saved alpha instructions/)).toHaveCount(0);
   await shot("context-project-beta-isolated");
   check("Switching project never displays the previous owner's entries", true);
   await page
@@ -320,6 +371,10 @@ try {
       exact: true,
     }),
   ).toBeVisible();
+  await page.getByText("AGENTS.md", { exact: true }).click();
+  await expect(
+    page.getByLabel("AGENTS.md content", { exact: true }),
+  ).toContainText("Saved leader-session-beta instructions");
   await shot("context-leader-session-owner");
   await page.getByLabel("Context scope", { exact: true }).selectOption("ace");
   await expect(page.getByTestId("context-hub-create-btn")).toBeDisabled();
@@ -356,7 +411,10 @@ try {
   );
   check(
     "No page or network failures",
-    report.errors.length === 0 && report.failures.length === 0,
+    report.errors.length === 0 &&
+      report.failures.length === 0 &&
+      report.httpErrors.length === 0 &&
+      !report.console.some((m) => m.type === "error"),
   );
 } catch (err) {
   report.error = String(err);

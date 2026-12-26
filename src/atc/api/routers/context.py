@@ -16,11 +16,15 @@ Query params (on list endpoints): ?scope=, ?restricted=, ?key=
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from atc.agents.deploy import _DEFAULT_STAGING_ROOT
+from atc.api.context_files import SavedContextFiles, read_saved_context_files
 from atc.state import db as db_ops
 
 logger = logging.getLogger(__name__)
@@ -167,6 +171,51 @@ async def create_global_context(
 # ---------------------------------------------------------------------------
 # Project context endpoints
 # ---------------------------------------------------------------------------
+
+
+@router.get("/projects/{project_id}/context-files", response_model=SavedContextFiles)
+async def project_context_files(project_id: str, request: Request) -> SavedContextFiles:
+    """Read only fixed instruction files at the persisted repository root."""
+    db = await _get_db(request)
+    project = await db_ops.get_project(db, project_id)
+    if project is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    if not project.repo_path:
+        return SavedContextFiles(
+            status="unavailable", source="repository",
+            message="No repository folder is saved for this project.",
+        )
+    return await asyncio.to_thread(
+        read_saved_context_files, Path(project.repo_path), "repository",
+    )
+
+
+@router.get("/sessions/{session_id}/context-files", response_model=SavedContextFiles)
+async def session_context_files(session_id: str, request: Request) -> SavedContextFiles:
+    """Map saved local identities to the deployment SOT, not arbitrary paths."""
+    db = await _get_db(request)
+    session = await db_ops.get_session(db, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    unavailable = SavedContextFiles(
+        status="unavailable", source="deployment",
+        message="No verified local instruction files are available for this session.",
+    )
+    # Remote sessions must not accidentally expose a similarly named local folder.
+    if session.host or session.session_type not in {"tower", "manager", "ace"}:
+        return unavailable
+    identity = session.id
+    if session.session_type == "manager":
+        leader = await db_ops.get_leader_by_project(db, session.project_id)
+        if leader is None or leader.session_id != session.id:
+            return unavailable
+        identity = leader.id
+    if not identity or Path(identity).name != identity or identity in {".", ".."}:
+        return unavailable
+    return await asyncio.to_thread(
+        read_saved_context_files, _DEFAULT_STAGING_ROOT / identity, "deployment",
+        (identity, session.session_type),
+    )
 
 
 @router.get("/projects/{project_id}/context", response_model=list[ContextEntryResponse])

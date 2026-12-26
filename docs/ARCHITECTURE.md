@@ -66,8 +66,12 @@ Settings section (including its legacy warning) is now hidden, along with GitHub
 integration UI, Leader health guidance, and Resource Limits controls. Backend
 configuration, compatibility APIs, stored integration data, terminal lifecycle,
 and token/usage telemetry remain unchanged. Central Context now requires explicit
-project/session ownership and separates saved Tower memory from Global entries;
-it does not browse repository files or deployed instruction manifests. See
+project/session ownership and separates saved Tower memory from Global entries.
+Read-only context-file endpoints expose only root AGENTS.md / CLAUDE.md in a
+project's saved repository folder or a manifest-verified local session deployment.
+Files are bounded to 64 KiB each; links, special files, binary text, arbitrary path
+queries, recursive discovery and remote session reads are not supported. Global
+context remains database-backed, not a shared filesystem folder. See
 [settings/context simplification](design_logs/025-settings-context-simplification.md)
 and [release scope and migration](design_logs/019-codex-only-release.md).
 The Provider Helper Subagents settings section and its unused API/config controls

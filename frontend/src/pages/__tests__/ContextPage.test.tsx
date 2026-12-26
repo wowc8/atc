@@ -70,6 +70,23 @@ beforeEach(() => {
       return new Response(JSON.stringify(entry("created")), { status: 201 });
     }
     reads.push(path);
+    if (path.endsWith("/context-files"))
+      return new Response(
+        JSON.stringify({
+          status: "available",
+          source: "repository",
+          message: "Read-only",
+          files: [
+            {
+              name: "AGENTS.md",
+              status: "available",
+              content: `Instructions for ${path}`,
+            },
+            { name: "CLAUDE.md", status: "missing", content: null },
+          ],
+        }),
+        { status: 200 },
+      );
     if (path === "/api/projects/alpha/context" && lateAlpha)
       return new Promise<Response>((resolve) => {
         lateAlpha = resolve;
@@ -99,7 +116,9 @@ describe("central Context ownership", () => {
     const user = userEvent.setup();
     await screen.findByText("/api/context");
     expect(screen.getByText(/Saved memory — Global/)).toBeInTheDocument();
-    expect(screen.getByText(/current API does not expose/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Global context is saved in the app/),
+    ).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Context scope"), "project");
     expect(screen.getByTestId("context-hub-create-btn")).toBeDisabled();
     expect(screen.getByText(/Select a project owner/)).toBeInTheDocument();

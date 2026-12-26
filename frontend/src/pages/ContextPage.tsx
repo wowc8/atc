@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import ContextHub from "../components/context/ContextHub";
+import SavedContextFiles from "../components/context/SavedContextFiles";
 import { useAppContext } from "../context/AppContext";
 import type { ContextScope } from "../types";
 import { api } from "../utils/api";
@@ -31,8 +32,7 @@ function SavedTowerMemory() {
     >
       <h2>Saved Tower memory</h2>
       <p>
-        Read-only saved memory from tower_memory, separate from Global context
-        entries.
+        Read-only memory saved by Tower, separate from Global context entries.
       </p>
       {isLoading ? (
         <p>Loading saved memory...</p>
@@ -85,8 +85,8 @@ export default function ContextPage() {
     <div className="context-page" data-testid="context-page">
       <h1>Context</h1>
       <p>
-        Browse saved entries by owner. These are not a filesystem scan or a live
-        view of an agent's prompt.
+        Browse saved entries and instruction files by owner. Files are
+        read-only; this is not a live view of an agent's prompt.
       </p>
       <div className="panel">
         <div className="context-page__owners">
@@ -158,14 +158,12 @@ export default function ContextPage() {
         />
       </div>
       {scope === "global" && <SavedTowerMemory />}
-      <section className="panel context-page__sources">
-        <h2>File-based context</h2>
-        <p>
-          ATC deploys managed instruction files (AGENTS.md / CLAUDE.md), but the
-          current API does not expose their saved contents or manifests.
-          Repository files and arbitrary local paths are not discovered here.
-        </p>
-      </section>
+      <SavedContextFiles
+        key={`files:${scope}:${projectId ?? ""}:${sessionId ?? ""}`}
+        scope={scope}
+        projectId={projectId}
+        sessionId={sessionId}
+      />
     </div>
   );
 }

@@ -873,12 +873,12 @@ class TestRouterRegistration:
         settings = Settings(database={"path": ":memory:"})  # type: ignore[arg-type]
         app = create_app(settings)
 
-        paths = set()
-        for route in app.routes:
-            if hasattr(route, "path"):
-                paths.add(route.path)
+        # OpenAPI resolves included routers on both eager and lazy FastAPI versions.
+        paths = app.openapi()["paths"]
 
         assert "/api/context" in paths
         assert "/api/context/{entry_id}" in paths
         assert "/api/projects/{project_id}/context" in paths
         assert "/api/sessions/{session_id}/context" in paths
+        assert "/api/projects/{project_id}/context-files" in paths
+        assert "/api/sessions/{session_id}/context-files" in paths
