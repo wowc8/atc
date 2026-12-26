@@ -8,50 +8,56 @@ use std::{
 
 #[test]
 fn live_descendant_blocks_after_direct_child_exits() {
-    // Keep a parent outside the observed group to reap the surviving descendant.
-    // An orphaned sleep depends on host init reaping: Darwin can return EPERM
-    // for a zombie-only group. That must remain a production refusal, not absence.
+    // A supervisor outside the observed group owns and reaps BOTH members.
+    // Handshakes keep the descendant live until after the bounded refusal,
+    // and prevent observing the transient zombie group before wait() finishes.
     use std::io::{BufRead, BufReader, Write};
     use std::process::Stdio;
     let script = r#"
-import os, subprocess, sys
-read_fd, write_fd = os.pipe()
-if os.fork() == 0:
-    os.close(read_fd)
-    descendant = subprocess.Popen(['/bin/sleep', '1'])
-    os.setpgid(0, 0)  # Only the reaper leaves; the descendant stays in the group.
-    os.write(write_fd, b'ready\n')
-    os.close(write_fd)
+import subprocess, sys
+leader = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.readline()"], stdin=subprocess.PIPE, process_group=0)
+descendant = subprocess.Popen(["/bin/sleep", "60"], process_group=leader.pid)
+try:
+    print(leader.pid, flush=True)
+    assert sys.stdin.readline() == "exit\n"
+    leader.stdin.close()
+    assert leader.wait() == 0
+    print("exited", flush=True)
+    assert sys.stdin.readline() == "reap\n"
+finally:
+    if leader.poll() is None:
+        leader.terminate()
+    leader.wait()
+    descendant.terminate()
     descendant.wait()
-    os._exit(0)
-os.close(write_fd)
-assert os.read(read_fd, 6) == b'ready\n'
-os.close(read_fd)
-print('ready', flush=True)
-assert sys.stdin.readline() == 'exit\n'
+print("reaped", flush=True)
 "#;
-    let mut child = Command::new("python3")
+    let mut supervisor = Command::new("python3")
         .args(["-c", script])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .process_group(0)
         .spawn()
         .unwrap();
-    let group = OwnedProcessGroup::capture(child.id()).unwrap();
-    let mut ready = String::new();
-    BufReader::new(child.stdout.take().unwrap())
-        .read_line(&mut ready)
-        .unwrap();
-    assert_eq!(ready, "ready\n");
-    child.stdin.take().unwrap().write_all(b"exit\n").unwrap();
-    assert!(child.wait().unwrap().success());
+    let mut output = BufReader::new(supervisor.stdout.take().unwrap());
+    let mut input = supervisor.stdin.take().unwrap();
+    let mut line = String::new();
+    output.read_line(&mut line).unwrap();
+    let group = OwnedProcessGroup::capture(line.trim().parse().unwrap()).unwrap();
+    input.write_all(b"exit\n").unwrap();
+    line.clear();
+    output.read_line(&mut line).unwrap();
+    assert_eq!(line, "exited\n");
     let start = Instant::now();
-    assert_eq!(
-        group.wait_absent(Duration::from_millis(30)),
-        Err("owned_process_group_exit_timeout")
-    );
-    assert!(start.elapsed() < Duration::from_secs(1));
-    group.wait_absent(Duration::from_secs(4)).unwrap();
+    let refusal = group.wait_absent(Duration::from_millis(30));
+    // Reap before assertions so even a failed observation joins all fixtures.
+    input.write_all(b"reap\n").unwrap();
+    line.clear();
+    output.read_line(&mut line).unwrap();
+    assert_eq!(line, "reaped\n");
+    assert!(supervisor.wait().unwrap().success());
+    assert_eq!(refusal, Err("owned_process_group_exit_timeout"));
+    assert!(start.elapsed() < Duration::from_secs(2));
+    group.wait_absent(Duration::from_secs(1)).unwrap();
 }
 
 #[test]

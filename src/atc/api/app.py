@@ -851,7 +851,9 @@ def main() -> None:
     finally:
         sock.close()
 
-    uvicorn.run(
+    from atc.core.maintenance_shutdown import run
+
+    run(
         app,
         host=host,
         port=port,

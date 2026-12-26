@@ -91,6 +91,9 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
             if mode == "review":
                 lease.close()
             raise
+        from atc.core.maintenance_shutdown import complete
+
+        complete(app, lease)
         lease.close()
 
     app.router.lifespan_context = owned_lifespan

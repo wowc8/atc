@@ -60,14 +60,26 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         return
                     if operation == "fence":
                         gate.fence(gate.instance_id, gate.generation)
-                    elif operation != "status":
+                    elif operation not in {"status", "checkpoint_database", "shutdown"}:
                         return
-                    response = await gate.drain(getattr(app.state, "db", None))
+                    if operation == "shutdown":
+                        from atc.core.maintenance_shutdown import prepare
+
+                        response = await prepare(app, gate, writer.get_extra_info("socket"))
+                    elif operation == "checkpoint_database":
+                        from atc.core.maintenance_checkpoint import checkpoint
+
+                        response = await checkpoint(app, gate)
+                    else:
+                        response = await gate.drain(getattr(app.state, "db", None))
                 payload = json.dumps(response, separators=(",", ":")).encode() + b"\n"
                 if len(payload) > 16384:
                     return
                 writer.write(payload)
                 await writer.drain()
+                if operation == "shutdown":
+                    app.state.maintenance_shutdown()
+                    return
     except (OSError, ValueError, TimeoutError, MaintenanceRefused):
         # Static, silent failure; never log supplied frame/path/secret bytes.
         return
