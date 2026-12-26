@@ -60,6 +60,20 @@ fn wait_channel(channel: &UnixStream, events: i16, deadline: Instant) -> Result<
 }
 
 impl Candidate {
+    pub fn validate_alive(&mut self, generation: Generation) -> Result<(), &'static str> {
+        if generation != self.generation {
+            return Err("candidate_generation_mismatch");
+        }
+        if self
+            .child
+            .try_wait()
+            .map_err(|_| "candidate_wait_failed")?
+            .is_some()
+        {
+            return Err("candidate_exited");
+        }
+        Ok(())
+    }
     pub fn start(
         program: &Path,
         args: &[String],
@@ -245,4 +259,21 @@ impl Candidate {
         }
         Err("candidate_stop_timeout")
     }
+}
+
+pub fn retire_marker(home: &Path, generation: u64, instance: &str) -> Result<(), &'static str> {
+    let path = home.join(".atc-review.json");
+    if !path.exists() {
+        return Ok(());
+    }
+    let expected = serde_json::json!({"version":1,"mode":"review","instance_id":instance,"generation":format!("00000000-0000-4000-8000-{:012x}",generation)});
+    let actual: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).map_err(|_| "review_marker_uncertain")?)
+            .map_err(|_| "review_marker_uncertain")?;
+    if actual != expected {
+        return Err("review_marker_foreign");
+    }
+    std::fs::remove_file(path)
+        .and_then(|_| std::fs::File::open(home)?.sync_all())
+        .map_err(|_| "review_marker_uncertain")
 }
