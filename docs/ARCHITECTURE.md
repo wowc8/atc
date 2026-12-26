@@ -76,10 +76,20 @@ failure also retains ownership; only successful channel/resource closure release
 it. Channel cancellation is awaited before resources close.
 Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
 The same admission owner now requests fresh exact-identity provider quiescence
-through `runtime.quiescence` during drain (250 ms total provider budget, at most
-256 retained identities). Retained rows, including terminal/error rows without a
-pane, remain unknown without authoritative evidence. Active DB/admitted work
-blocks drain. Providers may implement read-only `inspect_quiescence(identity)`;
+through `runtime.quiescence` during drain. One capped snapshot (LIMIT 257,
+overflow refuses idle) includes status and exact identity; a 250 ms absolute
+cooperative deadline covers inventory, cursor cleanup and all provider calls.
+Inventory execution/fetch reserves the last 50 ms for cursor cleanup. This does
+not forcibly terminate blocking or cancellation-suppressing implementations.
+Evidence must match a fresh per-drain nonce, instance and generation, contain
+valid typed identities and enum state, and carry monotonic observation/expiry
+bounds inside the request lifetime. Every observation must remain unexpired at
+the final decision; cached observations cannot authorize a later drain. Providers
+are trusted to actually observe anew and exclude independent input until expiry,
+not merely stamp fresh metadata on a cached result. Retained rows, including
+terminal/error rows without a pane, remain unknown without authoritative evidence.
+Active DB/admitted work blocks drain. Providers may implement read-only
+`inspect_quiescence(identity, request)`;
 existing terminal providers do not yet prove independent-input exclusion and
 therefore remain unknown, never automatically interrupted or resumed. A successful
 mock contract is not live provider quiescence or whole-process/DB exit.

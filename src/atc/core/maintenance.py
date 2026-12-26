@@ -65,54 +65,71 @@ class Admission:
             work = "active"
         elif db is not None:
             try:
-                cursor = await db.execute("SELECT status, tmux_pane FROM sessions")
-                try:
-                    rows = await cursor.fetchall()
-                finally:
-                    await cursor.close()
-                if any(status in {"working", "connecting"} for status, _ in rows):
-                    work = "active"
-                elif not rows:
-                    work = "idle"
-                # Idle labels/pane absence are not authoritative runtime proof.
-                if work == "unknown" and self.quiescence_check is not None:
-                    from atc.runtime.quiescence import (
-                        QuiescenceEvidence,
-                        QuiescenceState,
-                        RetainedRuntime,
-                    )
+                from uuid import uuid4
 
-                    # One absolute budget and a capped complete inventory. No
-                    # per-agent timeout multiplication or persistent evidence cache.
-                    async with asyncio.timeout(0.25):
+                from atc.runtime.quiescence import (
+                    QuiescenceEvidence,
+                    QuiescenceRequest,
+                    QuiescenceState,
+                    RetainedRuntime,
+                )
+
+                loop = asyncio.get_running_loop()
+                started = loop.time()
+                deadline = started + 0.25
+                request = QuiescenceRequest(
+                    self.instance_id, self.generation, str(uuid4()), started, deadline
+                )
+                cursor = None
+                try:
+                    # Leave 50ms of the SAME absolute budget for cursor cleanup.
+                    async with asyncio.timeout_at(deadline - 0.05):
                         cursor = await db.execute(
-                            "SELECT id, provider, host, tmux_pane FROM sessions LIMIT 257"
+                            "SELECT status, id, provider, host, tmux_pane FROM sessions LIMIT 257"
                         )
-                        try:
-                            identities = await cursor.fetchall()
-                        finally:
+                        rows = await cursor.fetchall()
+                finally:
+                    if cursor is not None:
+                        async with asyncio.timeout_at(deadline):
                             await cursor.close()
-                        if len(identities) <= 256:
-                            states = []
-                            for row in identities:
-                                identity = RetainedRuntime(*row)
-                                evidence = await self.quiescence_check(identity)
-                                state = QuiescenceState.UNKNOWN
-                                if (
-                                    isinstance(evidence, QuiescenceEvidence)
-                                    and evidence.identity == identity
-                                    and isinstance(evidence.state, QuiescenceState)
-                                ):
-                                    state = evidence.state
-                                states.append(state)
-                                if state is QuiescenceState.ACTIVE:
-                                    work = "active"
-                                    break
-                            else:
-                                if states and all(
-                                    state is QuiescenceState.QUIESCENT for state in states
-                                ):
-                                    work = "idle"
+                async with asyncio.timeout_at(deadline):
+                    if any(row[0] in {"working", "connecting"} for row in rows):
+                        work = "active"
+                    elif len(rows) > 256:
+                        work = "unknown"  # Never authorize a truncated inventory.
+                    elif not rows:
+                        work = "idle"
+                    elif self.quiescence_check is not None:
+                        expiries = []
+                        for _, *fields in rows:
+                            identity = RetainedRuntime(*fields)
+                            if not identity.valid():
+                                break
+                            evidence = await self.quiescence_check(identity, request)
+                            now = loop.time()
+                            if not (
+                                isinstance(evidence, QuiescenceEvidence)
+                                and type(evidence.identity) is RetainedRuntime
+                                and evidence.identity.valid()
+                                and evidence.identity == identity
+                                and evidence.request == request
+                                and isinstance(evidence.state, QuiescenceState)
+                                and type(evidence.observed_at) is float
+                                and type(evidence.expires_at) is float
+                                and started <= evidence.observed_at <= now
+                                and now < evidence.expires_at <= deadline
+                            ):
+                                break
+                            if evidence.state is QuiescenceState.ACTIVE:
+                                work = "active"
+                                break
+                            if evidence.state is not QuiescenceState.QUIESCENT:
+                                break
+                            expiries.append(evidence.expires_at)
+                        else:
+                            # Early observations must still hold after later awaits.
+                            if loop.time() < min(expiries):
+                                work = "idle"
             except Exception:
                 work = "unknown"
         # An admitted operation cannot be overlooked across the DB await.

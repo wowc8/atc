@@ -19,25 +19,46 @@ class RetainedRuntime:
     host: str | None
     pane: str | None
 
+    def valid(self) -> bool:
+        return all(
+            type(v) is str and bool(v.strip()) for v in (self.session_id, self.provider)
+        ) and all(v is None or (type(v) is str and bool(v.strip())) for v in (self.host, self.pane))
+
+
+@dataclass(frozen=True, slots=True)
+class QuiescenceRequest:
+    instance_id: str
+    generation: str
+    nonce: str
+    started_at: float
+    deadline: float
+
 
 @dataclass(frozen=True, slots=True)
 class QuiescenceEvidence:
     identity: RetainedRuntime
     state: QuiescenceState
+    request: QuiescenceRequest
+    observed_at: float
+    expires_at: float
 
 
-async def inspect_retained_runtime(identity: RetainedRuntime) -> QuiescenceEvidence:
-    """Ask the owning provider, never convert an idle prompt into quiescence.
+async def inspect_retained_runtime(
+    identity: RetainedRuntime, request: QuiescenceRequest
+) -> QuiescenceEvidence:
+    """Ask an optional provider inspect_quiescence(identity, request) capability.
 
-    Providers may opt in with an async ``inspect_quiescence(identity)`` method.
-    It must be read-only and prove no independent work can start for this exact
-    identity while fenced. Existing terminal readiness does not prove that;
-    unsupported providers deliberately remain unknown, including absent panes.
+    A provider must make a NEW authoritative observation after request.started_at,
+    bind it to this request, and guarantee independent-input exclusion until
+    expires_at (event-loop monotonic seconds, no later than request.deadline).
+    Echoing a request onto cached observations violates this trusted-provider
+    contract. Readiness/pane absence is never sufficient. No built-in provider
+    currently implements this guarantee; unsupported providers remain unknown.
     """
     from atc.providers.registry import create_provider_runtime
 
     provider = create_provider_runtime(identity.provider)
     inspect = getattr(provider, "inspect_quiescence", None)
     if inspect is None:
-        return QuiescenceEvidence(identity, QuiescenceState.UNKNOWN)
-    return await inspect(identity)
+        return QuiescenceEvidence(identity, QuiescenceState.UNKNOWN, request, 0.0, 0.0)
+    return await inspect(identity, request)
