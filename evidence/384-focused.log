@@ -1,0 +1,18 @@
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc-native-maintenance-contract` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests lib.rs (/tmp/atc-bundle-checkpoint-focused-target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 2 tests
+test native_adapter::bundle_checkpoint::tests::framework_graph_roundtrip_and_failclosed_links ... ok
+test native_adapter::bundle_checkpoint::tests::metadata_damage_links_and_large_file_bound ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 45 filtered out; finished in 9.04s
+

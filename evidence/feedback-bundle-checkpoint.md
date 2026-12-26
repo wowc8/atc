@@ -1,35 +1,21 @@
-# Bundle checkpoint delivery feedback
+# PR384 bundle checkpoint review handoff
 
-## Disposition: DRAFT / NOT READY TO ENABLE UPDATER
+DRAFT / NOT READY TO ENABLE INSTALL. Dependency #383 pinned at `04c4ac17ab9d06901b79752451e76f044008bb30`; base remains `sol/packaged-maintenance`. No merge/release/production/key access.
 
-Explicit dependency: PR #383, pinned parent `04c4ac17ab9d06901b79752451e76f044008bb30` (`sol/packaged-maintenance`). The supplied concatenated `38304c4...` reference was not a SHA; GitHub PR readback established the exact parent above. No main merge/release or production/live-app mutation was performed. No signing/key material was accessed or reconstructed.
+## Follow-up implementation
+- Native read-only `acl_get_link_np` / `acl_to_text` binds ACLs, including Darwin's ENOENT empty-ACL result; `listxattr` / `getxattr` with XATTR_NOFOLLOW binds sorted raw attribute names, lengths and SHA256 values (resource forks included). No human-readable xattr output parsing. Reject metadata above 16MiB per node.
+- Regular bundle resources stream through a fixed 64KiB SHA256 buffer instead of whole-file allocation; inode/device/length/mode/mtime/ctime consistency checked. Graph retains relative names, node kind, link text, mode, ownership, flags and mtime.
+- Added real ACL/xattr preservation and damage tests, mode damage, relative foreign escape/traversal, dangling/self-loop links, no-clobber and a 256MiB sparse resource test. Existing framework facade and roundtrip tests retained.
+- Actual Lifecycle/NativeAdapter test now includes a synthetic Mach-O .app signed ad-hoc (`codesign --sign -`), strict deep verification before checkpoint, signed resource mutation, failed candidate readiness, stopped-candidate rollback, restored resource bytes and strict deep verification afterward; retained displaced bundle, checkpoint, journal and review-mode assertions. The test selects its synthetic bundle source through the private test fixture binding before execution. Ad-hoc integrity is NOT Developer ID, notarization or distribution trust.
+- Existing install preflight refusal remains unchanged. No download/install invocation enabled.
 
-## Implemented
+## Verification and reproducibility
+Use PATH beginning `/Users/mcole_studio/AI_Stack/agents/skunkworks/workspace/atc/.venv/bin:/Users/mcole_studio/.cargo/bin:/opt/homebrew/bin`. System Python 3.9 cannot import datetime.UTC; initial wrong-Python test failure is not a product regression.
 
-- New native-only bundle graph engine (`src-tauri/src/bundle_checkpoint.rs`), integrated into existing payload checkpoint and rollback while preserving regular-file handling.
-- Installed bundle is selected using the **existing public** Tauri updater 2.14.1 `extract_path_from_executable` and Tauri `utils::platform::current_exe`; additionally requires exact `.app/Contents/MacOS` layout. No new IPC arbitrary path reader.
-- Real directories, single-link regular files and relative internal symlinks are inventoried. Versioned framework `Versions/Current`, facade binary and Resources links are supported, not blanket-rejected. Absolute, dangling, foreign and cyclic links fail closed; special files, hardlinked files and special permission bits refuse.
-- Graph binds relative names, kind, exact link text, SHA-256/length, modes, uid/gid, modification timestamps, file flags and extended attributes. `ditto --rsrc --extattr --acl` preserves the graph; postorder no-follow timestamp restoration fixes experimentally demonstrated ditto symlink nanosecond loss. Read-only `codesign --verify --deep --strict` checks source/saved/staged signed bundles; no resigning.
-- Existing transaction identity/home/generation/purpose and immutable in-memory serialized manifest bind the entire recovery set. Bundle scope is explicit. Exclusive directory reservations and create-new pending manifest plus hard-link publication prevent clobber; files and directories are synced. Partial evidence remains.
-- Saved set is verified immediately after checkpoint and again before rollback. Bundle is fully staged/reverified before config/database restore; `renamex_np(RENAME_SWAP)` exchanges staged/restored bundle and retains displaced candidate. Intent/journal and recovery artifacts are not cleaned up. Multi-artifact commit is not crash atomic; unresolved journal remains the blocker after late errors.
+- Focused graph tests: 2 passed, including 256MiB resource; `evidence/384-focused.log`.
+- Actual Lifecycle test: 1 passed covering regular success, regular rollback and signed bundle rollback; `evidence/384-lifecycle.log`.
+- Real branch desktop lib.rs compile: cargo check passed with `TAURI_CONFIG='{"bundle":{"externalBin":[]},"build":{"frontendDist":"../frontend"}}'`, isolated target `/tmp/atc-bundle-checkpoint-desktop-target`; `evidence/384-desktop-check.log`. Overrides omit unavailable packaged sidecar and use source frontend directory solely for compile. This is a real Tauri compile, NOT native packaging or production asset acceptance.
+- Full native suite final run tracked separately; exact result published in PR comment. Prior full run completed in 41.55 seconds: 46 passed and the newly added fixture failed due to attempted duplicate binding, since corrected and independently green. The parent corruption test `native_adapter::transaction_finish_tests::checkpoint_corruption_refuses_before_first_restore_write` PASSED without changing its fixture/hang behavior. A 30-second timeout was insufficient for the full suite, not proof this test hangs.
 
-## Verification
-
-Isolated production-module harness target: `/tmp/atc-bundle-checkpoint-target`.
-
-- `cargo test --manifest-path tests/native-maintenance/Cargo.toml payload_checkpoint -- --test-threads=1`: **4 passed** (regular-file preservation, missing config/DB, symlink refusal and retained partial blocker).
-- `cargo test --manifest-path tests/native-maintenance/Cargo.toml bundle_checkpoint -- --test-threads=1`: **1 passed**, real synthetic `.app` graph with nested framework links, executable mode, exact whole-graph roundtrip and atomic replacement, retained saved/displaced graphs, no-clobber, corruption detection, absolute/dangling link refusal, unsigned signature rejection.
-- Initial compile failed on missing Darwin metadata extension import; corrected. Initial graph roundtrip exposed real symlink timestamp loss in ditto; corrected with no-follow postorder timestamp preservation, not weakened assertions.
-- Whole harness was attempted but timed out at 30 seconds during the existing corruption transaction test. Partial log retained in `evidence/feedback-bundle-checkpoint-tests.log`; not a green full-suite claim. Focused tests above ran after final functional changes.
-
-## Outstanding acceptance gaps (do not mistake this for complete enablement)
-
-The eight-minute bounded delivery produced a substantive implementation, **not all requested acceptance**. Existing confirmed-invocation gate is untouched: updater enablement is NOT claimed. This is not a new constant-refusal implementation.
-
-- Positive signed synthetic bundle / actual full Lifecycle bundle rollback with retained journal has not been established; synthetic graph test uses the graph/copy/exchange engine and separately asserts unsigned signature refusal. No fixture was signed and no keys accessed.
-- ACLs are copied by ditto but are not yet independently bound in graph integrity metadata. Creation/access timestamps, ownership privilege edge cases and full ACL/flags/xattr fixtures need explicit acceptance coverage.
-- Native app compilation for the new Tauri path binding has not been run; public API provenance was checked in installed upstream source, and the isolated harness compiles adapter/checkpoint modules only.
-- Requires trusted same-user stable ancestor directories. Graph enumeration and ditto are not descriptor-relative race-proof against a concurrent hostile same-UID writer; no such stronger claim is made.
-- No new normal-runtime resume, updater download/install invocation, signing reconstruction, crash replay or release. Complete signed-fixture/metadata/race review and full harness acceptance before replacing PR383's existing confirmed preflight gate.
-
-This draft is intentionally explicit about incompleteness rather than claiming safe updater enablement from focused graph tests alone.
+## Remaining limitations
+Trusted stable same-UID ancestors required: not descriptor-relative protection against hostile concurrent same-user mutation. Creation/access timestamps are not integrity-bound; mtime is. Ownership privilege and broader filesystem/ACL/flags variants require independent review. Large-file test exercises 256MiB and implementation fixes per-file buffering; graph inventory memory remains proportional to node count and metadata is capped per node, not globally. Multi-artifact rollback is not crash-atomic; unresolved intent remains a restart blocker. No Developer ID fixture, native packaging, crash replay, runtime resume or updater enablement claimed.

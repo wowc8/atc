@@ -13,6 +13,107 @@ use std::{
 fn invalid() -> io::Error {
     io::Error::other("unsupported or changed bundle graph")
 }
+// Native read-only, no-follow metadata; no human-readable command output parsing.
+#[cfg(target_os = "macos")]
+fn metadata(path: &Path) -> io::Result<Value> {
+    use std::os::unix::ffi::OsStrExt;
+    let p = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| invalid())?;
+    const LIMIT: usize = 16 * 1024 * 1024;
+    let size =
+        unsafe { libc::listxattr(p.as_ptr(), std::ptr::null_mut(), 0, libc::XATTR_NOFOLLOW) };
+    if size < 0 || size as usize > LIMIT {
+        return Err(invalid());
+    }
+    let mut names = vec![0u8; size as usize];
+    if unsafe {
+        libc::listxattr(
+            p.as_ptr(),
+            names.as_mut_ptr().cast(),
+            names.len(),
+            libc::XATTR_NOFOLLOW,
+        )
+    } != size
+    {
+        return Err(invalid());
+    }
+    let mut attrs = Vec::new();
+    let mut total = 0usize;
+    for name in names.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+        let n = std::ffi::CString::new(name).map_err(|_| invalid())?;
+        let size = unsafe {
+            libc::getxattr(
+                p.as_ptr(),
+                n.as_ptr(),
+                std::ptr::null_mut(),
+                0,
+                0,
+                libc::XATTR_NOFOLLOW,
+            )
+        };
+        if size < 0 {
+            return Err(invalid());
+        }
+        total = total.checked_add(size as usize).ok_or_else(invalid)?;
+        if total > LIMIT {
+            return Err(invalid());
+        }
+        let mut bytes = vec![0u8; size as usize];
+        if unsafe {
+            libc::getxattr(
+                p.as_ptr(),
+                n.as_ptr(),
+                bytes.as_mut_ptr().cast(),
+                bytes.len(),
+                0,
+                libc::XATTR_NOFOLLOW,
+            )
+        } != size
+        {
+            return Err(invalid());
+        }
+        attrs.push(
+            json!({"name":name,"bytes":size,"sha256":super::checkpoint_integrity::digest(&bytes)}),
+        );
+    }
+    attrs.sort_by_key(|a| a["name"].to_string());
+    extern "C" {
+        fn acl_get_link_np(path: *const libc::c_char, kind: libc::c_int) -> *mut libc::c_void;
+        fn acl_to_text(acl: *mut libc::c_void, len: *mut libc::ssize_t) -> *mut libc::c_char;
+        fn acl_free(value: *mut libc::c_void) -> libc::c_int;
+    }
+    let acl = unsafe { acl_get_link_np(p.as_ptr(), 0x100) }; // ACL_TYPE_EXTENDED
+    if acl.is_null() {
+        let error = io::Error::last_os_error();
+        // Darwin returns ENOENT for an existing node with no extended ACL.
+        if error.raw_os_error() == Some(libc::ENOENT) && fs::symlink_metadata(path).is_ok() {
+            return Ok(json!({"acl":[],"xattrs":attrs}));
+        }
+        return Err(error);
+    }
+    let mut len = 0;
+    let text = unsafe { acl_to_text(acl, &mut len) };
+    unsafe {
+        acl_free(acl);
+    }
+    if text.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let result = if len < 0 || len as usize > LIMIT {
+        Err(invalid())
+    } else {
+        Ok(
+            json!({"acl":unsafe { std::slice::from_raw_parts(text.cast::<u8>(), len as usize) },"xattrs":attrs}),
+        )
+    };
+    unsafe {
+        acl_free(text.cast());
+    }
+    result
+}
+#[cfg(not(target_os = "macos"))]
+fn metadata(_: &Path) -> io::Result<Value> {
+    Err(invalid())
+}
 fn signature(root: &Path) -> io::Result<()> {
     if !Command::new("/usr/bin/codesign")
         .args(["--verify", "--deep", "--strict"])
@@ -53,31 +154,40 @@ fn graph(root: &Path) -> io::Result<Value> {
                 .read(true)
                 .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
                 .open(path)?;
-            let mut bytes = Vec::new();
-            f.read_to_end(&mut bytes)?;
-            if f.metadata()?.ino() != m.ino()
-                || f.metadata()?.mtime_nsec() != m.mtime_nsec()
-                || bytes.len() as u64 != m.len()
+            use sha2::{Digest, Sha256};
+            let mut hasher = Sha256::new();
+            let mut buffer = [0u8; 64 * 1024];
+            let mut length = 0u64;
+            loop {
+                let n = f.read(&mut buffer)?;
+                if n == 0 {
+                    break;
+                }
+                length += n as u64;
+                hasher.update(&buffer[..n]);
+            }
+            let after = f.metadata()?;
+            if after.ino() != m.ino()
+                || after.dev() != m.dev()
+                || after.mtime() != m.mtime()
+                || after.mtime_nsec() != m.mtime_nsec()
+                || after.ctime() != m.ctime()
+                || after.ctime_nsec() != m.ctime_nsec()
+                || after.mode() != m.mode()
+                || length != m.len()
+                || after.len() != length
             {
                 return Err(invalid());
             }
             entry["kind"] = json!("file");
-            entry["bytes"] = json!(bytes.len());
-            entry["sha256"] = json!(super::checkpoint_integrity::digest(&bytes));
+            entry["bytes"] = json!(length);
+            entry["sha256"] = json!(format!("{:x}", hasher.finalize()));
         } else if m.is_dir() {
             entry["kind"] = json!("directory");
         } else {
             return Err(invalid());
         }
-        // xattr -s inspects the link itself, never its referent. ditto preserves attributes/ACLs.
-        let attrs = Command::new("/usr/bin/xattr")
-            .args(["-s", "-l", "-x"])
-            .arg(path)
-            .output()?;
-        if !attrs.status.success() {
-            return Err(invalid());
-        }
-        entry["xattrs"] = json!(attrs.stdout);
+        entry["metadata"] = metadata(path)?;
         #[cfg(target_os = "macos")]
         {
             entry["flags"] = json!(m.st_flags());
@@ -224,6 +334,70 @@ mod tests {
         ));
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
+    }
+    #[test]
+    fn metadata_damage_links_and_large_file_bound() {
+        let p = fixture();
+        let app = p.join("Graph.app");
+        fs::create_dir(&app).unwrap();
+        let file = app.join("resource");
+        fs::write(&file, b"resource bytes").unwrap();
+        assert!(Command::new("/bin/chmod")
+            .args(["+a", "everyone allow read"])
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "test.atc.binding", "old"])
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success());
+        let expected = graph(&app).unwrap();
+        let saved = p.join("saved.app");
+        copy(&app, &saved).unwrap();
+        assert_eq!(graph(&saved).unwrap(), expected);
+        assert!(Command::new("/bin/chmod")
+            .arg("-N")
+            .arg(saved.join("resource"))
+            .status()
+            .unwrap()
+            .success());
+        assert_ne!(graph(&saved).unwrap(), expected);
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "test.atc.binding", "new"])
+            .arg(&file)
+            .status()
+            .unwrap()
+            .success());
+        assert_ne!(graph(&app).unwrap(), expected);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_ne!(graph(&app).unwrap(), expected);
+        fs::write(p.join("outside"), b"foreign").unwrap();
+        for link in ["../outside", "../Graph.app/../outside", "loop", "missing"] {
+            symlink(link, app.join("loop")).unwrap();
+            assert!(graph(&app).is_err(), "{link}");
+            fs::remove_file(app.join("loop")).unwrap();
+        }
+        symlink("../outside", app.join("escape")).unwrap();
+        symlink("escape/child", app.join("traversal")).unwrap();
+        assert!(graph(&app).is_err());
+        fs::remove_file(app.join("escape")).unwrap();
+        fs::remove_file(app.join("traversal")).unwrap();
+        // Sparse large resource: hashing must not allocate proportional to file length.
+        File::create(app.join("large"))
+            .unwrap()
+            .set_len(256 * 1024 * 1024)
+            .unwrap();
+        let large = graph(&app).unwrap();
+        assert!(large
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["bytes"] == 256u64 * 1024 * 1024));
+        assert!(copy(&app, &saved).is_err());
+        fs::remove_dir_all(p).unwrap();
     }
     #[test]
     fn framework_graph_roundtrip_and_failclosed_links() {
