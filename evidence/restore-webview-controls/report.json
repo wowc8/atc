@@ -1,0 +1,19 @@
+{
+  "verdict": "INCOMPLETE_NATIVE_ACCEPTANCE",
+  "tests_exit": 0,
+  "tests_passed": 23,
+  "frontend_build_exit": 0,
+  "changed_file_lint_exit": 0,
+  "transport": "mock native in component tests",
+  "production_gate": false,
+  "fresh_native_run": false,
+  "screenshot": "historical-native-ipc.png",
+  "screenshot_inspected": true,
+  "screenshot_scope": "Historical Settings and Web Inspector native typed inventory with close_reopen=true; NOT ordinary lifecycle buttons or new controls",
+  "remaining": [
+    "fresh actual Settings mapped stage/open/close/reopen",
+    "native session reconciliation after remount",
+    "normal Quit tmux/shell cleanup",
+    "independent exact-head review"
+  ]
+}

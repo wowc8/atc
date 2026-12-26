@@ -1,0 +1,306 @@
+{
+  "status": "IPC_ACCEPTED_ACTUAL_BUTTON_NOT_ACCEPTED",
+  "checks": {
+    "typed_inventory_restricted": true,
+    "typed_inventory_inventory": true,
+    "reopened_inventory_restricted": true,
+    "reopened_inventory_inventory": true,
+    "reopen_distinct_boot": true,
+    "close_reopen": true,
+    "all_six_files_preserved": true,
+    "source_sessions_zero": true,
+    "mapping_and_detach": true
+  },
+  "passed": 9,
+  "total": 9,
+  "inventory": {
+    "test_only_devtools": true,
+    "typed_inventory": {
+      "health": {
+        "boot_id": "e5ddcbbf-5adc-445b-9133-5a256684d74a",
+        "generation": "69be44ed-eff3-417c-962d-1e3bf1aab735",
+        "instance_id": "76b41267-03ea-4ce9-8951-2c62e82f977a",
+        "mode": "review",
+        "runtime_enabled": false,
+        "status": "ok"
+      },
+      "schema": "supported_exact_schema",
+      "tables": {
+        "ace_stm": {
+          "row_count": 0
+        },
+        "app_events": {
+          "row_count": 0
+        },
+        "backup_log": {
+          "row_count": 0
+        },
+        "config": {
+          "row_count": 0
+        },
+        "context_entries": {
+          "row_count": 1
+        },
+        "failure_logs": {
+          "row_count": 0
+        },
+        "feature_flags": {
+          "row_count": 0
+        },
+        "github_prs": {
+          "row_count": 0
+        },
+        "leaders": {
+          "row_count": 0
+        },
+        "memory_consolidation_runs": {
+          "row_count": 0
+        },
+        "notifications": {
+          "row_count": 0
+        },
+        "orchestration_operations": {
+          "row_count": 0
+        },
+        "project_budgets": {
+          "row_count": 0
+        },
+        "projects": {
+          "row_count": 2
+        },
+        "provider_helper_events": {
+          "row_count": 0
+        },
+        "provider_helper_runs": {
+          "row_count": 0
+        },
+        "qa_loop_runs": {
+          "row_count": 0
+        },
+        "schema_migrations": {
+          "row_count": 21
+        },
+        "session_heartbeats": {
+          "row_count": 0
+        },
+        "sessions": {
+          "row_count": 1
+        },
+        "task_assignments": {
+          "row_count": 0
+        },
+        "task_graphs": {
+          "row_count": 0
+        },
+        "tasks": {
+          "row_count": 0
+        },
+        "tower_memory": {
+          "row_count": 0
+        },
+        "tower_memory_fts": {
+          "row_count": 0
+        },
+        "tower_memory_fts_config": {
+          "row_count": 1
+        },
+        "tower_memory_fts_content": {
+          "row_count": 0
+        },
+        "tower_memory_fts_data": {
+          "row_count": 2
+        },
+        "tower_memory_fts_docsize": {
+          "row_count": 0
+        },
+        "tower_memory_fts_idx": {
+          "row_count": 0
+        },
+        "usage_events": {
+          "row_count": 0
+        },
+        "usage_source_offsets": {
+          "row_count": 0
+        }
+      },
+      "projects": [
+        {
+          "id": "p",
+          "name": "Recovery fixture p",
+          "repository_availability": "not_checked"
+        },
+        {
+          "id": "q",
+          "name": "Recovery fixture q",
+          "repository_availability": "not_configured"
+        }
+      ],
+      "context": [
+        {
+          "availability": "external_not_checked",
+          "entry_type": "path",
+          "id": "c",
+          "scope": "project"
+        }
+      ],
+      "activation_allowed": false
+    },
+    "reopened_inventory": {
+      "health": {
+        "boot_id": "0b7fc6f5-0f62-4d2b-9301-ee47cb653aef",
+        "generation": "69be44ed-eff3-417c-962d-1e3bf1aab735",
+        "instance_id": "76b41267-03ea-4ce9-8951-2c62e82f977a",
+        "mode": "review",
+        "runtime_enabled": false,
+        "status": "ok"
+      },
+      "schema": "supported_exact_schema",
+      "tables": {
+        "ace_stm": {
+          "row_count": 0
+        },
+        "app_events": {
+          "row_count": 0
+        },
+        "backup_log": {
+          "row_count": 0
+        },
+        "config": {
+          "row_count": 0
+        },
+        "context_entries": {
+          "row_count": 1
+        },
+        "failure_logs": {
+          "row_count": 0
+        },
+        "feature_flags": {
+          "row_count": 0
+        },
+        "github_prs": {
+          "row_count": 0
+        },
+        "leaders": {
+          "row_count": 0
+        },
+        "memory_consolidation_runs": {
+          "row_count": 0
+        },
+        "notifications": {
+          "row_count": 0
+        },
+        "orchestration_operations": {
+          "row_count": 0
+        },
+        "project_budgets": {
+          "row_count": 0
+        },
+        "projects": {
+          "row_count": 2
+        },
+        "provider_helper_events": {
+          "row_count": 0
+        },
+        "provider_helper_runs": {
+          "row_count": 0
+        },
+        "qa_loop_runs": {
+          "row_count": 0
+        },
+        "schema_migrations": {
+          "row_count": 21
+        },
+        "session_heartbeats": {
+          "row_count": 0
+        },
+        "sessions": {
+          "row_count": 1
+        },
+        "task_assignments": {
+          "row_count": 0
+        },
+        "task_graphs": {
+          "row_count": 0
+        },
+        "tasks": {
+          "row_count": 0
+        },
+        "tower_memory": {
+          "row_count": 0
+        },
+        "tower_memory_fts": {
+          "row_count": 0
+        },
+        "tower_memory_fts_config": {
+          "row_count": 1
+        },
+        "tower_memory_fts_content": {
+          "row_count": 0
+        },
+        "tower_memory_fts_data": {
+          "row_count": 2
+        },
+        "tower_memory_fts_docsize": {
+          "row_count": 0
+        },
+        "tower_memory_fts_idx": {
+          "row_count": 0
+        },
+        "usage_events": {
+          "row_count": 0
+        },
+        "usage_source_offsets": {
+          "row_count": 0
+        }
+      },
+      "projects": [
+        {
+          "id": "p",
+          "name": "Recovery fixture p",
+          "repository_availability": "not_checked"
+        },
+        {
+          "id": "q",
+          "name": "Recovery fixture q",
+          "repository_availability": "not_configured"
+        }
+      ],
+      "context": [
+        {
+          "availability": "external_not_checked",
+          "entry_type": "path",
+          "id": "c",
+          "scope": "project"
+        }
+      ],
+      "activation_allowed": false
+    },
+    "close_reopen": true
+  },
+  "preservation_after": {
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/.atc-restore-homes/review-be6eec9f-38fd-4b4b-9d3d-91ff45b18e8d/.atc-review.json": "d7ebb9aeefc847488bd8e254de2af766bcb083439991ed11617806ee0dd64865",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/.atc-restore-homes/review-be6eec9f-38fd-4b4b-9d3d-91ff45b18e8d/mapping-audit.json": "a3040c17303e1fbd9477d7f7b3cd2d9908e653d5624af6678c0f9e5912e8f3d3",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/.atc-restore-homes/review-be6eec9f-38fd-4b4b-9d3d-91ff45b18e8d/source.db": "0a85220aec0c5be9dfe14e78efb9deb6c6930cd7a009b71e832f09dd34cf3088",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/.atc-restore-homes/review-be6eec9f-38fd-4b4b-9d3d-91ff45b18e8d/atc.db": "013c706ac6ac81503bab679d2ab4e819088a96fa7db93457510d1603d8a2fab6",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/.atc-restore-homes/review-be6eec9f-38fd-4b4b-9d3d-91ff45b18e8d/activation-receipt.json": "c263b342b9d6559f4ffaa04d42b0a0b099db5a624be282bd18e53a805d17904d",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/evidence/restore-webview/path-fixed/home/atc.db": "486ce67258ac0ace44046ac18d4ece03eae58b75c532306819b3b3994b058e01"
+  },
+  "projects": [
+    [
+      "p",
+      "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol"
+    ],
+    [
+      "q",
+      null
+    ]
+  ],
+  "evidence_origin": "Recovered interrupted actual WKWebView registered IPC; no mocked commands. Fresh filesystem/DB assertions. Not a fresh archive wizard rerun.",
+  "unexecuted": [
+    "Actual Open/Close/Reopen buttons (Open remains accepted=false; source currently has no Close control)",
+    "Normal Quit complete process cleanup",
+    "Independent full exact-head review",
+    "Postmerge acceptance"
+  ],
+  "instrumentation": "AX and screenshot only; console/network not comprehensively instrumented"
+}

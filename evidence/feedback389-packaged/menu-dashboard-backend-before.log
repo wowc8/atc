@@ -1,0 +1,52 @@
+Starting atc-server in /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home
+INFO:     Started server process [48495]
+INFO:     Waiting for application startup.
+INFO:atc.api.app:ATC v0.1.0 starting up (db=/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home/atc.db)
+INFO:atc.state.db:Applying migration file 014_orchestration_operations.sql
+INFO:atc.state.db:Migration skip: 015_session_provider_scope.sql already applied structurally
+INFO:atc.state.db:Migration skip: 016_task_assignment_dispatch_truth.sql already applied structurally
+INFO:atc.state.db:Migration skip: 017_ace_assignment_acceptance.sql already applied structurally
+INFO:atc.state.db:Migration skip: 018_ace_startup_artifact_parity.sql already applied structurally
+INFO:atc.state.db:Migration skip: 019_provider_neutral_token_usage.sql already applied structurally
+INFO:atc.state.db:Applying migration file 020_provider_helper_subagents.sql
+INFO:atc.state.db:Migration skip: 021_task_graph_completion_metadata.sql already applied structurally
+INFO:atc.terminal.pty_stream:PtyStreamPool started (fifo_dir=/tmp/atc/fifos)
+INFO:atc.core.heartbeat:Heartbeat monitor started (check=60s, stale=120s)
+INFO:atc.core.cleanup:Startup cleanup complete — deleted ace=0 manager=0 tower=0 sessions
+INFO:atc.api.app:Startup cleanup: {'ace': 0, 'manager': 0, 'tower': 0}
+WARNING:atc.session.ace:=== SPAWN_PANE DEBUG ===
+  tmux args: ['new-window', '-a', '-t', 'atc', '-d', '-P', '-F', '#{pane_id}', 'bash']
+  working_dir: None
+  command: bash
+INFO:atc.api.app:Startup smoke test passed (543ms)
+INFO:atc.session.reconnect:Found 0 sessions to reconnect
+INFO:atc.session.reconnect:Reconnected 0/0 sessions
+INFO:atc.tracking.resources:ResourceMonitor started (interval=5s)
+INFO:atc.tracking.tokens:TokenTracker started (interval=30s, path=/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home/.claude/stats-cache.json)
+INFO:atc.api.app:Codex usage sync disabled by config
+INFO:atc.tracking.github:GitHubTracker started (interval=60s)
+INFO:atc.memory.cron:Memory cron: first run of day — triggering consolidation now
+INFO:atc.memory.cron:Memory cron: starting consolidation (trigger=startup)
+INFO:atc.memory.cron:Memory cron started (check_interval=900s)
+WARNING:atc.api.app:⚠️  No auth configured. Claude Code does not appear to be logged in (~/.claude/credentials.json not found) and no API key env vars are set. Run 'claude login' or set ATC_ANTHROPIC_API_KEY. Agent terminals will show 'Not logged in' and produce blank terminals.
+INFO:atc.api.app:ATC startup complete
+INFO:atc.api.app:Tower auto-start disabled by config
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8420 (Press CTRL+C to quit)
+INFO:atc.memory.consolidation:Consolidation 94aac73c-9d12-42f0-b14c-16bc3d1d86d0: no events to process, skipping synthesis
+INFO:atc.memory.cron:Memory cron: consolidation done (trigger=startup status=done written=0)
+INFO:     127.0.0.1:55687 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55688 - "GET /api/tower/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55690 - "WebSocket /ws" [accepted]
+INFO:     connection open
+INFO:     127.0.0.1:55693 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "OPTIONS /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "GET /api/projects HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "OPTIONS /api/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "GET /api/heartbeat HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "OPTIONS /api/failure-logs?limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "GET /api/failure-logs?limit=200 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "OPTIONS /api/usage/summary HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "GET /api/usage/summary HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "OPTIONS /api/tower/status HTTP/1.1" 200 OK
+INFO:     127.0.0.1:55693 - "GET /api/tower/status HTTP/1.1" 200 OK

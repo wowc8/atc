@@ -34,7 +34,7 @@ describe("Recovery activation safety gate", () => {
       openRecoveryInventory("/prepared/review", true),
     ).rejects.toThrow("Invalid restricted inventory");
   });
-  it("binds confirmation to prepared home but remains disabled before packaged acceptance", () => {
+  it("requires consent before opening accepted read-only review", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <RecoveryActivation home="/prepared/review" />
@@ -45,9 +45,9 @@ describe("Recovery activation safety gate", () => {
     });
     expect(button).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
-    expect(button).toBeDisabled();
+    expect(button).toBeEnabled();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "gated pending native sidecar acceptance",
+      "Restricted review closed.",
     );
   });
 });

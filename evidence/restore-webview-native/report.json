@@ -1,0 +1,15 @@
+{
+  "source_preserved": true,
+  "staged_files_preserved": true,
+  "native_error": "review_home_invalid",
+  "typed_inventory": "NOT REACHED",
+  "native_close_reopen": "NOT REACHED",
+  "source_sessions": 0,
+  "staged_files": [
+    ".atc-review.json",
+    "mapping-audit.json",
+    "source.db",
+    "atc.db",
+    "activation-receipt.json"
+  ]
+}

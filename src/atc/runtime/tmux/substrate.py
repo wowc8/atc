@@ -46,7 +46,9 @@ async def ensure_tmux_session(session_name: str) -> None:
     try:
         await run_tmux("has-session", "-t", session_name)
     except RuntimeInvocationError:
-        await run_tmux("new-session", "-d", "-s", session_name, "-x", "120", "-y", "40")
+        from atc.runtime.tmux.bootstrap import create_bootstrap
+
+        await create_bootstrap(session_name)
 
 
 async def spawn_window_pane(

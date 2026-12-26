@@ -1,0 +1,25 @@
+{
+  "route": "menu",
+  "pid": 48489,
+  "home": "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home",
+  "tmux": "/tmp/atc389-finish-menu-dashboard",
+  "app": "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc",
+  "before": {
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home/config.local.yaml": "80e58f13af489fcfd9037143d4dc5d72470293a2ff4e2aea3b654904789c9fbe",
+    "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/evidence/feedback389-packaged/menu-dashboard-home/user-data.txt": "9bae441b0d0b12afb03757508b69b3a3199feb6ebffcbbe058af6160a9ac15a0"
+  },
+  "children": [
+    48493,
+    48495
+  ],
+  "dashboard_websocket_open": true,
+  "health": {
+    "status": "ok",
+    "message": "smoke test passed",
+    "duration_ms": 543.4087500034366,
+    "startup_duration_ms": 821.7226659762673,
+    "version": "0.1.0",
+    "auth_mode": "none"
+  },
+  "tmux_before": "48499|48500|/private/tmp/atc389-finish-menu-dashboard/tmux-501/default\n"
+}

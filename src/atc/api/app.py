@@ -448,6 +448,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Runs in background to avoid blocking the lifespan for 30-60s.
     async def _auto_start_tower() -> None:
         try:
+            if not settings.tower.enabled or not settings.tower.auto_start:
+                logger.info("Tower auto-start disabled by config")
+                return
             if tower_controller._current_session_id:
                 logger.info(
                     "Tower has restored session %s — skipping auto-start",
@@ -601,6 +604,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await resource_monitor.stop()
     await heartbeat_monitor.stop()
     await pty_pool.stop()
+    from atc.runtime.tmux.bootstrap import close_owned_bootstraps
+
+    await close_owned_bootstraps()
     await event_bus.stop()
     clear_connection_app_state(db)
     await db.close()

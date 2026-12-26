@@ -1,0 +1,21 @@
+{
+  "normal_quit_remaining": {
+    "83912": false,
+    "83913": false,
+    "83917": false,
+    "83919": false,
+    "84233": true,
+    "84235": true
+  },
+  "manual_owned_tmux_cleanup": true,
+  "final_alive": {
+    "83912": false,
+    "83913": false,
+    "83917": false,
+    "83919": false,
+    "84233": false,
+    "84235": false
+  },
+  "port8420_free": true,
+  "normal_quit_full_lifecycle_pass": false
+}

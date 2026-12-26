@@ -1,0 +1,56 @@
+        Info Looking up installed tauri packages to check mismatched versions...
+   Compiling objc2-exception-helper v0.1.1
+   Compiling objc2 v0.6.5
+   Compiling ring v0.17.14
+   Compiling objc2-foundation v0.3.2
+   Compiling wry v0.58.2
+   Compiling block2 v0.6.2
+   Compiling objc2-core-foundation v0.3.2
+   Compiling dispatch2 v0.3.1
+   Compiling rustls v0.23.49
+   Compiling rustls-webpki v0.103.17
+   Compiling tokio-rustls v0.26.6
+   Compiling rustls-platform-verifier v0.7.1
+   Compiling hyper-rustls v0.27.11
+   Compiling reqwest v0.13.5
+   Compiling objc2-quartz-core v0.3.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling objc2-web-kit v0.3.2
+   Compiling tao v0.38.0
+   Compiling muda v0.22.3
+   Compiling window-vibrancy v0.8.1
+   Compiling objc2-osa-kit v0.3.2
+   Compiling osakit v0.3.1
+   Compiling tauri-runtime v2.13.1
+   Compiling tauri-runtime-wry v2.14.0
+   Compiling tauri v2.13.1
+   Compiling tauri-plugin-process v2.3.1
+   Compiling tauri-plugin-updater v2.14.1
+   Compiling tauri-plugin-shell v2.6.0
+   Compiling atc v0.1.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri)
+warning: function `replace` is never used
+  --> src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc` (lib) generated 1 warning
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.75s
+       Built application at: /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/atc
+    Bundling ATC.app (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app)
+     Signing with identity "-"
+Signing with identity "-"
+Signing /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc-server
+/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc-server: replacing existing signature
+Signing with identity "-"
+Signing /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc
+/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app/Contents/MacOS/atc: replacing existing signature
+Signing with identity "-"
+Signing /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app
+/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app: replacing existing signature
+        Warn skipping app notarization, no APPLE_ID & APPLE_PASSWORD & APPLE_TEAM_ID or APPLE_API_KEY & APPLE_API_ISSUER & APPLE_API_KEY_PATH environment variables found
+    Finished 1 bundle at:
+        /Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/src-tauri/target/debug/bundle/macos/ATC.app (99.49 MiB)
+
