@@ -52,6 +52,41 @@ expanded restore preserve manual scroll anchors. These are shared hook/CSS
 contracts, not backend/session lifecycle changes. See
 [decision 023](design_logs/023-terminal-pointer-activation.md).
 
+## Normal updater replacement — recovered draft, not enabled
+
+The `sol/normal-runtime-handoff` draft extends the private native adapter with a
+selected normal-server command and shared desktop runtime ledger. Signed-update
+candidates inherit a duplicate of the retained canonical home lease, start with
+admission fenced and automatic agent startup/reconnect suppressed, report readiness
+on the private generation-bound channel, and transfer their exact child/process
+group into the desktop ledger. Candidate-startup failure is exercised through
+checkpoint restoration and a fresh rollback generation. Restore continues through
+the restricted paused/review candidate path, not this normal-server path.
+
+This is **not an accepted or enabled updater**. The signed-fixture gate remains
+false. Normal finish now verifies the stopped-old prerequisite inside the ledger,
+retains candidate ownership on transfer/group errors, transfers the ledger while
+fenced, and syncs a generation-bound commit receipt before private activation. The
+maintenance intent remains a startup crash blocker through activation and is cleared
+only after acknowledgement. Partial finish never triggers automatic rollback;
+recovery requires explicit inspection. Fault tests cover stale stop, uncertain
+group/ledger ownership, failed durable receipt, activation refusal/channel loss,
+and interruption after transfer, durable commit and activation. These are injected
+boundary failures, not physical power-loss tests. Malformed inherited descriptors,
+continuous lease exclusion, repeated updates and packaged callback behavior still
+need independent acceptance. Repeated-update regressions now reuse the original
+independent real-process probes: completed checkpoints, intent and commit state
+are retained in exclusive `native-history-OLD-NEXT` directories, and only a new
+successfully reserved transaction resets rollback/readiness/checkpoint state.
+Journal cleanup opens the parent before unlink and syncs a hard-linked
+`maintenance-intent.cleanup-pending` blocker before removing intent. Both native
+and Python ordinary startup reject either blocker. The guard's final unlink is
+last (no fallible operation follows); a crash may conservatively resurrect it
+and require recovery, rather than permit startup after a reported cleanup error.
+This is not physical power-loss acceptance. PR391's early-Quit fix is included by ancestry.
+A disposable source-level integration run is not a packaged installed
+application, release, or approval to resume agents.
+
 ## Offline recovery staging boundary
 
 The existing pre-settings recovery startup gate also consumes native maintenance
@@ -59,6 +94,19 @@ intent for every supported Python server starter. It checks both the native user
 home and selected runtime home; inherited owned-channel identity never bypasses
 unresolved crash state. See [maintenance intent](native-maintenance-journal.md).
 This is a crash blocker, not a universal ownership lease or activation authority.
+
+Settings restricted-review controls now serialize explicit Open/Close/Reopen operations.
+A successful close clears displayed inventory; close failures retain the owned-review
+presentation and a retry control. Consent is bound to the selected prepared-home path.
+The read-only production wrapper is enabled based on independent exact-head native
+IPC/preservation evidence; restore activation and agent resume remain unavailable.
+Component tests alone do not constitute packaged acceptance.
+Native-session reconciliation after Settings remount remains a separate gate.
+On macOS, the app replaces the predefined Cocoa Quit item with a custom Cmd-Q
+menu action routed through Tauri ExitRequested. The predefined item invokes
+NSApplication terminate: directly and bypasses the awaited owned-backend handshake.
+See `evidence/restore-webview-controls/REPORT.md` and the ordinary packaged Quit
+continuation evidence for native acceptance (separate from adapter unit tests).
 
 `backup.staging` provides library-only complete artifact inspection, SHA-bound
 path approval, and private never-existing-home publication under a trusted offline
@@ -82,6 +130,47 @@ See [decision 032](design_logs/032-backend-home-ownership.md) for trust assumpti
 path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
+
+Normal Quit first refuses any existing recovery marker, then awaits read-only
+identity over the private owned channel before reserving its durable Quit intent.
+WebSocket admission accounts connection setup and frame processing, releasing the
+counter before waiting for another frame. An idle dashboard connection is not
+active runtime work. Each received frame must re-enter the same sticky fence
+before application code runs; no socket grants logical-operation ownership.
+The packaged PyInstaller bootloader remains the native managed child, while its
+worker owns the private channel and listener. Tests without a connected dashboard
+do not establish this ordinary UI shutdown path.
+This orders the marker after backend HomeLease admission without moving fence,
+drain or shutdown ahead of durable intent. A timeout before any peer is accepted
+leaves no marker and permits retry on the same listener; errors after acceptance
+still poison the stream to prevent late-response reuse. Exact-child natural exit,
+lease transfer and generation-scoped marker completion remain mandatory.
+
+The restart follow-up adds an awaited `ExitRequested` path (empty retained-runtime
+inventory only) and a generation-bound non-reaping runtime-death observer with a
+durable recovery blocker. It does not yet implement selected normal replacement,
+candidate-to-desktop transfer, or automatic runtime-death rollback. The signed
+installation gate remains disabled. See `evidence/feedback-updater-restart.md`.
+
+The draft updater-supervisor follow-up shares exact-child custody between the
+native adapter and desktop generation ledger. Maintenance shutdown requires
+natural successful child exit and group absence while retaining the canonical
+home/DB lease. Restricted paused restore review is explicitly not a normal
+signed-update restart; normal-update finish remains refused until that replacement
+handoff exists. This does not establish graceful normal Quit or packaged lifecycle
+acceptance. See `evidence/feedback-updater-supervisor.md`.
+
+Signed updater preparation now retains the exact Tauri Update object and verified
+bytes in native custody, with epoch-based discard and a source-gated final lifecycle
+install seam. No installation or shell restart is enabled; see the
+[bounded updater activation report](../evidence/feedback-updater-activation.md)
+for precise acceptance gaps.
+
+Candidate startup has a single capped 30-second identity-handshake budget for
+one-file frozen extraction/import (measured cold handshake: 7.93 seconds).
+Generation, exact readiness identity, capability validation and short stop/HTTP
+transaction deadlines are unchanged. The frozen controller close/reopen test
+passes; this is not real-webview IPC acceptance or recovery UI enablement.
 
 PR385 staged-review corrections stream receipt verification and retain a duplicated
 canonical destination lease until exact-child reaping and group absence. Uncertain
@@ -425,3 +514,10 @@ Normal startup (without a review marker):
 9. Reconnect active sessions from last shutdown
 
 Shutdown runs in reverse order, draining queues before closing DB.
+
+Desktop log-drain I/O failures are reported through the existing startup/runtime
+error state under the exact generation guard; pipe readers never receive Child
+wait/reap authority. Unexpected backend death uses the non-reaping observer and
+retains a durable recovery blocker. Normal update replacement shell/backend startup
+and candidate transfer into the desktop ledger remain unimplemented; the restricted
+review worker is not accepted as a successful normal restart.

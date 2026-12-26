@@ -1,0 +1,19 @@
+   Compiling atc v0.1.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-restart/src-tauri)
+warning: function `replace` is never used
+  --> src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.99s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/atc_lib-3b1b3957d9d7fec4)
+
+running 2 tests
+test native_adapter::normal_quit_tests::real_normal_quit_awaits_database_close_and_clears_only_quit_intent ... ok
+test native_adapter::normal_quit_tests::runtime_death_blocker_is_durable_and_not_a_quit_intent ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 70 filtered out; finished in 0.52s
+

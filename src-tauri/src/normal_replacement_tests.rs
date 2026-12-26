@@ -1,0 +1,209 @@
+use super::*;
+use crate::maintenance::{Lifecycle, OwnedBackend};
+use std::{
+    fs,
+    os::unix::process::CommandExt,
+    process::{Command, Stdio},
+    sync::{Arc, Mutex},
+};
+#[test]
+fn selected_normal_runtime_transfers_ledger_and_quits() {
+    for case in [
+        "success",
+        "rollback",
+        "group",
+        "ledger",
+        "commit",
+        "activation",
+        "after_transfer",
+        "after_commit",
+        "after_activation",
+    ] {
+        let fault = case == "rollback";
+        let home = std::env::temp_dir().join(format!(
+            "atc-normal-replacement-{}-{fault}",
+            std::process::id()
+        ));
+        fs::create_dir_all(home.join(".atc")).unwrap();
+        let home = home.canonicalize().unwrap();
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let root = if manifest.ends_with("src-tauri") {
+            manifest.join("..")
+        } else {
+            manifest.join("../..")
+        }
+        .canonicalize()
+        .unwrap();
+        let setup=Command::new("python3").args(["-c","import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))"]).arg(home.join("atc.db")).env("PYTHONPATH",root.join("src")).output().unwrap();
+        assert!(
+            setup.status.success(),
+            "{}",
+            String::from_utf8_lossy(&setup.stderr)
+        );
+        let config = home.join("config.yaml");
+        fs::write(&config, b"server:\n  host: 127.0.0.1\n  port: 0\n").unwrap();
+        let payload = home.join("payload");
+        fs::write(&payload, b"old").unwrap();
+        let ledger = Arc::new(Mutex::new(OwnedBackend::default()));
+        let generation = ledger.lock().unwrap().reserve().unwrap();
+        let mut adapter = NativeAdapter::provision_owned_journaled(
+            generation,
+            home.join(".atc/maintenance-intent.json"),
+        )
+        .unwrap();
+        let child = Command::new("python3")
+            .process_group(0)
+            .arg(root.join("tests/fixtures/managed_transfer_child.py"))
+            .env("PYTHONPATH", root.join("src"))
+            .env("ATC_HOME", &home)
+            .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
+            .env("ATC_MAINTENANCE_OWNER", generation.0.to_string())
+            .env("FIXTURE_MODE", "transaction")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let group = crate::process_group::OwnedProcessGroup::capture(child.id()).unwrap();
+        let child = Arc::new(Mutex::new(crate::owned_child::OwnedChild::new(child)));
+        assert!(ledger
+            .lock()
+            .unwrap()
+            .attach_process_group(generation, child.clone(), group)
+            .is_ok());
+        adapter.bind_managed_child(child).unwrap();
+        adapter.bind_runtime_ledger(ledger.clone());
+        adapter
+            .bind_checkpoint_sources(payload.clone(), config.clone())
+            .unwrap();
+        let python = Command::new("python3")
+            .args(["-c", "import sys; print(sys.executable)"])
+            .output()
+            .unwrap();
+        let program = std::path::PathBuf::from(String::from_utf8(python.stdout).unwrap().trim());
+        let script = format!(
+            "import sys,os; os.environ['HOME']=os.environ['ATC_HOME']; sys.path.insert(0,{:?}); {}from atc.api.app import main; main()",
+            root.join("src"),
+            if fault { "sys.exit(23) if os.environ['ATC_REPLACEMENT_GENERATION']=='2' else None; " }
+            else if case == "activation" { "from pathlib import Path; _read=Path.read_bytes; Path.read_bytes=lambda p: b'{}' if p.name=='transaction-state.json' else _read(p); " }
+            else { "" }
+        );
+        adapter
+            .bind_normal_command(program, vec!["-c".into(), script])
+            .unwrap();
+        adapter.fence(generation).unwrap();
+        if !matches!(case, "success" | "rollback") {
+            adapter.begin(generation, Purpose::SignedUpdate).unwrap();
+            adapter.drain(generation).unwrap();
+            adapter.stop_owned(generation).unwrap();
+            adapter.acquire_home_lease().unwrap();
+            adapter.checkpoint(Purpose::SignedUpdate).unwrap();
+            adapter.start_paused(Generation(2)).unwrap();
+            adapter.readiness(Generation(2)).unwrap();
+            // Stale stop must leave the live candidate and ownership untouched.
+            assert!(adapter.stop_candidate(Generation(99)).is_err());
+            assert!(adapter.replacement.is_some());
+            adapter.normal_readiness(Generation(2)).unwrap();
+            let mut saved_group = None;
+            match case {
+                "group" => {
+                    let replacement = adapter.replacement.as_mut().unwrap();
+                    saved_group = Some(std::mem::replace(&mut replacement.group, Err("injected")));
+                }
+                "ledger" => {
+                    adapter.runtime_ledger = Some(Arc::new(Mutex::new(OwnedBackend::default())))
+                }
+                "commit" => {
+                    fs::write(home.join(".atc/transaction-state.pending"), b"crash").unwrap()
+                }
+                _ => (),
+            }
+            assert!(
+                adapter
+                    .finish_normal_with_hook(Generation(2), |stage| {
+                        if stage == case {
+                            Err("injected_crash_boundary")
+                        } else {
+                            Ok(())
+                        }
+                    })
+                    .is_err(),
+                "{case}"
+            );
+            assert!(home.join(".atc/maintenance-intent.json").is_file());
+            assert!(crate::maintenance_journal::ensure_clear(
+                &home.join(".atc/maintenance-intent.json")
+            )
+            .is_err());
+            let transferred = matches!(
+                case,
+                "commit" | "activation" | "after_transfer" | "after_commit" | "after_activation"
+            );
+            assert_eq!(ledger.lock().unwrap().owns(Generation(2)), transferred);
+            assert_eq!(
+                adapter.current_generation(),
+                if transferred {
+                    Generation(2)
+                } else {
+                    generation
+                }
+            );
+            if transferred {
+                assert!(adapter.replacement.is_none());
+                assert!(adapter.managed_child.is_some());
+                // Admission stays fenced when durable commit or activation fails.
+                if matches!(case, "activation" | "after_activation") {
+                    assert!(adapter.owned_request("replacement_ready").is_err());
+                } else {
+                    let ready: serde_json::Value = serde_json::from_slice(
+                        &adapter.owned_request("replacement_ready").unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(ready["admission_fenced"], true);
+                }
+                adapter
+                    .managed_child
+                    .as_ref()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .terminate(Duration::from_secs(2))
+                    .unwrap();
+            } else {
+                assert!(adapter.replacement.is_some());
+                if let Some(group) = saved_group {
+                    // A failed stop retains exact ownership even after termination;
+                    // an uncertain process group must never authorize rollback.
+                    assert!(adapter.stop_candidate(Generation(2)).is_err());
+                    assert!(adapter.replacement.is_some());
+                    adapter.replacement.as_mut().unwrap().group = group;
+                }
+                adapter.stop_candidate(Generation(2)).unwrap();
+            }
+            drop(adapter);
+            drop(ledger);
+            fs::remove_dir_all(home).unwrap();
+            continue;
+        }
+        let mut lifecycle = Lifecycle::new(generation);
+        let result = lifecycle.execute(&mut adapter, Purpose::SignedUpdate, || {
+            fs::write(&payload, b"new").unwrap();
+            Ok(())
+        });
+        if fault {
+            assert!(result.unwrap_err().rolled_back);
+            assert_eq!(fs::read(&payload).unwrap(), b"old");
+        } else {
+            assert_eq!(result, Ok(Generation(2)));
+        }
+        let selected = if fault { Generation(3) } else { Generation(2) };
+        assert_eq!(adapter.current_generation(), selected);
+        assert!(ledger.lock().unwrap().owns(selected));
+        assert!(!ledger.lock().unwrap().owns(generation));
+        assert!(adapter.runtime_observation_expected());
+        assert!(!home.join(".atc-review.json").exists());
+        adapter.graceful_quit().unwrap();
+        drop(adapter);
+        drop(ledger);
+        fs::remove_dir_all(home).unwrap();
+    }
+}

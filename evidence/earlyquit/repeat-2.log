@@ -1,0 +1,29 @@
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:149:19
+    |
+ 49 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+149 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.00s
+     Running unittests lib.rs (tests/native-maintenance/target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 4 tests
+test native_adapter::normal_quit_tests::pending_startup_quit_can_retry_without_intent_or_channel_poison ... ok
+test native_adapter::normal_quit_tests::quit_during_backend_admission_must_not_strand_intent ... ok
+test native_adapter::normal_quit_tests::real_normal_quit_awaits_database_close_and_clears_only_quit_intent ... ok
+test native_adapter::normal_quit_tests::runtime_death_blocker_is_durable_and_not_a_quit_intent ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 62 filtered out; finished in 4.40s
+

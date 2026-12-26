@@ -18,7 +18,7 @@ it("explains disabled installation concisely and handles browser checking", asyn
     screen.getByRole("button", { name: "Download and install" }),
   ).toBeDisabled();
   expect(
-    screen.getByText(/no updater signing key or signed release feed/),
+    screen.getByText(/signed-fixture acceptance/),
   ).toBeInTheDocument();
   await userEvent.click(
     screen.getByRole("button", { name: "Check for updates" }),

@@ -2,6 +2,12 @@
 
 ## Current delivery state
 
+A bounded draft now provides native-owned signed preparation/discard and a
+build-checked final `Update::install` lifecycle seam. Installation remains gated
+before shutdown pending actual signed-fixture acceptance. See
+[activation handoff and exact remaining gates](../evidence/feedback-updater-activation.md).
+This does not yet provide an enabled one-click updater or shell restart.
+
 Settings and the update banner still share on-demand public GitHub release
 discovery, not an enabled installation path. The existing native Tauri updater
 plugin is registered with **check-only** permission. Native

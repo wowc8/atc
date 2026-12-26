@@ -1,0 +1,130 @@
+{
+  "health": {
+    "boot_id": "0ed01281-b1d6-4e2d-94e0-218e3445bcd5",
+    "generation": "643aee0d-8866-4ffe-8fc9-d40712d34015",
+    "instance_id": "60d51668-bed6-4acf-8fa0-057604b8a188",
+    "mode": "review",
+    "runtime_enabled": false,
+    "status": "ok"
+  },
+  "schema": "supported_exact_schema",
+  "tables": {
+    "ace_stm": {
+      "row_count": 0
+    },
+    "app_events": {
+      "row_count": 0
+    },
+    "backup_log": {
+      "row_count": 0
+    },
+    "config": {
+      "row_count": 0
+    },
+    "context_entries": {
+      "row_count": 1
+    },
+    "failure_logs": {
+      "row_count": 0
+    },
+    "feature_flags": {
+      "row_count": 0
+    },
+    "github_prs": {
+      "row_count": 0
+    },
+    "leaders": {
+      "row_count": 0
+    },
+    "memory_consolidation_runs": {
+      "row_count": 0
+    },
+    "notifications": {
+      "row_count": 0
+    },
+    "orchestration_operations": {
+      "row_count": 0
+    },
+    "project_budgets": {
+      "row_count": 0
+    },
+    "projects": {
+      "row_count": 2
+    },
+    "provider_helper_events": {
+      "row_count": 0
+    },
+    "provider_helper_runs": {
+      "row_count": 0
+    },
+    "qa_loop_runs": {
+      "row_count": 0
+    },
+    "schema_migrations": {
+      "row_count": 21
+    },
+    "session_heartbeats": {
+      "row_count": 0
+    },
+    "sessions": {
+      "row_count": 1
+    },
+    "task_assignments": {
+      "row_count": 0
+    },
+    "task_graphs": {
+      "row_count": 0
+    },
+    "tasks": {
+      "row_count": 0
+    },
+    "tower_memory": {
+      "row_count": 0
+    },
+    "tower_memory_fts": {
+      "row_count": 0
+    },
+    "tower_memory_fts_config": {
+      "row_count": 1
+    },
+    "tower_memory_fts_content": {
+      "row_count": 0
+    },
+    "tower_memory_fts_data": {
+      "row_count": 2
+    },
+    "tower_memory_fts_docsize": {
+      "row_count": 0
+    },
+    "tower_memory_fts_idx": {
+      "row_count": 0
+    },
+    "usage_events": {
+      "row_count": 0
+    },
+    "usage_source_offsets": {
+      "row_count": 0
+    }
+  },
+  "projects": [
+    {
+      "id": "p",
+      "name": "Recovery fixture p",
+      "repository_availability": "not_checked"
+    },
+    {
+      "id": "q",
+      "name": "Recovery fixture q",
+      "repository_availability": "not_configured"
+    }
+  ],
+  "context": [
+    {
+      "availability": "external_not_checked",
+      "entry_type": "path",
+      "id": "c",
+      "scope": "project"
+    }
+  ],
+  "activation_allowed": false
+}

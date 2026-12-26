@@ -39,6 +39,26 @@ fn intent_is_private_bounded_no_clobber_and_blocks_restart() {
 }
 
 #[test]
+fn post_unlink_sync_error_keeps_durable_guard_and_refuses_new_transaction() {
+    let dir = directory();
+    let path = dir.join("intent.json");
+    reserve(&path, Generation(1), Purpose::SignedUpdate).unwrap();
+    let bytes = fs::read(&path).unwrap();
+    assert!(clear_with_sync(&path, |_| Err(std::io::Error::other("sync failure"))).is_err());
+    assert!(!path.exists());
+    assert_eq!(
+        fs::read(path.with_extension("cleanup-pending")).unwrap(),
+        bytes
+    );
+    assert_eq!(ensure_clear(&path), Err("maintenance_recovery_required"));
+    assert_eq!(
+        reserve(&path, Generation(2), Purpose::SignedUpdate),
+        Err("maintenance_recovery_required")
+    );
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn malformed_directory_symlink_and_overflow_fail_closed() {
     let dir = directory();
     let path = dir.join("intent.json");

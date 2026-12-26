@@ -95,6 +95,7 @@ export default function TowerPanel({
 
   useEffect(() => {
     if (
+      towerDetail.auto_start_allowed === true &&
       resolvedProjectId &&
       isIdle &&
       !starting &&
@@ -105,7 +106,7 @@ export default function TowerPanel({
       autoStarted.current = true;
       void handleStart();
     }
-  }, [isIdle, starting, providerSwitchPending, resolvedProjectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isIdle, starting, providerSwitchPending, resolvedProjectId, towerDetail.auto_start_allowed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Auto-expand when Tower starts running
   useEffect(() => {

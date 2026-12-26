@@ -1,13 +1,30 @@
 use super::*;
 use crate::maintenance::{Lifecycle, Phase};
+use std::os::unix::process::CommandExt;
 use std::{
     fs,
     process::{Command, Stdio},
 };
 
 #[test]
+fn signed_update_cannot_complete_as_restricted_restore_review() {
+    let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
+    assert_eq!(
+        adapter.finish(Generation(8), Purpose::SignedUpdate),
+        Err("normal_update_restart_not_bound")
+    );
+    assert!(adapter.candidate.is_none());
+    assert!(adapter.journal.is_none());
+}
+
+#[test]
 fn actual_execute_success_and_stopped_candidate_rollback() {
-    for (fault, bundled) in [(false, false), (true, false), (true, true)] {
+    for (fault, bundled, install_fault) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, false),
+        (true, true, true),
+    ] {
         let bundle_resource = "Contents/Resources/data";
         let home = std::env::temp_dir().join(format!(
             "atc-finish-{}-{fault}-{bundled}",
@@ -45,10 +62,19 @@ fn actual_execute_success_and_stopped_candidate_rollback() {
                 .success());
         }
         fs::create_dir(home.join(".atc")).unwrap();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let root = if manifest.ends_with("src-tauri") {
+                manifest.parent().unwrap().to_path_buf()
+            } else {
+                manifest.join("../..")
+            };
+            let root = root.canonicalize().unwrap();
+            assert!(root
+                .join("tests/fixtures/managed_transfer_child.py")
+                .is_file());
+            root
+        };
         let setup = Command::new("python3").args(["-c","import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))"]).arg(home.join("atc.db")).env("PYTHONPATH",root.join("src")).output().unwrap();
         assert!(
             setup.status.success(),
@@ -95,6 +121,7 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             .bind_candidate_command(program, vec!["-c".into(), script])
             .unwrap();
         let child = Command::new("python3")
+            .process_group(0)
             .arg(root.join("tests/fixtures/managed_transfer_child.py"))
             .env("PYTHONPATH", root.join("src"))
             .env("ATC_HOME", &home)
@@ -106,13 +133,22 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             .spawn()
             .unwrap();
         // Establish real backend startup before Lifecycle reserves intent.
+        let child = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::owned_child::OwnedChild::new(child),
+        ));
+        adapter.bind_managed_child(child.clone()).unwrap();
         adapter.fence(Generation(7)).unwrap();
         let mut lifecycle = Lifecycle::new(Generation(7));
         if bundled {
             // Select the synthetic native source before execution (test-only binding).
             adapter.checkpoint_sources.as_mut().unwrap().0 = bundle.clone();
         }
-        let result = lifecycle.execute(&mut adapter,Purpose::RestoreActivation,|| {
+        let purpose = if install_fault {
+            Purpose::SignedUpdate
+        } else {
+            Purpose::RestoreActivation
+        };
+        let result = lifecycle.execute(&mut adapter,purpose,|| {
             if bundled { fs::write(bundle.join(bundle_resource), b"mutated resource bytes!!").unwrap(); }
             fs::write(&payload,b"replacement payload").unwrap();
             fs::write(&config,b"replacement config").unwrap();
@@ -123,14 +159,14 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
                 let mutation = Command::new("python3").args(["-c", "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute(\"PRAGMA application_id=123\"); c.commit(); c.close()"]).arg(&database).output().unwrap();
                 assert!(mutation.status.success());
             }
-            Ok(())
+            if install_fault { Err("signed_install_failed") } else { Ok(()) }
         });
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(child
+            .lock()
+            .unwrap()
+            .wait_natural(Duration::from_secs(2))
+            .unwrap()
+            .success());
         let generation = if fault {
             assert_eq!(result.unwrap_err().rolled_back, true);
             assert_eq!(lifecycle.phase(), Phase::RolledBack);
@@ -218,10 +254,19 @@ fn checkpoint_corruption_refuses_before_first_restore_write() {
         fs::create_dir(&home).unwrap();
         let home = home.canonicalize().unwrap();
         fs::create_dir(home.join(".atc")).unwrap();
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root = {
+            let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+            let root = if manifest.ends_with("src-tauri") {
+                manifest.parent().unwrap().to_path_buf()
+            } else {
+                manifest.join("../..")
+            };
+            let root = root.canonicalize().unwrap();
+            assert!(root
+                .join("tests/fixtures/managed_transfer_child.py")
+                .is_file());
+            root
+        };
         let setup = Command::new("python3").args(["-c","import asyncio,sys; from atc.state.db import run_migrations; asyncio.run(run_migrations(sys.argv[1]))"]).arg(home.join("atc.db")).env("PYTHONPATH",root.join("src")).output().unwrap();
         assert!(
             setup.status.success(),
@@ -268,6 +313,7 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             .bind_candidate_command(program, vec!["-c".into(), script])
             .unwrap();
         let child = Command::new("python3")
+            .process_group(0)
             .arg(root.join("tests/fixtures/managed_transfer_child.py"))
             .env("PYTHONPATH", root.join("src"))
             .env("ATC_HOME", &home)
@@ -279,6 +325,10 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             .spawn()
             .unwrap();
         // Establish real backend startup before Lifecycle reserves intent.
+        let child = std::sync::Arc::new(std::sync::Mutex::new(
+            crate::owned_child::OwnedChild::new(child),
+        ));
+        adapter.bind_managed_child(child.clone()).unwrap();
         adapter.fence(Generation(7)).unwrap();
         let mut lifecycle = Lifecycle::new(Generation(7));
         let result = lifecycle.execute(&mut adapter,Purpose::RestoreActivation,|| {
@@ -304,12 +354,12 @@ runpy.run_module('atc.core.paused_candidate',run_name='__main__')
             }
             Ok(())
         });
-        let output = child.wait_with_output().unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        assert!(child
+            .lock()
+            .unwrap()
+            .wait_natural(Duration::from_secs(2))
+            .unwrap()
+            .success());
         let failure = result.unwrap_err();
         assert!(!failure.rolled_back, "{case}: {failure:?}");
         assert_eq!(

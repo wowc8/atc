@@ -1,0 +1,33 @@
+   Compiling atc-native-maintenance-contract v0.0.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-restart/tests/native-maintenance)
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:149:19
+    |
+ 49 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+149 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.32s
+     Running unittests lib.rs (tests/native-maintenance/target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 7 tests
+test native_adapter::owned_tests::owned_tests::disposable_owned_child_identity_fence_status_and_refusal ... ok
+test owned_child::tests::already_exited_unreaped_child_still_anchors_shutdown ... ok
+test owned_child::tests::exact_child_group_kill_is_bounded_and_idempotent ... ok
+test owned_child::tests::natural_shutdown_keeps_success_status_and_revokes_signals ... ok
+test owned_child::tests::natural_timeout_retains_owner_for_explicit_recovery ... ok
+test owned_child::tests::observer_does_not_reap_or_revoke_exact_child_authority ... ok
+test owned_child::tests::unclean_exit_is_not_hidden_by_forced_cleanup ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 57 filtered out; finished in 0.57s
+

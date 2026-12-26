@@ -1,0 +1,29 @@
+   Compiling atc-native-maintenance-contract v0.0.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-activation/tests/native-maintenance)
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:137:19
+    |
+ 48 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+137 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.27s
+     Running unittests lib.rs (tests/native-maintenance/target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 1 test
+/private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-75727-true-true/Fixture.app: replacing existing signature
+/private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-75727-true-true/Fixture.app: replacing existing signature
+test native_adapter::transaction_finish_tests::actual_execute_success_and_stopped_candidate_rollback ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 53 filtered out; finished in 5.21s
+

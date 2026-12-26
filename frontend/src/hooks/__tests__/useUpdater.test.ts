@@ -40,6 +40,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("shared signed updater controller", () => {
+  it("prepares through native custody and discards without plugin install or restart", async () => {
+    desktop();
+    const { result } = renderHook(useUpdater, { wrapper });
+    await waitFor(() => expect(result.current.version).not.toBeNull());
+    invoke.mockResolvedValueOnce({ state: "verified", version: "2.0.0", install_enabled: false });
+    await act(() => result.current.prepareSignedUpdate());
+    expect(invoke).toHaveBeenCalledWith("updater_prepare");
+    expect(result.current.signedState).toContain("Signature verified for 2.0.0");
+    expect(result.current.canInstall).toBe(false);
+    await act(() => result.current.cancelSignedUpdate());
+    expect(invoke).toHaveBeenCalledWith("updater_cancel");
+    expect(result.current.signedState).toContain("Cancelled");
+    expect(check).not.toHaveBeenCalled();
+    expect(relaunch).not.toHaveBeenCalled();
+  });
   it("does not fetch or use native plugins in browser mode", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);

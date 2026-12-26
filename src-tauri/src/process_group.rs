@@ -2,6 +2,7 @@
 //! No signal other than kill(-pgid, 0); no authority to stop, unlock or activate.
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub struct OwnedProcessGroup {
     pgid: i32,
 }

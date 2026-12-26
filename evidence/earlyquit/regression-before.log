@@ -1,0 +1,63 @@
+   Compiling version_check v0.9.5
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling typenum v1.20.1
+   Compiling libc v0.2.192
+   Compiling serde_core v1.0.230
+   Compiling zmij v1.0.23
+   Compiling serde v1.0.230
+   Compiling serde_json v1.0.157
+   Compiling cfg-if v1.0.5
+   Compiling itoa v1.0.19
+   Compiling memchr v2.8.4
+   Compiling generic-array v0.14.7
+   Compiling syn v3.0.10
+   Compiling serde_derive v1.0.230
+   Compiling cpufeatures v0.2.17
+   Compiling crypto-common v0.1.7
+   Compiling block-buffer v0.10.4
+   Compiling digest v0.10.7
+   Compiling sha2 v0.10.9
+   Compiling atc-native-maintenance-contract v0.0.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-supervisor-followup/tests/native-maintenance)
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:149:19
+    |
+ 49 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+149 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.41s
+     Running unittests lib.rs (tests/native-maintenance/target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 1 test
+test native_adapter::normal_quit_tests::quit_during_backend_admission_must_not_strand_intent ... FAILED
+
+failures:
+
+---- native_adapter::normal_quit_tests::quit_during_backend_admission_must_not_strand_intent stdout ----
+
+thread 'native_adapter::normal_quit_tests::quit_during_backend_admission_must_not_strand_intent' (2520199) panicked at ../../src-tauri/src/normal_quit_tests.rs:67:5:
+assertion `left == right` failed: early Quit must not poison backend admission
+  left: Err("maintenance_transport_timeout")
+ right: Ok(())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    native_adapter::normal_quit_tests::quit_during_backend_admission_must_not_strand_intent
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 64 filtered out; finished in 2.11s
+
+error: test failed, to rerun pass `--lib`

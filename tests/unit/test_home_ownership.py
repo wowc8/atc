@@ -24,6 +24,24 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setenv("PYTHONPATH", str(Path("src").resolve()))
 
 
+@pytest.mark.parametrize("kind", ["file", "directory", "dangling_symlink"])
+def test_cleanup_guard_blocks_without_intent(tmp_path, kind):
+    parent = tmp_path / ".atc"
+    parent.mkdir()
+    guard = parent / "maintenance-intent.cleanup-pending"
+    if kind == "file":
+        guard.write_bytes(b"retained intent")
+    elif kind == "directory":
+        guard.mkdir()
+    else:
+        guard.symlink_to(parent / "absent")
+    with pytest.raises(ValueError, match="maintenance_intent_unresolved"):
+        HomeLease(tmp_path)
+    # The rejected startup must not retain an extra flock.
+    guard.rmdir() if kind == "directory" else guard.unlink()
+    HomeLease(tmp_path).close()
+
+
 def test_subprocess_contention_and_crash_release(tmp_path):
     code = (
         "import os; from pathlib import Path; "

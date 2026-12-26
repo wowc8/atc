@@ -12,7 +12,7 @@ from atc.core.maintenance import Admission, MaintenanceRefused
 from atc.state.db import ConnectionFactory
 
 
-def _snapshot(source: Path, home: Path) -> Path:
+def _snapshot(source: Path, home: Path, suffix: str = "") -> Path:
     directory = home / ".atc"
     directory.mkdir(mode=0o700, exist_ok=True)
     if directory.is_symlink() or directory.resolve() != home / ".atc":
@@ -22,7 +22,7 @@ def _snapshot(source: Path, home: Path) -> Path:
         os.fsync(home_fd)  # Persist a newly created .atc directory entry as well.
     finally:
         os.close(home_fd)
-    destination = directory / "database-checkpoint.sqlite3"
+    destination = directory / f"database-checkpoint{suffix}.sqlite3"
     deadline = time.monotonic() + 1.0
     # A separate reservation connection excludes even escaped SQLite writers
     # during the backup. It is not a process-exit proof and is never used as one.
@@ -76,7 +76,8 @@ async def checkpoint(app: Any, gate: Admission) -> dict[str, object]:
     source = Path(main[0]).resolve(strict=True)
     if source.parent != lease.home:
         raise MaintenanceRefused("checkpoint_database_outside_home")
-    task = asyncio.create_task(asyncio.to_thread(_snapshot, source, lease.home))
+    suffix = "-" + lease.generation if getattr(lease, "replacement", False) else ""
+    task = asyncio.create_task(asyncio.to_thread(_snapshot, source, lease.home, suffix))
     try:
         destination = await asyncio.shield(task)
     except asyncio.CancelledError as cancellation:

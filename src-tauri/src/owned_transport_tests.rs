@@ -82,38 +82,54 @@ mod owned_tests {
             ));
             std::fs::create_dir(&home).unwrap();
             let home = home.canonicalize().unwrap();
-            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../..")
-                .canonicalize()
-                .unwrap();
+            let root = {
+                let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+                let root = if manifest.ends_with("src-tauri") {
+                    manifest.parent().unwrap().to_path_buf()
+                } else {
+                    manifest.join("../..")
+                };
+                let root = root.canonicalize().unwrap();
+                assert!(root
+                    .join("tests/fixtures/managed_transfer_child.py")
+                    .is_file());
+                root
+            };
             let mut adapter = NativeAdapter::provision_owned_journaled(
                 Generation(7),
                 home.join(".atc/maintenance-intent.json"),
             )
             .unwrap();
-            let child = Command::new("python3")
-                .arg(root.join("tests/fixtures/managed_transfer_child.py"))
-                .env("PYTHONPATH", root.join("src"))
-                .env("ATC_HOME", &home)
-                .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
-                .env("ATC_MAINTENANCE_OWNER", "7")
-                .env("FIXTURE_MODE", mode)
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped())
-                .spawn()
-                .unwrap();
+            let child = {
+                use std::os::unix::process::CommandExt;
+                Command::new("python3")
+                    .process_group(0)
+                    .arg(root.join("tests/fixtures/managed_transfer_child.py"))
+                    .env("PYTHONPATH", root.join("src"))
+                    .env("ATC_HOME", &home)
+                    .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
+                    .env("ATC_MAINTENANCE_OWNER", "7")
+                    .env("FIXTURE_MODE", mode)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .unwrap()
+            };
+            let child = std::sync::Arc::new(std::sync::Mutex::new(
+                crate::owned_child::OwnedChild::new(child),
+            ));
+            adapter.bind_managed_child(child.clone()).unwrap();
             assert_eq!(adapter.fence(Generation(7)), Ok(()));
             assert_eq!(
                 adapter.stop_owned(Generation(8)),
                 Err("maintenance_generation_mismatch")
             );
             let result = adapter.stop_owned(Generation(7));
-            let output = child.wait_with_output().unwrap();
-            assert!(
-                output.status.success(),
-                "{}",
-                String::from_utf8_lossy(&output.stderr)
-            );
+            child
+                .lock()
+                .unwrap()
+                .terminate(Duration::from_secs(2))
+                .unwrap();
             assert!(home.join("closed").is_file());
             if mode == "normal" || mode == "wrong-inode" {
                 if mode == "normal" {
