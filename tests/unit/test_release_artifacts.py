@@ -27,6 +27,8 @@ SPEC.loader.exec_module(release)
         "team",
         "runtime",
         "entitlements",
+        "missing-entitlements",
+        "extra-entitlements",
         "ticket",
         "gatekeeper",
         "missing-app",
@@ -84,12 +86,19 @@ def test_dmg_only_full_trust_chain(
                 }.get(failure or "")
                 reject = path.name == rejected_name or not path.exists()
             elif "--entitlements" in args:
+                assert args == ["codesign", "--display", "--entitlements", "-", "--xml", str(path)]
                 output = (
                     "<plist><dict><key>com.apple.security.cs.disable-library-validation</key>"
                     "<true/></dict></plist>"
                     if failure != "entitlements"
                     else "<plist><dict/></plist>"
                 )
+                if failure == "missing-entitlements":
+                    output = "Executable=fixture\n"
+                if failure == "extra-entitlements":
+                    output = output.replace(
+                        "</dict>", "<key>com.apple.security.get-task-allow</key><true/></dict>"
+                    )
             else:
                 output = (
                     f"Authority={release.IDENTITY}\nTeamIdentifier={release.TEAM}\n"

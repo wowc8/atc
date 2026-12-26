@@ -128,6 +128,7 @@ def verify_app(app: Path) -> None:
                 "--display",
                 "--entitlements",
                 "-",
+                "--xml",
                 str(binary),
             ]
         )

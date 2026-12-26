@@ -124,6 +124,8 @@ hardened-runtime/entitlement checks, stapled app tickets and Gatekeeper assessme
 on the app inside the actual read-only DMG (and on a separately retained app, if
 present). DMG-only builds intentionally remove the intermediate standalone app;
 the installer signature and its mounted contents are the release trust boundary.
+Executable entitlement extraction explicitly requests XML from `codesign`; the
+parsed dictionary must exactly match the reviewed library-validation entitlement.
 Detach runs in `finally`, with a forced retry on failure; tool failures expose
 operation/path/exit status and fixed safe reason labels, not raw output. See
 [final-artifact verification](design_logs/025-final-dmg-trust-verification.md).
