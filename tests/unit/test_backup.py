@@ -2,19 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import sqlite3
 import tarfile
 import zipfile
 from io import BytesIO
-from typing import TYPE_CHECKING
+from pathlib import Path
+from unittest.mock import AsyncMock
 
 import aiosqlite
 import pytest
 import yaml
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
+import atc.backup.service as backup_module
 from atc.backup.service import (
     ATCB_FORMAT_VERSION,
     BACKUP_VERSION,
@@ -28,6 +29,14 @@ from atc.backup.service import (
     import_project,
 )
 from atc.state.db import _SCHEMA_SQL, _now, _uuid
+
+
+@pytest.fixture(autouse=True)
+def sandbox_backup_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setattr(backup_module, "BACKUP_DIR", tmp_path / "legacy-backups")
 
 
 @pytest.fixture
@@ -144,9 +153,7 @@ class TestImportProject:
         assert dict(row)["name"] == "Test Project"
 
         # Verify related data was imported
-        cursor = await db.execute(
-            "SELECT * FROM leaders WHERE project_id = ?", (new_pid,)
-        )
+        cursor = await db.execute("SELECT * FROM leaders WHERE project_id = ?", (new_pid,))
         assert await cursor.fetchone() is not None
 
     async def test_import_into_existing_replaces(self, db: aiosqlite.Connection) -> None:
@@ -161,9 +168,7 @@ class TestImportProject:
         assert result["auto_backup_path"] is not None
 
         # Verify data was replaced
-        cursor = await db.execute(
-            "SELECT name FROM projects WHERE id = ?", (pid2,)
-        )
+        cursor = await db.execute("SELECT name FROM projects WHERE id = ?", (pid2,))
         row = await cursor.fetchone()
         assert dict(row)["name"] == "Test Project"
 
@@ -272,7 +277,8 @@ class TestBackupServiceCreate:
             yaml.safe_dump(cfg, f)
 
         db_path = tmp_path / "atc.db"
-        db_path.touch()
+        with sqlite3.connect(db_path) as conn:
+            conn.execute("CREATE TABLE projects(id TEXT)")
 
         svc = BackupService(
             db_path=db_path,
@@ -309,7 +315,6 @@ class TestBackupServiceRestore:
             tar.addfile(info, io.BytesIO(manifest_bytes))
 
         db_path = tmp_path / "atc.db"
-        db_path.touch()
 
         svc = BackupService(db_path=db_path, backup_dir=tmp_path / "backups")
 
@@ -328,12 +333,283 @@ class TestBackupServiceRestore:
             tar.addfile(info, io.BytesIO(data))
 
         db_path = tmp_path / "atc.db"
-        db_path.touch()
 
         svc = BackupService(db_path=db_path, backup_dir=tmp_path / "backups")
 
         with pytest.raises(ValueError, match="missing manifest.json"):
             await svc.restore(atcb_path)
+
+
+def _archive(path: Path, members: list[tuple[str, bytes, bytes]]) -> None:
+    with tarfile.open(path, "w:gz") as tar:
+        for name, data, kind in members:
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            info.linkname = "../outside"
+            info.size = len(data) if kind == tarfile.REGTYPE else 0
+            tar.addfile(info, BytesIO(data))
+
+
+def _db_dump(path: Path) -> tuple[list[tuple], dict[str, list[tuple]]]:
+    with sqlite3.connect(path) as conn:
+        schema = conn.execute(
+            "SELECT type,name,tbl_name,sql FROM sqlite_master ORDER BY name"
+        ).fetchall()
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        rows = {}
+        for table in tables:
+            quoted = '"' + table.replace('"', '""') + '"'
+            rows[table] = sorted(conn.execute(f"SELECT * FROM {quoted}").fetchall(), key=repr)
+        assert conn.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
+        return schema, rows
+
+
+@pytest.mark.asyncio
+class TestBackupSafety:
+    async def test_full_database_roundtrip(self, tmp_path: Path) -> None:
+        from atc.state.db import run_migrations
+
+        source = tmp_path / "source.db"
+        await run_migrations(str(source))
+        async with aiosqlite.connect(source) as conn:
+            conn.row_factory = aiosqlite.Row
+            await conn.execute("PRAGMA foreign_keys=ON")
+            pid = await _seed_project(conn)
+            await conn.execute("PRAGMA user_version=42")
+            await conn.execute(
+                "INSERT INTO sessions(id,project_id,session_type,name,created_at,updated_at) "
+                "VALUES('session',?,'ace','Sandbox Ace','now','now')",
+                (pid,),
+            )
+            await conn.execute(
+                "INSERT INTO tasks"
+                "(id,project_id,leader_id,title,assigned_to,created_at,updated_at) "
+                "SELECT 'task',project_id,id,'Task proof','session','now','now' FROM leaders"
+            )
+            await conn.execute(
+                "INSERT INTO tower_memory(id,key,value,embedding,created_at,updated_at) "
+                "VALUES('memory','proof','memory payload',x'010203','now','now')"
+            )
+            await conn.execute(
+                "INSERT INTO ace_stm(id,session_id,content,created_at,updated_at) "
+                "VALUES('stm','session','STM payload','now','now')"
+            )
+            await conn.execute(
+                "INSERT INTO context_entries "
+                "(id,scope,key,entry_type,value,position,updated_by,created_at,updated_at) "
+                "VALUES ('global','global','global-key','text','global content',"
+                "0,'test','now','now')"
+            )
+            await conn.execute(
+                "CREATE TABLE future_unknown(id TEXT PRIMARY KEY, "
+                "project_id TEXT REFERENCES projects(id), payload BLOB)"
+            )
+            await conn.execute("INSERT INTO future_unknown VALUES ('u',?,?)", (pid, b"\x01\x02"))
+            await conn.execute(
+                "INSERT INTO config(key,value,updated_at) VALUES('proof','value','now')"
+            )
+            await conn.commit()
+        before = _db_dump(source)
+        result = await BackupService(source, backup_dir=tmp_path / "archives").create()
+        target = tmp_path / "new" / "restored.db"
+        await BackupService(target, backup_dir=tmp_path / "restore-backups").restore(result.path)
+        assert _db_dump(target) == before
+        assert result.entry_counts["future_unknown"] == 1
+        assert result.entry_counts["context_entries"] == 2
+        with tarfile.open(result.path) as tar:
+            manifest_file = tar.extractfile("manifest.json")
+            assert manifest_file is not None
+            manifest = json.load(manifest_file)
+        assert manifest["db_schema_version"] == 42
+        assert manifest["schema_migrations"]
+        with sqlite3.connect(target) as restored:
+            assert restored.execute("PRAGMA user_version").fetchone() == (42,)
+        assert result.path.stat().st_mode & 0o777 == 0o600
+        assert target.stat().st_mode & 0o777 == 0o600
+
+    async def test_snapshot_includes_wal_without_raw_copy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = tmp_path / "source.db"
+        with sqlite3.connect(source) as writer, sqlite3.connect(source) as reader:
+            writer.execute("PRAGMA journal_mode=WAL")
+            writer.execute("CREATE TABLE projects(id INTEGER PRIMARY KEY)")
+            writer.commit()
+            reader.execute("BEGIN")
+            reader.execute("SELECT * FROM projects").fetchall()
+            writer.execute("INSERT INTO projects VALUES(42)")
+            writer.commit()
+            writer.execute("INSERT INTO projects VALUES(99)")  # uncommitted; must not leak
+            monkeypatch.setattr(
+                backup_module.shutil, "copy2", lambda *a: pytest.fail("raw DB copy")
+            )
+            result = await BackupService(source, backup_dir=tmp_path / "backups").create()
+            target = tmp_path / "restored.db"
+            await BackupService(target).restore(result.path)
+            with sqlite3.connect(target) as restored:
+                assert restored.execute("SELECT * FROM projects").fetchall() == [(42,)]
+
+    async def test_unique_concurrent_archives(self, tmp_path: Path) -> None:
+        source = tmp_path / "source.db"
+        with sqlite3.connect(source) as conn:
+            conn.execute("CREATE TABLE projects(id TEXT)")
+        svc = BackupService(source, backup_dir=tmp_path / "backups")
+        results = await asyncio.gather(*(svc.create() for _ in range(4)))
+        assert len({r.path for r in results}) == 4
+        for result in results:
+            with tarfile.open(result.path) as tar:
+                assert "atc.db" in tar.getnames()
+        original = results[0].path.read_bytes()
+        with pytest.raises(FileExistsError):
+            await svc.create(results[0].path)
+        assert results[0].path.read_bytes() == original
+
+    async def test_failed_archive_is_not_published(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = tmp_path / "source.db"
+        with sqlite3.connect(source) as conn:
+            conn.execute("CREATE TABLE projects(id TEXT)")
+        destination = tmp_path / "archives" / "failure.atcb"
+
+        def fail_add(*args: object, **kwargs: object) -> None:
+            assert not destination.exists()
+            raise OSError("injected archive write failure")
+
+        monkeypatch.setattr(tarfile.TarFile, "add", fail_add)
+        with pytest.raises(OSError, match="injected"):
+            await BackupService(source).create(destination)
+        assert list(destination.parent.iterdir()) == []
+
+    async def test_invalid_database_relationships_rejected(self, tmp_path: Path) -> None:
+        database = tmp_path / "bad.db"
+        with sqlite3.connect(database) as conn:
+            conn.executescript(
+                "CREATE TABLE projects(id TEXT PRIMARY KEY);"
+                "CREATE TABLE child(project_id TEXT REFERENCES projects(id));"
+                "INSERT INTO child VALUES('missing');"
+            )
+        archive = tmp_path / "bad.atcb"
+        _archive(
+            archive,
+            [
+                ("manifest.json", b'{"format_version":1}', tarfile.REGTYPE),
+                ("atc.db", database.read_bytes(), tarfile.REGTYPE),
+            ],
+        )
+        target = tmp_path / "target.db"
+        with pytest.raises(ValueError, match="foreign key"):
+            await BackupService(target).restore(archive)
+        assert not target.exists()
+
+    async def test_restore_size_limit(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(backup_module, "_MAX_METADATA_BYTES", 1)
+        archive = tmp_path / "bad.atcb"
+        _archive(archive, [("manifest.json", b'{"format_version":1}', tarfile.REGTYPE)])
+        target = tmp_path / "target.db"
+        with pytest.raises(ValueError, match="size limit"):
+            await BackupService(target).restore(archive)
+        assert not target.exists()
+
+    @pytest.mark.parametrize("data", [None, b"", b"not sqlite"])
+    async def test_create_requires_valid_database(self, tmp_path: Path, data: bytes | None) -> None:
+        source = tmp_path / "missing.db"
+        if data is not None:
+            source.write_bytes(data)
+        with pytest.raises((ValueError, sqlite3.DatabaseError, FileNotFoundError)):
+            await BackupService(source, backup_dir=tmp_path / "backups").create()
+        assert not list(tmp_path.rglob("*.atcb"))
+        if data is None:
+            assert not source.exists()
+
+    @pytest.mark.parametrize(
+        "name,kind",
+        [
+            ("../outside", tarfile.REGTYPE),
+            ("/outside", tarfile.REGTYPE),
+            ("nested/atc.db", tarfile.REGTYPE),
+            ("surprise", tarfile.REGTYPE),
+            ("atc.db", tarfile.SYMTYPE),
+            ("atc.db", tarfile.LNKTYPE),
+            ("atc.db", tarfile.DIRTYPE),
+            ("atc.db", tarfile.FIFOTYPE),
+        ],
+    )
+    async def test_rejects_unsafe_members(self, tmp_path: Path, name: str, kind: bytes) -> None:
+        archive = tmp_path / "bad.atcb"
+        _archive(
+            archive,
+            [("manifest.json", b'{"format_version":1}', tarfile.REGTYPE), (name, b"bad", kind)],
+        )
+        target = tmp_path / "target.db"
+        with pytest.raises(ValueError):
+            await BackupService(target).restore(archive)
+        assert not target.exists()
+        assert not (tmp_path / "outside").exists()
+
+    @pytest.mark.parametrize(
+        "members",
+        [
+            [("manifest.json", b'{"format_version":1}', tarfile.REGTYPE)],
+            [("manifest.json", b"[]", tarfile.REGTYPE)],
+            [("manifest.json", b"no json", tarfile.REGTYPE)],
+            [
+                ("manifest.json", b'{"format_version":1}', tarfile.REGTYPE),
+                ("atc.db", b"not sqlite", tarfile.REGTYPE),
+            ],
+            [
+                ("manifest.json", b'{"format_version":1}', tarfile.REGTYPE),
+                ("manifest.json", b'{"format_version":1}', tarfile.REGTYPE),
+            ],
+        ],
+    )
+    async def test_rejects_invalid_archives(self, tmp_path: Path, members: list) -> None:
+        archive = tmp_path / "bad.atcb"
+        _archive(archive, members)
+        target = tmp_path / "target.db"
+        with pytest.raises(ValueError):
+            await BackupService(target).restore(archive)
+        assert not target.exists()
+
+    async def test_existing_database_and_sidecars_fail_closed(self, tmp_path: Path) -> None:
+        source = tmp_path / "source.db"
+        with sqlite3.connect(source) as conn:
+            conn.execute("CREATE TABLE projects(id TEXT)")
+        archive = await BackupService(source, backup_dir=tmp_path / "backups").create()
+        with sqlite3.connect(source) as live:
+            before = source.read_bytes()
+            with pytest.raises(RuntimeError, match="existing database"):
+                await BackupService(source).restore(archive.path)
+            assert source.read_bytes() == before
+            assert live.execute("SELECT * FROM projects").fetchall() == []
+        for suffix in ("-wal", "-shm", "-journal"):
+            target = tmp_path / f"target{suffix}.db"
+            sidecar = Path(str(target) + suffix)
+            sidecar.write_bytes(b"sentinel")
+            with pytest.raises(RuntimeError):
+                await BackupService(target).restore(archive.path)
+            assert sidecar.read_bytes() == b"sentinel"
+            assert not target.exists()
+
+    async def test_api_restore_disabled_without_calling_service(self, tmp_path: Path) -> None:
+        from fastapi import FastAPI
+        from httpx import ASGITransport, AsyncClient
+
+        from atc.api.routers.backup import router
+
+        app = FastAPI()
+        svc = AsyncMock()
+        app.state.backup_service = svc
+        app.include_router(router, prefix="/api/backup")
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            response = await client.post(
+                "/api/backup/restore", json={"path": str(tmp_path / "x.atcb")}
+            )
+        assert response.status_code == 409
+        svc.restore.assert_not_called()
 
 
 class TestBackupRotation:

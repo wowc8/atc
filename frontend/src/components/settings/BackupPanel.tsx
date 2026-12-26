@@ -32,14 +32,6 @@ interface CreateBackupResponse {
   entry_counts: Record<string, number>;
 }
 
-interface RestoreResponse {
-  ok: boolean;
-  projects_count: number;
-  sessions_count: number;
-  memories_count: number;
-  rebuilt_embeddings: number;
-}
-
 interface AuthUrlResponse {
   url: string;
 }
@@ -68,11 +60,6 @@ export function BackupPanel() {
   const [createResult, setCreateResult] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  const [restorePath, setRestorePath] = useState("");
-  const [restoring, setRestoring] = useState(false);
-  const [restoreResult, setRestoreResult] = useState<string | null>(null);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
-
   const [dropboxAuthUrl, setDropboxAuthUrl] = useState<string | null>(null);
   const [dropboxCode, setDropboxCode] = useState("");
   const [dropboxConnecting, setDropboxConnecting] = useState(false);
@@ -95,7 +82,9 @@ export function BackupPanel() {
       setRecentBackups(logs);
       setLoadError(null);
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : "Failed to load backup status");
+      setLoadError(
+        e instanceof Error ? e.message : "Failed to load backup status",
+      );
     }
   }, []);
 
@@ -111,7 +100,9 @@ export function BackupPanel() {
       const res = await api.post<CreateBackupResponse>("/backup/create", {
         destination: "local",
       });
-      setCreateResult(`Backup saved: ${res.path} (${formatBytes(res.size_bytes)})`);
+      setCreateResult(
+        `Backup saved: ${res.path} (${formatBytes(res.size_bytes)})`,
+      );
       await loadStatus();
     } catch (e) {
       setCreateError(e instanceof Error ? e.message : "Backup failed");
@@ -119,26 +110,6 @@ export function BackupPanel() {
       setCreating(false);
     }
   }, [loadStatus]);
-
-  const handleRestore = useCallback(async () => {
-    if (!restorePath.trim()) return;
-    setRestoring(true);
-    setRestoreResult(null);
-    setRestoreError(null);
-    try {
-      const res = await api.post<RestoreResponse>("/backup/restore", {
-        path: restorePath.trim(),
-      });
-      setRestoreResult(
-        `Restored: ${res.projects_count} projects, ${res.sessions_count} sessions, ` +
-          `${res.memories_count} memories, ${res.rebuilt_embeddings} embeddings rebuilt`,
-      );
-    } catch (e) {
-      setRestoreError(e instanceof Error ? e.message : "Restore failed");
-    } finally {
-      setRestoring(false);
-    }
-  }, [restorePath]);
 
   const handleDropboxAuthUrl = useCallback(async () => {
     setDropboxMsg(null);
@@ -203,10 +174,26 @@ export function BackupPanel() {
   }, [gdriveCode, loadStatus]);
 
   return (
-    <section className="panel settings-page__section" data-testid="backup-section">
+    <section
+      className="panel settings-page__section"
+      data-testid="backup-section"
+    >
       <h2>Backup</h2>
-      <p className="settings-page__description">
-        Full-system .atcb backups include the database and config (secrets excluded).
+      <p className="settings-page__description" data-testid="backup-coverage">
+        .atcb backups contain a complete SQLite database snapshot, including
+        stored context and memories, plus an optional filtered config.yaml for
+        reference. Repositories, context-referenced files, and other external
+        files are not included. Saved paths are not remapped for another
+        computer.
+      </p>
+      <p
+        className="settings-page__description"
+        data-testid="backup-security-warning"
+      >
+        Archives are not encrypted and may contain secrets or other sensitive
+        database content. config.local.yaml is excluded; filtering config.yaml
+        by key name is not guaranteed to remove all secrets. Review before
+        sharing.
       </p>
 
       {loadError && (
@@ -249,7 +236,10 @@ export function BackupPanel() {
           {creating ? "Creating..." : "Create Backup Now"}
         </button>
         {createResult && (
-          <p className="settings-page__description" data-testid="backup-create-result">
+          <p
+            className="settings-page__description"
+            data-testid="backup-create-result"
+          >
             {createResult}
           </p>
         )}
@@ -262,34 +252,26 @@ export function BackupPanel() {
 
       {/* Restore */}
       <div className="backup__action">
-        <h3>Restore from File</h3>
-        <div className="form-group">
-          <input
-            type="text"
-            value={restorePath}
-            onChange={(e) => setRestorePath(e.target.value)}
-            placeholder="/path/to/atc-backup.atcb"
-            data-testid="backup-restore-path"
-          />
-        </div>
+        <h3>Restore</h3>
+        <p
+          id="backup-restore-unavailable"
+          className="settings-page__description"
+          data-testid="backup-restore-unavailable"
+        >
+          Safe portable restore is not available. Live restore is disabled until
+          coordinated shutdown/restart is implemented. Backups do not recreate
+          external files or running sessions on another computer. Offline
+          recovery is limited to a new, unused database path; never overwrite a
+          running database.
+        </p>
         <button
-          className="btn btn--danger"
-          onClick={handleRestore}
-          disabled={restoring || !restorePath.trim()}
+          className="btn"
+          disabled
+          aria-describedby="backup-restore-unavailable"
           data-testid="backup-restore-btn"
         >
-          {restoring ? "Restoring..." : "Restore"}
+          Restore unavailable
         </button>
-        {restoreResult && (
-          <p className="settings-page__description" data-testid="backup-restore-result">
-            {restoreResult}
-          </p>
-        )}
-        {restoreError && (
-          <p className="settings-page__error" data-testid="backup-restore-error">
-            {restoreError}
-          </p>
-        )}
       </div>
 
       {/* Dropbox */}
@@ -431,11 +413,15 @@ export function BackupPanel() {
                 className={`backup__log-entry backup__log-entry--${entry.status}`}
                 data-testid="backup-log-entry"
               >
-                <span className="backup__log-time">{formatDate(entry.created_at)}</span>
+                <span className="backup__log-time">
+                  {formatDate(entry.created_at)}
+                </span>
                 <span className="backup__log-type">{entry.backup_type}</span>
                 <span className="backup__log-status">{entry.status}</span>
                 {entry.size_bytes != null && (
-                  <span className="backup__log-size">{formatBytes(entry.size_bytes)}</span>
+                  <span className="backup__log-size">
+                    {formatBytes(entry.size_bytes)}
+                  </span>
                 )}
                 {entry.path && (
                   <span className="backup__log-path" title={entry.path}>

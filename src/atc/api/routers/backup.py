@@ -16,7 +16,6 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
@@ -226,7 +225,9 @@ async def create_backup(
             folder_id = backup_cfg.gdrive_folder_id or "root"
             await __import__("asyncio").to_thread(gdrive_sync.upload, result.path, folder_id)
             await _log_backup(
-                db, "gdrive", "success",
+                db,
+                "gdrive",
+                "success",
                 path=f"gdrive:{folder_id}/{result.path.name}",
                 size_bytes=result.size_bytes,
             )
@@ -248,40 +249,14 @@ async def restore_backup(
     body: RestoreRequest,
     request: Request,
 ) -> RestoreResponse:
-    """Restore ATC from a .atcb backup file path."""
-    svc = _get_backup_service(request)
-    db = request.app.state.db
-    backup_path = Path(body.path)
-
-    if not backup_path.exists():
-        raise HTTPException(
-            status_code=404,
-            detail=f"Backup file not found: {body.path}",
-        )
-    if not backup_path.suffix == ".atcb":
-        raise HTTPException(
-            status_code=400,
-            detail="Only .atcb files are supported for restore",
-        )
-
-    try:
-        result = await svc.restore(backup_path)
-    except ValueError as exc:
-        await _log_backup(db, "local", "failed", path=body.path, error=str(exc))
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        await _log_backup(db, "local", "failed", path=body.path, error=str(exc))
-        logger.exception("Restore failed")
-        raise HTTPException(status_code=500, detail=f"Restore failed: {exc}") from exc
-
-    await _log_backup(db, "local", "success", path=body.path)
-
-    return RestoreResponse(
-        ok=True,
-        projects_count=result.projects_count,
-        sessions_count=result.sessions_count,
-        memories_count=result.memories_count,
-        rebuilt_embeddings=result.rebuilt_embeddings,
+    """Fail closed: the running app cannot safely replace its open database."""
+    raise HTTPException(
+        status_code=409,
+        detail=(
+            "Live restore is disabled: coordinated shutdown/restart is not implemented. "
+            "Do not overwrite the running database. Offline recovery requires a new, "
+            "unused database path; see docs/design_logs/026-backup-safety.md."
+        ),
     )
 
 
