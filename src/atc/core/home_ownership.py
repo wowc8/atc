@@ -55,33 +55,66 @@ class HomeLease:
     @classmethod
     def inherited_replacement(cls, home: Path, fd: int, generation: int) -> HomeLease:
         """Adopt native-retained canonical description; never reopen/unlock."""
-        import json
-
         lease = cls.__new__(cls)
         lease.home = home.resolve(strict=True)
-        path = lease.home.parent / (".atc-backend-" + lease.home.name + ".lock")
-        actual, expected = os.fstat(fd), path.stat(follow_symlinks=False)
-        if (
-            not stat.S_ISREG(actual.st_mode)
-            or actual.st_nlink != 1
-            or (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)
-        ):
-            raise ValueError("replacement_lease_mismatch")
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        record = json.loads((lease.home / ".atc/maintenance-intent.json").read_bytes())
-        if record.get("purpose") != "signed_update" or generation not in (
-            record.get("candidate_generation"),
-            record.get("rollback_generation"),
-        ):
-            raise ValueError("replacement_intent_mismatch")
+        lease.fd = fd
+        lease.replacement = True
+        lease.native_generation = generation
+        lease.validate_replacement()
         lease.fd = os.dup(fd)
         os.close(fd)
         os.set_inheritable(lease.fd, False)
         lease.generation = str(uuid4())
         lease.instance_id = str(uuid5(NAMESPACE_URL, lease.home.as_uri()))
         lease.ready = False
-        lease.replacement = True
         return lease
+
+    def validate_replacement(self) -> None:
+        """Recheck exact canonical descriptor and intent before config/resources."""
+        import json
+
+        if not getattr(self, "replacement", False) or self.fd < 0:
+            raise ValueError("replacement_lease_mismatch")
+        path = self.home.parent / (".atc-backend-" + self.home.name + ".lock")
+        actual, expected = os.fstat(self.fd), path.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISREG(actual.st_mode)
+            or actual.st_nlink != 1
+            or (actual.st_dev, actual.st_ino) != (expected.st_dev, expected.st_ino)
+        ):
+            raise ValueError("replacement_lease_mismatch")
+        # Environment plus a freshly opened FD is not retained inheritance.
+        probe = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
+        try:
+            try:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                pass
+            else:
+                raise ValueError("replacement_lease_not_retained")
+        finally:
+            os.close(probe)
+        fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        parent = self.home / ".atc"
+        marker = parent / "maintenance-intent.json"
+        if parent.is_symlink() or marker.is_symlink() or not marker.is_file():
+            raise ValueError("replacement_intent_mismatch")
+        if marker.stat().st_size > 4096 or os.path.lexists(
+            parent / "maintenance-intent.cleanup-pending"
+        ):
+            raise ValueError("replacement_intent_mismatch")
+        record = json.loads(marker.read_bytes())
+        if (
+            not isinstance(record, dict)
+            or record.get("purpose") != "signed_update"
+            or type(self.native_generation) is not int
+            or self.native_generation <= 0
+            or not any(
+                type(record.get(key)) is int and record[key] == self.native_generation
+                for key in ("candidate_generation", "rollback_generation")
+            )
+        ):
+            raise ValueError("replacement_intent_mismatch")
 
     def close(self) -> None:
         self.ready = False

@@ -126,10 +126,21 @@ def test_absent_marker_ordinary_startup_and_native_bootstrap(homes, monkeypatch)
 def test_sidecar_normal_dispatch_preserves_gate_and_owned_main(homes, monkeypatch):
     calls = []
     monkeypatch.setattr(sys, "argv", ["atc-backend"])
-    monkeypatch.setattr(review, "review_home", lambda: calls.append("review"))
-    monkeypatch.setattr(app_module, "main", lambda: calls.append("owned-main"))
-    runpy.run_module("atc.server_main", run_name="__main__")
-    assert calls == ["review", "owned-main"]
+    original = review.review_home
+
+    def checked_review(**kwargs):
+        calls.append("review")
+        return original(**kwargs)
+
+    def checked_settings(home):
+        calls.append("settings")
+        raise RuntimeError("construction-only stop")
+
+    monkeypatch.setattr(review, "review_home", checked_review)
+    monkeypatch.setattr(app_module, "load_settings", checked_settings)
+    with pytest.raises(RuntimeError, match="construction-only stop"):
+        runpy.run_module("atc.server_main", run_name="__main__")
+    assert calls == ["review", "review", "settings"]
 
 
 def test_sidecar_worker_dispatch_remains_restricted(homes, monkeypatch):

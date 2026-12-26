@@ -47,10 +47,8 @@ if __name__ == "__main__":
 
         del sys.argv[1]
     else:
-        from atc.backup.review import review_home
-
-        # Inherited owner env never bypasses unresolved normal-startup intent.
-        review_home()
+        # The factory authenticates inherited replacement admission before any
+        # settings/resources; ordinary startup still refuses unresolved intent.
         from atc.api.app import main
 
     main()

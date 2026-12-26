@@ -54,6 +54,16 @@ contracts, not backend/session lifecycle changes. See
 
 ## Normal updater replacement — recovered draft, not enabled
 
+Ordinary Python/CLI/frozen startup still rejects unresolved native-home and
+runtime-home maintenance intent before configuration/resources. A restricted
+replacement factory path first validates the inherited canonical lease descriptor,
+already-retained exclusive flock and exact signed-update candidate/rollback native
+generation. Only that validated lease admits its own home marker; unrelated HOME
+intent, review/staging homes and cleanup-pending blockers remain refused. The
+validated lease is explicitly passed through repeated pre-resource checks, never
+inferred from owner environment alone. Intent is not removed or rewritten, and
+the replacement remains fenced through the existing private activation protocol.
+
 The `sol/normal-runtime-handoff` draft extends the private native adapter with a
 selected normal-server command and shared desktop runtime ledger. Signed-update
 candidates inherit a duplicate of the retained canonical home lease, start with
