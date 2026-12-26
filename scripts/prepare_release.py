@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Bind desktop package metadata and GitHub channel classification to a SemVer tag.
+"""Bind desktop package version and signed updater channel to a SemVer tag.
 
-Does not enable updater artifacts, access signing credentials, or publish releases.
+Does not access signing credentials or publish releases.
 """
+
 from __future__ import annotations
 
 import json
@@ -30,7 +31,18 @@ def release_metadata(tag: str) -> tuple[str, bool]:
 def main() -> None:
     version, prerelease = release_metadata(os.environ["GITHUB_REF_NAME"])
     root = Path(__file__).resolve().parents[1]
-    (root / ".generated-release-config.json").write_text(json.dumps({"version": version}) + "\n")
+    feed_channel = "prerelease" if prerelease else "stable"
+    override = {
+        "version": version,
+        "plugins": {
+            "updater": {
+                "endpoints": [
+                    f"https://raw.githubusercontent.com/wowc8/atc/updater-feed/{feed_channel}.json"
+                ]
+            }
+        },
+    }
+    (root / ".generated-release-config.json").write_text(json.dumps(override) + "\n")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         output.write(f"prerelease={str(prerelease).lower()}\n")
 

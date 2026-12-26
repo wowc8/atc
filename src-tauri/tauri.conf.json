@@ -21,8 +21,8 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
-      "endpoints": [],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDYyODc4RTQwN0Y1NjFENzUKUldSMUhWWi9RSTZIWWtMRkhhU05ZTzBtRHVZdnBlc25xUW9ab1VPZTNMRHFwNmxNUW9MWlVmbXYK",
+      "endpoints": ["https://raw.githubusercontent.com/wowc8/atc/updater-feed/stable.json"],
       "requireSignedVersion": true
     }
   },
@@ -33,7 +33,7 @@
       "hardenedRuntime": true,
       "entitlements": "entitlements.plist"
     },
-    "createUpdaterArtifacts": false,
+    "createUpdaterArtifacts": true,
     "externalBin": ["binaries/atc-server"],
     "icon": [
       "icons/32x32.png",

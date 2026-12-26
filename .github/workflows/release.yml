@@ -16,10 +16,10 @@ jobs:
         include:
           # PyInstaller builds native sidecars, so runner and Rust architectures must match.
           - platform: macos-15
-            args: "--target aarch64-apple-darwin --bundles dmg"
+            args: "--target aarch64-apple-darwin --bundles app,dmg"
             rust_target: aarch64-apple-darwin
           - platform: macos-15-intel
-            args: "--target x86_64-apple-darwin --bundles dmg"
+            args: "--target x86_64-apple-darwin --bundles app,dmg"
             rust_target: x86_64-apple-darwin
           - platform: ubuntu-22.04
             args: "--bundles deb,appimage"
@@ -74,12 +74,24 @@ jobs:
         id: release_metadata
         run: python3 scripts/prepare_release.py
 
+      - name: Require dedicated updater signing secrets
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          python3 -c 'import os; assert all(os.environ.get(k, "").strip() for k in ("TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD")), "Dedicated updater signing secrets required"'
+
+      - name: Install public signature verifier
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install minisign; else sudo apt-get install -y minisign; fi
+
       - name: Build Tauri app
-        # Preparation validates SemVer and generates a version-only config override.
-        # Apple signing is unchanged; updater artifacts remain disabled until provisioned.
+        # Signed candidate artifacts only. Publication/installation is a separate acceptance gate.
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           # Values stay in the environment, never interpolated into shell commands.
           # The hook requires all five on macOS; Linux uses the existing build path.
           APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
@@ -94,10 +106,37 @@ jobs:
           tagName: ${{ github.ref_name }}
           releaseName: "ATC ${{ github.ref_name }}"
           releaseBody: "Release candidate build."
-          releaseDraft: false
+          releaseDraft: true
+          includeUpdaterJson: false
+          assetNamePattern: 'ATC_[version]_[platform]_[arch][ext]'
           prerelease: ${{ steps.release_metadata.outputs.prerelease == 'true' }}
           args: ${{ matrix.args }} --config ${{ github.workspace }}/.generated-release-config.json -- --locked
+
+      - name: Gate actual updater app signature, ticket, version and native architecture
+        if: runner.os == 'macOS'
+        run: python3 scripts/verify_updater_payload.py --target "${{ matrix.rust_target }}"
 
       - name: Remove temporary notarization key (including failed or cancelled builds)
         if: always() && runner.os == 'macOS'
         run: python3 scripts/release_build.py --cleanup
+
+  updater-manifest:
+    # Never publish a partial matrix or let concurrent architecture jobs overwrite JSON.
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Verify uploaded candidates and attach complete manifest to draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          mkdir updater-assets
+          gh release download "$RELEASE_TAG" --repo wowc8/atc --dir updater-assets --pattern '*.app.tar.gz*' --pattern '*.AppImage*'
+          gh release view "$RELEASE_TAG" --repo wowc8/atc --json tagName,publishedAt,body,isDraft,isPrerelease > release-metadata.json
+          python3 scripts/updater_feed.py --tag "$RELEASE_TAG" --assets updater-assets --release release-metadata.json --output updater-candidate.json
+          gh release upload "$RELEASE_TAG" updater-candidate.json --repo wowc8/atc

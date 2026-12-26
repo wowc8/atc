@@ -1,0 +1,74 @@
+name: Publish accepted updater feed
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Already-public signed release tag; never builds or publishes a release'
+        required: true
+        type: string
+      acceptance_commit:
+        description: 'Exact 40-character tag commit after integrated lifecycle/native acceptance'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: updater-feed-publication
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    # Configure required independent reviewers for this environment before first use.
+    environment: updater-publication
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Validate exact accepted source and already-public release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          ACCEPTANCE_COMMIT: ${{ inputs.acceptance_commit }}
+        run: |
+          python3 -c 'import os,re,sys; sys.path.insert(0,"scripts"); from prepare_release import release_metadata; release_metadata(os.environ["RELEASE_TAG"]); assert re.fullmatch("[0-9a-f]{40}", os.environ["ACCEPTANCE_COMMIT"]), "Exact acceptance SHA required"'
+          test "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" = "$ACCEPTANCE_COMMIT"
+          git merge-base --is-ancestor "$ACCEPTANCE_COMMIT" HEAD
+          gh release view "$RELEASE_TAG" --repo wowc8/atc --json tagName,publishedAt,body,isDraft,isPrerelease > release-metadata.json
+          python3 -c 'import json; r=json.load(open("release-metadata.json")); assert not r["isDraft"] and r["publishedAt"], "Draft release publication denied"'
+          gh run list --repo wowc8/atc --workflow release.yml --commit "$ACCEPTANCE_COMMIT" --status success --json headSha,event > release-runs.json
+          python3 -c 'import json; assert any(r["event"] == "push" for r in json.load(open("release-runs.json"))), "Successful release matrix required"'
+          mkdir updater-assets
+          gh release download "$RELEASE_TAG" --repo wowc8/atc --dir updater-assets --pattern '*.app.tar.gz*' --pattern '*.AppImage*' --pattern updater-candidate.json
+      - name: Advance channels atomically without SemVer regression
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          # git ls-remote exit 2 alone means an uninitialized feed, not a network failure.
+          status=0
+          git ls-remote --exit-code --heads origin updater-feed > feed-ref.txt || status=$?
+          if [ "$status" = 0 ]; then
+            git fetch origin updater-feed
+            git worktree add --detach feed-publication FETCH_HEAD
+          elif [ "$status" = 2 ]; then
+            git worktree add --detach feed-publication HEAD
+            git -C feed-publication checkout --orphan updater-feed
+            git -C feed-publication rm -rf .
+          else
+            exit "$status"
+          fi
+          python3 scripts/updater_feed.py --tag "$RELEASE_TAG" --assets updater-assets --release release-metadata.json --output accepted-updater.json --channels feed-publication
+          git -C feed-publication add --all
+          if ! git -C feed-publication diff --cached --quiet; then
+            git -C feed-publication -c user.name=github-actions\[bot\] -c user.email=41898282+github-actions\[bot\]@users.noreply.github.com commit -m "Publish accepted updater $RELEASE_TAG"
+            # Ordinary fast-forward push only: concurrent/unexpected writers fail, never overwrite.
+            git -C feed-publication push origin HEAD:refs/heads/updater-feed
+          fi
