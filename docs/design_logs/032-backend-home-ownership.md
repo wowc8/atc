@@ -20,8 +20,20 @@ Review health retains its existing marker identity and boot ID; readiness descri
 the process lease separately. Review runtime remains disabled and mutation routes
 and WebSocket handshakes remain denied.
 
-Normal settings load from the owned home. Database paths resolve under that home;
-external DB paths are rejected so a different home cannot claim the same DB.
+Normal settings load from the owned home. After canonicalization, a database's
+parent must equal the canonical owned home, not merely be contained in it. Thus
+every admitted canonical DB has exactly one possible home lock. This also prevents
+an ancestor normal backend from writing a descendant review home's `atc.db`.
+Admission fails before normal app/resource construction, regardless of owner order.
+
+Custom filenames and relative or absolute paths resolving directly in the home
+remain supported. Nested DB paths (including symlink aliases into a child) and
+external paths are now deliberately rejected: the former containment rule allowed
+two nested homes to own one DB. For a nested database, stop the backend and configure
+its containing directory as ATC_HOME with settings there; do not relocate live DBs
+or bypass review/staging markers. Review remains fixed to its home's regular
+`atc.db`, with no lock or sidecar writes inside the review home. This is a safe
+confinement boundary, not an arbitrary-path database lock registry.
 
 ## Limitations and missing acceptance gates
 

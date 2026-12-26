@@ -348,9 +348,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                             ts.id,
                             ts.tmux_pane,
                         )
-                        await db_ops.update_session_status(
-                            db, ts.id, "disconnected"
-                        )
+                        await db_ops.update_session_status(db, ts.id, "disconnected")
                         continue
 
                     tower_controller._current_project_id = proj.id
@@ -448,6 +446,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             # project_id=None produces a "● Managing" header with no context,
             # which is confusing and blocks first-run UX.
             from atc.state import db as db_ops
+
             user_projects = await db_ops.list_projects(db, include_system=False)
             if not user_projects:
                 logger.info(
@@ -458,9 +457,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
             logger.info("Tower is idle with no session — auto-starting session")
             await tower_controller.start_session()
-            logger.info(
-                "Tower auto-started: session=%s", tower_controller._current_session_id
-            )
+            logger.info("Tower auto-started: session=%s", tower_controller._current_session_id)
         except Exception:
             logger.exception("Tower auto-start failed — Tower will start in idle state")
 
@@ -626,7 +623,7 @@ def _resolve_claude_binary(settings: Settings) -> None:
     for candidate in candidates:
         if _Path(candidate).is_file():
             # Reconstruct the full command with the resolved binary path
-            rest = current_cmd[len(binary_name):].strip()
+            rest = current_cmd[len(binary_name) :].strip()
             new_cmd = candidate if not rest else f"{candidate} {rest}"
             logger.warning(
                 "claude binary not found in PATH; resolved to %s — updating settings",
@@ -670,8 +667,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings = load_settings(lease.home)
         db_path = Path(settings.database.path)
         db_path = (lease.home / db_path).resolve()
-        if not db_path.is_relative_to(lease.home):
-            raise ValueError("Database must be inside the owned backend home")
+        # A canonical DB directory has exactly one home lease. Containment alone
+        # lets ancestor and descendant homes independently admit the same DB,
+        # including a writer to an immutable recovery-review database.
+        if db_path.parent != lease.home:
+            raise ValueError("Database must be directly inside the owned backend home")
         settings = settings.model_copy(deep=True)
         settings.database.path = str(db_path)
         return own_app(_create_app(settings), lease, mode="normal")
@@ -716,6 +716,7 @@ def _create_app(settings: Settings | None = None) -> FastAPI:
     # agent deploy helpers (deploy.py) and any child processes can discover it
     # dynamically instead of guessing from a hardcoded default.
     import os as _os
+
     _api_url = f"http://{settings.server.host}:{settings.server.port}"
     _os.environ.setdefault("ATC_API_URL", _api_url)
 
