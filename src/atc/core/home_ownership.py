@@ -34,6 +34,19 @@ class HomeLease:
         except BaseException:
             os.close(self.fd)
             raise
+        try:
+            # Same fixed marker as native startup. Any entry is unresolved;
+            # never parse/adopt/repair it, including dangling links and directories.
+            try:
+                (self.home / ".atc" / "maintenance-intent.json").lstat()
+            except FileNotFoundError:
+                pass
+            else:
+                raise ValueError("maintenance_intent_unresolved")
+        except BaseException:
+            os.close(self.fd)
+            self.fd = -1
+            raise
         self.generation = str(uuid4())
         self.instance_id = str(uuid5(NAMESPACE_URL, self.home.as_uri()))
         self.ready = False
@@ -52,6 +65,14 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
     resources may still own DB handles. Never infer shutdown from a failed health check.
     """
     original = app.router.lifespan_context
+    gate = getattr(app.state, "maintenance", None)
+    if gate is not None:
+        if mode != "normal" or gate.inflight or gate.fenced:
+            raise ValueError("maintenance_ownership_binding_invalid")
+        # Bind the already-installed authoritative gate before any resource or
+        # owned-channel start. Do not create a parallel admission owner.
+        gate.instance_id = lease.instance_id
+        gate.generation = lease.generation
 
     @asynccontextmanager
     async def owned_lifespan(app: FastAPI) -> Any:
@@ -62,6 +83,8 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
                     yield
                 finally:
                     lease.ready = False
+                    if gate is not None:
+                        gate.fence(lease.instance_id, lease.generation)
         except ValueError:
             # Review validation closes its read-only connection before raising.
             # Cancellation and arbitrary runtime failures still retain ownership.

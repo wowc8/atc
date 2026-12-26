@@ -357,6 +357,13 @@ page remain active. Provider context/output token limits are unrelated and remai
 
 ## Startup Sequence
 
+The integrated ownership/maintenance composition binds the existing admission
+and private owned-child channel to the canonical home lease's exact identity and
+generation. Readiness is revoked before shutdown and the lease remains held until
+resource closure. Normal/review HomeLease startup refuses unresolved native intent
+before configuration. This does not authorize checkpoint, paused restart or
+activation; see [operational integration decision](design_logs/033-operational-ownership-integration.md).
+
 Before normal settings or startup, a persistent review-home marker selects a
 separate restricted read-only app. Malformed markers and non-exact database schemas
 fail closed; no normal runtime routers, WebSockets, migrations, cleanup or agents

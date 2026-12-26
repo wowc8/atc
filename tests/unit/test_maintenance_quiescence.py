@@ -285,7 +285,14 @@ async def test_normal_lifecycle_real_channel_dispatch(monkeypatch, mode, expecte
                 )
                 yield
 
-        app = install(FastAPI(lifespan=resources))
+        from pathlib import Path
+
+        from atc.core.home_ownership import HomeLease, own_app
+
+        lease = HomeLease(Path(directory))
+        app = own_app(install(FastAPI(lifespan=resources)), lease, mode="normal")
+        assert app.state.maintenance.generation == lease.generation
+        assert app.state.maintenance.instance_id == lease.instance_id
         error = None
         writer = None
         try:
