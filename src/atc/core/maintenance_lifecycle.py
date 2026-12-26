@@ -3,6 +3,7 @@
 This is deliberately independent of home leasing: no shutdown, activation or DB
 exclusivity is inferred from an idle admission report. Review apps never install it.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +16,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from fastapi import FastAPI  # noqa: TC002 -- public lifecycle annotation
 
 from atc.core import maintenance, owned_transport
+from atc.runtime.quiescence import inspect_retained_runtime
 
 
 def install(app: FastAPI) -> FastAPI:
@@ -22,7 +24,11 @@ def install(app: FastAPI) -> FastAPI:
     if hasattr(app.state, "maintenance"):
         raise RuntimeError("maintenance_already_installed")
     home = Path(os.environ.get("ATC_HOME", os.getcwd())).resolve()
-    gate = maintenance.Admission(str(uuid5(NAMESPACE_URL, home.as_uri())), str(uuid4()))
+    gate = maintenance.Admission(
+        str(uuid5(NAMESPACE_URL, home.as_uri())),
+        str(uuid4()),
+        quiescence_check=inspect_retained_runtime,
+    )
     app.state.maintenance = gate
     app.add_middleware(maintenance.AdmissionMiddleware, gate=gate)
     original = app.router.lifespan_context
