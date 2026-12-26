@@ -16,6 +16,7 @@ pub struct NativeAdapter {
     identity: Option<(String, String)>,
     fenced: bool,
     journal: Option<std::path::PathBuf>,
+    checkpoint_sources: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +47,7 @@ impl NativeAdapter {
             identity: None,
             fenced: false,
             journal: None,
+            checkpoint_sources: None,
         })
     }
 
@@ -72,6 +74,20 @@ impl NativeAdapter {
         let mut adapter = Self::provision_journaled(current, path)?;
         adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
         Ok(adapter)
+    }
+
+    /// Trusted native paths only; not an IPC or caller-provided install surface.
+    /// Single-file sidecar payloads only: app bundles require a separate checkpoint.
+    pub fn bind_checkpoint_sources(
+        &mut self,
+        payload: std::path::PathBuf,
+        config: std::path::PathBuf,
+    ) -> Result<(), &'static str> {
+        if self.checkpoint_sources.is_some() || !payload.is_absolute() || !config.is_absolute() {
+            return Err("maintenance_checkpoint_sources_invalid");
+        }
+        self.checkpoint_sources = Some((payload, config));
+        Ok(())
     }
 
     pub fn owned_path(&self) -> Option<String> {
@@ -267,15 +283,60 @@ impl Backend for NativeAdapter {
         if self.status(&body)? != Work::Idle {
             return Err("maintenance_checkpoint_not_idle");
         }
-        // Shell group kill/direct-child wait still cannot prove escaped DB-user
-        // closure. Keep ownership and the durable intent, do not signal anyone.
-        Err("owned_tree_exit_wait_unavailable")
+        let expected_home = self
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_journal_unavailable")?
+            .canonicalize()
+            .map_err(|_| "maintenance_home_invalid")?;
+        let body = self.owned_request("shutdown")?;
+        if self.status(&body)? != Work::Idle {
+            return Err("maintenance_shutdown_not_idle");
+        }
+        let reply: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|_| "maintenance_response_invalid")?;
+        if reply["shutdown_requested"] != true {
+            return Err("maintenance_shutdown_refused");
+        }
+        let home = std::path::Path::new(
+            reply["canonical_home"]
+                .as_str()
+                .ok_or("maintenance_home_missing")?,
+        );
+        if expected_home != home {
+            return Err("maintenance_home_mismatch");
+        }
+        let device = reply["lock_device"]
+            .as_u64()
+            .ok_or("maintenance_lock_invalid")?;
+        let inode = reply["lock_inode"]
+            .as_u64()
+            .ok_or("maintenance_lock_invalid")?;
+        self.owned
+            .as_mut()
+            .ok_or("maintenance_owned_transport_unavailable")?
+            .receive_lease(home, device, inode)
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
-        Err("native_home_lease_unavailable")
+        self.owned
+            .as_ref()
+            .ok_or("native_home_lease_unavailable")?
+            .validate_retained_lease()
     }
-    fn checkpoint(&mut self, _: Purpose) -> Result<(), &'static str> {
-        Err("durable_checkpoint_unavailable")
+    fn checkpoint(&mut self, purpose: Purpose) -> Result<(), &'static str> {
+        self.acquire_home_lease()?;
+        let parent = self
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_journal_unavailable")?;
+        let (payload, config) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        payload_checkpoint::save(parent, self.current, purpose, payload, config)
     }
     fn start_paused(&mut self, _: Generation) -> Result<(), &'static str> {
         Err("paused_startup_unavailable")
@@ -293,6 +354,9 @@ impl Backend for NativeAdapter {
         Err("durable_handoff_unavailable")
     }
 }
+
+#[path = "payload_checkpoint.rs"]
+mod payload_checkpoint;
 
 #[cfg(test)]
 #[path = "owned_transport_tests.rs"]

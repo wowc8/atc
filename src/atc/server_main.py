@@ -38,8 +38,9 @@ current_path = os.environ.get("PATH", "")
 extra = ":".join(p for p in expanded if p not in current_path)
 os.environ["PATH"] = extra + (":" + current_path if current_path else "")
 
-import uvicorn  # noqa: E402
-
 if __name__ == "__main__":
     multiprocessing.freeze_support()
-    uvicorn.run("atc.api.app:create_app", factory=True, host="127.0.0.1", port=8420, log_level="info")
+    from atc.api.app import create_app
+    from atc.core.maintenance_shutdown import run
+
+    run(create_app(), host="127.0.0.1", port=8420, log_level="info")
