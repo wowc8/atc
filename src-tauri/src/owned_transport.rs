@@ -292,6 +292,13 @@ impl OwnedTransport {
             return Err("maintenance_channel_closed");
         }
         let result = self.exchange_inner(request);
+        // No peer accepted means no frame was sent and no late reply exists.
+        // Preserve the same private listener for retry during slow child startup.
+        // Once a stream exists, every error remains permanently fail-closed.
+        #[cfg(unix)]
+        if result == Err("maintenance_transport_timeout") && self.stream.is_none() {
+            return result;
+        }
         // Never reuse a timed-out stream: a late reply could bind another request.
         if result.is_err() {
             self.failed = true;

@@ -1,0 +1,30 @@
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:149:19
+    |
+ 49 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+149 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.01s
+     Running unittests lib.rs (/tmp/sol-supervisor-exact-head-target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 3 tests
+test native_adapter::transaction_finish_tests::actual_execute_success_and_stopped_candidate_rollback ... /private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-98933-true-true/Fixture.app: replacing existing signature
+/private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-98933-true-true/Fixture.app: replacing existing signature
+ok
+test native_adapter::transaction_finish_tests::checkpoint_corruption_refuses_before_first_restore_write ... ok
+test native_adapter::transaction_finish_tests::signed_update_cannot_complete_as_restricted_restore_review ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 58 filtered out; finished in 22.22s
+

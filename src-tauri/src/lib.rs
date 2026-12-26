@@ -3,6 +3,7 @@
 mod confirmed_maintenance;
 #[cfg(unix)]
 mod review_activation;
+mod signed_update;
 
 #[cfg(unix)]
 #[tauri::command]
@@ -75,20 +76,24 @@ async fn maintenance_confirmed(
 }
 pub mod maintenance_journal;
 pub mod native_adapter;
+pub mod owned_child;
 pub mod owned_transport;
 pub mod process_group;
 
 use maintenance::OwnedBackend;
 use std::{fs::OpenOptions, io::Write, path::PathBuf, sync::Mutex};
 use tauri::Manager;
-use tauri_plugin_shell::{process::CommandChild, process::CommandEvent, ShellExt};
+use tauri_plugin_shell::ShellExt;
+type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;
 
 #[derive(Default)]
 struct BackendState {
     error: Mutex<Option<String>>,
+    quit_busy: std::sync::atomic::AtomicBool,
+    quit_approved: std::sync::atomic::AtomicBool,
     #[cfg(unix)]
     review: Mutex<Option<review_activation::ReviewSession>>,
-    child: Mutex<OwnedBackend<CommandChild>>,
+    child: Mutex<OwnedBackend<ManagedChild>>,
     // Private trusted adapter only; no maintenance/install IPC is registered.
     maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
 }
@@ -132,7 +137,7 @@ fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
     let version = app.package_info().version.to_string();
     UpdaterAvailability {
         available: false,
-        reason: "In-app updates are unavailable in this build. Signed update delivery is not configured.",
+        reason: "Signed update preparation is available; installation awaits signed-fixture and installed-app lifecycle acceptance.",
         channel: release_channel(&version),
         version,
     }
@@ -143,9 +148,13 @@ pub fn run() {
     let app =
         tauri::Builder::default()
             .manage(BackendState::default())
+            .manage(signed_update::Candidates::default())
             .invoke_handler(tauri::generate_handler![
                 backend_startup_error,
                 updater_availability,
+                signed_update::updater_prepare,
+                signed_update::updater_cancel,
+                signed_update::updater_install_confirmed,
                 maintenance_confirmed,
                 recovery_review_open,
                 recovery_review_close
@@ -244,7 +253,18 @@ pub fn run() {
                             .env("ATC_MAINTENANCE_TOKEN", "")
                             .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
                             .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());
-                        let (mut rx, child) = match command.spawn() {
+                        let mut command: std::process::Command = command.into();
+                        #[cfg(unix)]
+                        {
+                            use std::os::unix::process::CommandExt;
+                            command.process_group(0);
+                        }
+                        command
+                            .stdout(std::process::Stdio::piped())
+                            .stderr(std::process::Stdio::piped());
+                        // All fallible log cloning happens before a child exists.
+                        let outputs = [log.try_clone()?, log.try_clone()?];
+                        let mut child = match command.spawn() {
                             Ok(spawned) => spawned,
                             Err(error) => {
                                 let _ = app
@@ -259,58 +279,92 @@ pub fn run() {
                         // Capture only the actual native spawn result. A fast-exited
                         // leader or unsupported platform keeps ordinary cleanup, but
                         // cannot satisfy the later group-exit prerequisite.
-                        let group = process_group::OwnedProcessGroup::capture(child.pid()).ok();
+                        let group = process_group::OwnedProcessGroup::capture(child.id()).ok();
+                        // Drain pipes without giving a background thread wait/reap authority.
+                        for (pipe, mut output) in [
+                            child
+                                .stdout
+                                .take()
+                                .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+                            child
+                                .stderr
+                                .take()
+                                .map(|p| Box::new(p) as Box<dyn std::io::Read + Send>),
+                        ]
+                        .into_iter()
+                        .flatten()
+                        .zip(outputs)
+                        {
+                            let handle = app.handle().clone();
+                            std::thread::spawn(move || {
+                                let mut pipe = pipe;
+                                if let Err(error) = std::io::copy(&mut pipe, &mut output) {
+                                    let state = handle.state::<BackendState>();
+                                    // Pipe readers never wait/reap or affect signal authority.
+                                    // Keep the generation guard through publication so a stale
+                                    // drain cannot overwrite a replacement's error state.
+                                    let owner = state.child.lock().unwrap();
+                                    if owner.owns(generation) {
+                                        *state.error.lock().unwrap() = Some(format!(
+                                            "Owned backend generation {} log drain failed: {error}",
+                                            generation.0
+                                        ));
+                                    }
+                                }
+                            });
+                        }
+                        let child =
+                            std::sync::Arc::new(Mutex::new(owned_child::OwnedChild::new(child)));
                         let attachment = {
                             let state = app.state::<BackendState>();
                             let mut owner = state.child.lock().unwrap();
                             match group {
-                                Some(group) => owner.attach_process_group(generation, child, group),
-                                None => owner.attach(generation, child),
+                                Some(group) => {
+                                    owner.attach_process_group(generation, child.clone(), group)
+                                }
+                                None => owner.attach(generation, child.clone()),
                             }
                         };
                         if let Err(child) = attachment {
                             // Never overwrite an owned handle, even on a rejected attach.
-                            let _ = child.kill();
+                            let _ = child
+                                .lock()
+                                .unwrap()
+                                .terminate(std::time::Duration::from_secs(2));
                             return Err(std::io::Error::other(
                                 "Backend ownership changed during spawn",
                             )
                             .into());
                         }
+                        // Binding cannot strand a raw child: the desktop ledger already owns it.
+                        adapter
+                            .bind_managed_child(child.clone())
+                            .map_err(std::io::Error::other)?;
                         *app.state::<BackendState>().maintenance.lock().unwrap() = Some(adapter);
-                        let handle = app.handle().clone();
-                        tauri::async_runtime::spawn(async move {
-                            while let Some(event) = rx.recv().await {
-                                let failure = match event {
-                                    CommandEvent::Stdout(bytes) | CommandEvent::Stderr(bytes) => {
-                                        // Drain both pipes continuously; never discard the receiver.
-                                        let _ = log.write_all(&bytes);
-                                        let _ = log.write_all(b"\n");
-                                        None
-                                    }
-                                    CommandEvent::Error(error) => {
-                                        Some(format!("Backend process error: {error}"))
-                                    }
-                                    CommandEvent::Terminated(status) => Some(format!(
-                                        "Backend exited (code {:?}, signal {:?})",
-                                        status.code, status.signal
-                                    )),
-                                    _ => None,
-                                };
-                                if let Some(failure) = failure {
-                                    let _ = writeln!(log, "{failure}");
-                                    let state = handle.state::<BackendState>();
-                                    let owned = state.child.lock().unwrap();
-                                    // Old receivers cannot poison a newer generation.
-                                    if owned.owns(generation) {
-                                        // Retain the handle for app-exit group cleanup:
-                                        // bootloader termination alone does not prove
-                                        // that all descendants/DB users have exited.
-                                        *state.error.lock().unwrap() =
-                                            Some(format!("{failure}. See {}", log_path.display()));
+                        #[cfg(unix)]
+                        {
+                            let handle = app.handle().clone();
+                            std::thread::spawn(move || loop {
+                                std::thread::sleep(std::time::Duration::from_millis(250));
+                                let state = handle.state::<BackendState>();
+                                // Serialize observations with maintenance/quit, without reaping.
+                                let Ok(adapter) = state.maintenance.try_lock() else { continue };
+                                if adapter.as_ref().is_some_and(|a| !a.runtime_observation_expected()) { break; }
+                                if state.quit_approved.load(std::sync::atomic::Ordering::SeqCst)
+                                    || !state.child.lock().unwrap().owns(generation) { break; }
+                                match child.lock().unwrap().exited_without_reaping() {
+                                    Ok(false) => continue,
+                                    outcome => {
+                                        let durable = adapter.as_ref().ok_or("maintenance_owner_missing")
+                                            .and_then(|a| a.report_runtime_death());
+                                        *state.error.lock().unwrap() = Some(format!(
+                                            "Owned backend generation {} ended unexpectedly: {:?}; durable recovery blocker: {:?}",
+                                            generation.0, outcome, durable));
+                                        break;
                                     }
                                 }
-                            }
-                        });
+                            });
+                        }
                         Ok(())
                     };
                     if let Err(error) = start() {
@@ -323,11 +377,40 @@ pub fn run() {
             .build(tauri::generate_context!())
             .expect("error while building tauri application");
     app.run(|handle, event| {
-        if let tauri::RunEvent::Exit = event {
-            // Kill only the child owned by this app, never an existing listener.
-            if let Some(child) = handle.state::<BackendState>().child.lock().unwrap().take() {
-                let _ = child.kill();
+        if let tauri::RunEvent::ExitRequested { api, .. } = event {
+            use std::sync::atomic::Ordering;
+            let state = handle.state::<BackendState>();
+            if state.quit_approved.load(Ordering::SeqCst) {
+                return;
             }
+            api.prevent_exit();
+            if state.quit_busy.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let handle = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let state = handle.state::<BackendState>();
+                // No take/drop on refusal: exact child, adapter and lease stay owned.
+                let result = (|| {
+                    if state.review.lock().map_err(|_| "review_busy")?.is_some() {
+                        return Err("close_recovery_review_before_quit");
+                    }
+                    let mut adapter = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+                    if let Some(adapter) = adapter.as_mut() {
+                        adapter.graceful_quit()?;
+                    }
+                    state.quit_approved.store(true, Ordering::SeqCst);
+                    Ok::<(), &'static str>(())
+                })();
+                match result {
+                    Ok(()) => handle.exit(0),
+                    Err(reason) => {
+                        *state.error.lock().unwrap() =
+                            Some(format!("Quit refused; ownership retained: {reason}"));
+                        state.quit_busy.store(false, Ordering::SeqCst);
+                    }
+                }
+            });
         }
     });
 }

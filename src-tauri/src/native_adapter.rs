@@ -10,6 +10,7 @@ use std::{
 
 /// No Debug/Serialize/Clone or IPC exposure. Only provision_owned enables transport.
 pub struct NativeAdapter {
+    managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
     owned: Option<crate::owned_transport::OwnedTransport>,
     port: u16,
@@ -46,10 +47,21 @@ struct Status {
 }
 
 impl NativeAdapter {
+    pub fn bind_managed_child(
+        &mut self,
+        child: std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>,
+    ) -> Result<(), &'static str> {
+        if self.managed_child.is_some() || self.fenced {
+            return Err("managed_child_already_bound");
+        }
+        self.managed_child = Some(child);
+        Ok(())
+    }
     /// Retain native generation only. No secret is provisioned until an owned
     /// child channel exists; a loopback port cannot establish child ownership.
     pub fn provision(current: Generation) -> Result<Self, &'static str> {
         Ok(Self {
+            managed_child: None,
             current,
             owned: None,
             port: 8420,
@@ -160,6 +172,46 @@ impl NativeAdapter {
                     .checked_add(1)
                     .ok_or("candidate_generation_invalid")?,
             ),
+        )
+    }
+
+    /// Normal Quit uses the same owned-channel drain, awaited lifespan and lease
+    /// handoff as maintenance. It never substitutes a forced signal for success.
+    /// Retained-runtime inventory remains conservatively refused by the backend.
+    pub fn graceful_quit(&mut self) -> Result<(), &'static str> {
+        let journal = self
+            .journal
+            .clone()
+            .ok_or("maintenance_journal_unavailable")?;
+        // Refuse existing recovery intent before touching the channel. Identity
+        // comes from the private channel started only after HomeLease admission;
+        // do not create a startup blocker while the owned child is still importing.
+        // This read-only handshake precedes intent, but fencing/drain/shutdown do not.
+        crate::maintenance_journal::ensure_clear(&journal)?;
+        if self.identity.is_none() {
+            self.preflight()?;
+        }
+        crate::maintenance_journal::reserve_quit(&journal, self.current)?;
+        self.fence(self.current)?;
+        if self.drain(self.current)? != Work::Idle {
+            return Err("quit_work_not_idle");
+        }
+        self.stop_owned(self.current)?;
+        self.acquire_home_lease()?;
+        crate::maintenance_journal::finish_quit(&journal, self.current)
+    }
+
+    pub fn runtime_observation_expected(&self) -> bool {
+        // Fenced shutdown has a separate exact-child waiter and durable intent.
+        !self.fenced
+    }
+
+    pub fn report_runtime_death(&self) -> Result<(), &'static str> {
+        crate::maintenance_journal::reserve_runtime_failure(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+            self.current,
         )
     }
 
@@ -399,7 +451,21 @@ impl Backend for NativeAdapter {
         self.owned
             .as_mut()
             .ok_or("maintenance_owned_transport_unavailable")?
-            .receive_lease(home, device, inode)
+            .receive_lease(home, device, inode)?;
+        self.acquire_home_lease()?;
+        // The private graceful acknowledgement and transferred lease precede
+        // exact-child exit. Never turn forced fixture cleanup into shutdown success.
+        let status = self
+            .managed_child
+            .as_ref()
+            .ok_or("managed_child_missing")?
+            .lock()
+            .map_err(|_| "managed_child_poisoned")?
+            .wait_natural(Duration::from_secs(2))?;
+        if !status.success() {
+            return Err("managed_child_unclean_exit");
+        }
+        self.acquire_home_lease()
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
         self.owned
@@ -597,7 +663,13 @@ impl Backend for NativeAdapter {
         self.rolled_back = true;
         transaction_files::phase(parent, "rollback_restored")
     }
-    fn finish(&mut self, generation: Generation, _: Purpose) -> Result<(), &'static str> {
+    fn finish(&mut self, generation: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        // A restricted review worker is not a replacement normal backend/shell.
+        // On update success refuse completion so Lifecycle performs owned rollback.
+        // Recovery may retain the restored generation in restricted review.
+        if purpose == Purpose::SignedUpdate && !self.rolled_back {
+            return Err("normal_update_restart_not_bound");
+        }
         self.acquire_home_lease()?;
         if self.ready != Some(generation) {
             return Err("finish_candidate_not_ready");
@@ -645,6 +717,10 @@ mod checkpoint_integrity;
 
 #[path = "transaction_files.rs"]
 mod transaction_files;
+
+#[cfg(all(test, unix))]
+#[path = "normal_quit_tests.rs"]
+mod normal_quit_tests;
 
 #[cfg(all(test, unix))]
 #[path = "transaction_finish_tests.rs"]

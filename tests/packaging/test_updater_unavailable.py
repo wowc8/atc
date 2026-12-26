@@ -43,8 +43,34 @@ class UpdaterUnavailableTests(unittest.TestCase):
     def test_maintenance_protocol_is_compiled_and_exercised_in_ci(self):
         native = (ROOT / "src-tauri/src/lib.rs").read_text()
         self.assertIn("pub mod maintenance;", native)
-        self.assertIn("Mutex<OwnedBackend<CommandChild>>", native)
-        self.assertIn("owned.owns(generation)", native)
+        # The desktop ledger and native adapter must share the exact Child owner.
+        # A plugin CommandChild/event receiver would introduce a competing reaper.
+        self.assertIn(
+            "type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;", native
+        )
+        self.assertIn("child: Mutex<OwnedBackend<ManagedChild>>", native)
+        self.assertIn("owner.attach_process_group(generation, child.clone(), group)", native)
+        self.assertIn("None => owner.attach(generation, child.clone())", native)
+        self.assertIn(".bind_managed_child(child.clone())", native)
+        self.assertIn("state.child.lock().unwrap().owns(generation)", native)
+        self.assertIn("child.lock().unwrap().exited_without_reaping()", native)
+        self.assertIn("if let Err(error) = std::io::copy(&mut pipe, &mut output)", native)
+        self.assertIn("if owner.owns(generation)", native)
+        self.assertIn("log drain failed: {error}", native)
+        self.assertNotIn("let _ = std::io::copy", native)
+        self.assertNotIn("CommandChild", native)
+        self.assertNotIn("CommandEvent::", native)
+        adapter = (ROOT / "src-tauri/src/native_adapter.rs").read_text()
+        self.assertIn(
+            "managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>",
+            adapter,
+        )
+        self.assertIn(".wait_natural(Duration::from_secs(2))?", adapter)
+        self.assertIn("if !status.success()", adapter)
+        self.assertIn('return Err("managed_child_unclean_exit")', adapter)
+        owned = (ROOT / "src-tauri/src/owned_child.rs").read_text()
+        self.assertIn("libc::WNOWAIT", owned)
+        self.assertIn("libc::WNOHANG", owned)
         workflow = (ROOT / ".github/workflows/release-contract.yml").read_text()
         self.assertIn(
             "cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked maintenance::",
@@ -56,7 +82,15 @@ class UpdaterUnavailableTests(unittest.TestCase):
             self.assertIn(f"pub mod {module};", harness)
         self.assertNotIn("rustc --edition=2021 --test src-tauri/src/maintenance.rs", workflow)
         # This protocol is NOT permission to install or restart from IPC.
-        self.assertNotIn("updater_install", native)
+        self.assertIn("signed_update::updater_install_confirmed", native)
+        signed = (ROOT / "src-tauri/src/signed_update.rs").read_text()
+        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = false;", signed)
+        entry = signed.split("pub(crate) async fn updater_install_confirmed(", 1)[1]
+        self.assertLess(entry.index("install_gate(confirmed)"), entry.index("slot.verified.take()"))
+        self.assertLess(entry.index("install_gate(confirmed)"), entry.index("spawn_blocking"))
+        self.assertIn("fn install_gate_fails_closed_before_any_mutation()", signed)
+        workflow = (ROOT / ".github/workflows/native-maintenance.yml").read_text()
+        self.assertIn("cargo test --manifest-path src-tauri/Cargo.toml --locked --lib", workflow)
         self.assertNotIn("download_and_install", native)
 
     def test_frontend_cannot_install_or_restart(self):

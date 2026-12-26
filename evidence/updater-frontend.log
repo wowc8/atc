@@ -1,0 +1,11 @@
+
+[1m[46m RUN [49m[22m [36mv4.1.0 [39m[90m/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-activation/frontend[39m
+
+ [32m✓[39m src/components/settings/__tests__/UpdatePanel.test.tsx [2m([22m[2m2 tests[22m[2m)[22m[32m 101[2mms[22m[39m
+ [32m✓[39m src/hooks/__tests__/useUpdater.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 291[2mms[22m[39m
+
+[2m Test Files [22m [1m[32m2 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[32m8 passed[39m[22m[90m (8)[39m
+[2m   Start at [22m 08:31:45
+[2m   Duration [22m 703ms[2m (transform 60ms, setup 58ms, import 129ms, tests 391ms, environment 487ms)[22m
+
