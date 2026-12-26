@@ -52,6 +52,41 @@ expanded restore preserve manual scroll anchors. These are shared hook/CSS
 contracts, not backend/session lifecycle changes. See
 [decision 023](design_logs/023-terminal-pointer-activation.md).
 
+## Normal updater replacement — recovered draft, not enabled
+
+The `sol/normal-runtime-handoff` draft extends the private native adapter with a
+selected normal-server command and shared desktop runtime ledger. Signed-update
+candidates inherit a duplicate of the retained canonical home lease, start with
+admission fenced and automatic agent startup/reconnect suppressed, report readiness
+on the private generation-bound channel, and transfer their exact child/process
+group into the desktop ledger. Candidate-startup failure is exercised through
+checkpoint restoration and a fresh rollback generation. Restore continues through
+the restricted paused/review candidate path, not this normal-server path.
+
+This is **not an accepted or enabled updater**. The signed-fixture gate remains
+false. Normal finish now verifies the stopped-old prerequisite inside the ledger,
+retains candidate ownership on transfer/group errors, transfers the ledger while
+fenced, and syncs a generation-bound commit receipt before private activation. The
+maintenance intent remains a startup crash blocker through activation and is cleared
+only after acknowledgement. Partial finish never triggers automatic rollback;
+recovery requires explicit inspection. Fault tests cover stale stop, uncertain
+group/ledger ownership, failed durable receipt, activation refusal/channel loss,
+and interruption after transfer, durable commit and activation. These are injected
+boundary failures, not physical power-loss tests. Malformed inherited descriptors,
+continuous lease exclusion, repeated updates and packaged callback behavior still
+need independent acceptance. Repeated-update regressions now reuse the original
+independent real-process probes: completed checkpoints, intent and commit state
+are retained in exclusive `native-history-OLD-NEXT` directories, and only a new
+successfully reserved transaction resets rollback/readiness/checkpoint state.
+Journal cleanup opens the parent before unlink and syncs a hard-linked
+`maintenance-intent.cleanup-pending` blocker before removing intent. Both native
+and Python ordinary startup reject either blocker. The guard's final unlink is
+last (no fallible operation follows); a crash may conservatively resurrect it
+and require recovery, rather than permit startup after a reported cleanup error.
+This is not physical power-loss acceptance. PR391's early-Quit fix is included by ancestry.
+A disposable source-level integration run is not a packaged installed
+application, release, or approval to resume agents.
+
 ## Offline recovery staging boundary
 
 `backup.staging` provides library-only complete artifact inspection, SHA-bound

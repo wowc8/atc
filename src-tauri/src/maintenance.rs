@@ -283,6 +283,27 @@ impl<C> Default for OwnedBackend<C> {
     }
 }
 impl<C> OwnedBackend<C> {
+    pub fn replace_stopped(
+        &mut self,
+        old: Generation,
+        next: Generation,
+        child: C,
+        group: crate::process_group::OwnedProcessGroup,
+    ) -> Result<(), C> {
+        if !self.owns(old)
+            || next.0 <= self.last
+            || self
+                .verify_group_exit_prerequisite(old, std::time::Duration::ZERO)
+                .is_err()
+        {
+            return Err(child);
+        }
+        self.last = next.0;
+        self.reserved = Some(next);
+        self.child = Some(child);
+        self.process_group = Some(group);
+        Ok(())
+    }
     pub fn reserve(&mut self) -> Result<Generation, &'static str> {
         if self.reserved.is_some() || self.child.is_some() {
             return Err("backend_already_owned");
