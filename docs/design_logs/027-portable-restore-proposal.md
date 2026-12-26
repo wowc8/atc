@@ -1,7 +1,57 @@
 # 027 — Proposed staged cross-machine restore
 
-**Status: slice 1 read-only archive inspection implemented; restore proposal remains
-unimplemented and disabled.** PR #353 supplied only the snapshot foundation.
+**Status: slice 1 read-only archive inspection and a pure slice 2 path-planning
+contract implemented; portable restore remains unimplemented and disabled.**
+PR #353 supplied only the snapshot foundation.
+
+## Slice 2 bounded pure planning contract
+
+`atc.backup.planning.plan_paths(inventory, decisions, chosen_local_roots,
+root_mappings=())` returns an immutable, JSON-serializable-via-`dataclasses.asdict`
+`PathPlan`. It performs **zero IO**, including no existence, resolve, stat or
+symlink probes even inside selected roots. It does not duplicate or change the
+slice 1 inspection module. This is a trusted-caller domain contract, not an
+archive-to-plan adapter, HTTP/CLI endpoint, dry-run UI, or approval token.
+
+The caller must supply the **complete reviewed typed inventory**, including
+projects with NULL repository paths, and explicitly assert `complete=True`
+(default false) and the supported schema policy. These declarations are not
+verified artifact identity or schema evidence. The capped slice 1 reference
+report is deliberately **not** accepted as a complete inventory: a later adapter
+must collect every project and context scope from the validated artifact and bind
+the plan to it without trusting these declarations. No additional archive reader
+is introduced in this slice.
+
+Every supplied project requires exactly one explicit `map` or `detach` decision;
+missing, duplicate and unknown IDs fail. Mapping requires a canonical absolute
+POSIX destination inside an explicitly chosen local root. Detach has no destination
+and retains the original repository value for review. It is **not** an implemented
+persistent detached/paused state. Root source/destination overlaps, selected-root
+overlaps, and project destination equality/prefix collisions fail conservatively,
+including case-folded and NFC Unicode collisions. Nested generic source mappings
+are rejected rather than silently choosing precedence; an explicit per-project
+choice overrides a generic mapping only for context owned by that project.
+Windows/relative/noncanonical paths remain unresolved review items (destinations
+are rejected); this slice does not claim cross-platform path support.
+
+Global, project and session context have explicit scope/ownership validation.
+Only scalar JSON strings in typed `file`/`path` entries can produce component-boundary
+mapping candidates. Complex JSON, unmapped paths and unknown formats require
+review; other entry types are untouched. Detached project context stays detached,
+even with a generic root mapping. Original serialized values and identities are
+retained; prompts, memories, historical paths, assignment artifacts, configuration
+and arbitrary JSON/text are never searched or blanket-replaced. Assignment
+artifact history remains untouched, not reclassified as a live file target.
+
+All candidates say `availability=not_checked`. Source DB/archive, complete
+history, unknown tables and embedding bytes are not opened, filtered, rewritten
+or copied; the plan declares whole-database/history preservation, not selective
+project import. `activation_allowed` is the literal **false** with unconditional
+blockers for artifact binding, availability/symlink/access checks, staged runtime
+reset, and new-home paused recovery/restart coordination. Mapping success is
+never readiness or dispatch consent. New-home paused recovery remains the goal,
+not a delivered feature. API/UI restore remains disabled.
+
 
 ## Slice 1 implemented contract
 
