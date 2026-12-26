@@ -22,11 +22,13 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from atc.api.routers.backup_inspection import router as inspection_router
+from atc.api.routers.recovery import router as recovery_router
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 router.include_router(inspection_router)
+router.include_router(recovery_router, prefix="/recovery")
 
 
 # ---------------------------------------------------------------------------

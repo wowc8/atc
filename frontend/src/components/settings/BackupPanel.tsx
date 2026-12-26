@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../utils/api";
 import { RestoreInventory } from "./RestoreInventory";
+import { RestoreWizard } from "./RestoreWizard";
 
 interface BackupStatus {
   auto_backup_enabled: boolean;
@@ -298,6 +299,7 @@ export function BackupPanel() {
           Restore unavailable
         </button>
         <RestoreInventory />
+        <RestoreWizard />
       </div>
 
       {/* Dropbox */}

@@ -1,5 +1,10 @@
 # Persistent recovery review-home gate (Proposal 027 foundation)
 
+Historical foundation scope: subsequent PR #365 adds the portable CLI, and
+[decision 031](031-settings-review-home-preparation.md) adds a thin Settings
+staging adapter. References below to library-only/no HTTP exposure describe this
+original gate, not the current transport inventory. Activation remains absent.
+
 This is a **new-home review startup foundation**, not portable restore completion.
 The existing restore operation remains disabled. This library-only dependent
 staging gate has no activation endpoint, drain coordinator, or existing-home
