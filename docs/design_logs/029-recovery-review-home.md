@@ -70,6 +70,47 @@ must enforce that ownership and atomic publication before this gate is used.
 PyInstaller explicitly collects `backup/*.json`, including the inspection policy.
 Frozen executable acceptance and artifact provisioning are separate remaining gates.
 
+## Next separate gate: offline archive-to-new-home staging (not implemented)
+
+This gate needs its own dependent PR and independent review. Do not compose the
+existing capped inspection report and caller-declared planner inventory into an
+apply path: neither establishes complete artifact binding. Required acceptance:
+
+- Validate the `.atcb` and exact schema/ledger, including relational integrity;
+  derive a complete inventory directly from the validated extracted DB, with no
+  report-detail cap. Bind approval to the exact artifact, full inventory, explicit
+  map/detach decisions, chosen roots and mapping-policy version; reject stale,
+  missing, duplicate, unknown or otherwise invalid decisions.
+- Create a fresh, never-existing destination home under a trusted offline parent.
+  Reject existing directories, files, symlinks and target SQLite sidecars; do not
+  adopt an empty existing home. Use restrictive permissions, exclusive creation,
+  no-clobber publication and file/directory durability barriers. Source archive,
+  source home, settings and external repositories must remain unchanged.
+- Preserve the exact extracted source DB separately from a whole-database working
+  copy. Keep every SQLite table, historical record and opaque embedding. Apply
+  only approved project repository and typed serialized-context path changes;
+  retain original serialized values and ownership in a persistent mapping audit.
+  Never blanket-replace paths in history, text, configuration or arbitrary JSON.
+  Reject unsupported or ambiguous global/session ownership explicitly rather
+  than omitting records or guessing an owning project.
+- Persist an incomplete-staging marker immediately on creation. Startup must
+  reject incomplete homes **before** normal settings/runtime startup, including
+  interruptions before a review marker exists. Publish and durably sync the
+  persistent `.atc-review.json` **before** the working DB becomes app-readable.
+  Only remove the incomplete marker after durable completion. Resume must fail
+  closed on incomplete/foreign/stale state; never silently adopt it or fall back
+  to normal startup. Define any supported resume protocol explicitly.
+- Test full-table/history/embedding preservation, original/audit retention,
+  artifact-bound approval, invalid decisions, beyond-cap records, ownership
+  rejection, existing destinations and dangling sidecars. Inject failures at
+  every publication boundary and prove no normal startup, correct markers,
+  no-clobber behavior, restart isolation and byte-identical source material.
+
+No runtime launch, activation, existing-home cutover, source configuration apply,
+external-file restore, or complete desktop restore claim belongs in this gate.
+The startup foundation in this PR alone does **not** yet recognize an incomplete
+staging marker; no staging writer may be added without that startup safeguard.
+
 ## Tests
 
 `tests/unit/test_recovery_review.py` uses temporary migrated synthetic homes only.
