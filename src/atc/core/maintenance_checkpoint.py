@@ -96,6 +96,7 @@ async def checkpoint(app: Any, gate: Admission) -> dict[str, object]:
     return {
         **status,
         "database_checkpoint": str(destination),
+        "database_source": str(source),
         "checkpoint_kind": "database_only",
         "activation_allowed": False,
     }

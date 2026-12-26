@@ -16,10 +16,12 @@ mode = os.environ.get("FIXTURE_MODE", "normal")
 
 @asynccontextmanager
 async def resources(app):
-    async with aiosqlite.connect(home / "state.db") as db:
-        await db.execute("CREATE TABLE sessions(status,id,provider,host,tmux_pane)")
-        await db.execute("CREATE TABLE payload(value)")
-        await db.execute("INSERT INTO payload VALUES ('retained')")
+    async with aiosqlite.connect(home / ("atc.db" if mode == "transaction" else "state.db")) as db:
+        if mode != "transaction":
+            await db.execute("CREATE TABLE sessions(status,id,provider,host,tmux_pane)")
+        if mode != "transaction":
+            await db.execute("CREATE TABLE payload(value)")
+            await db.execute("INSERT INTO payload VALUES ('retained')")
         await db.commit()
         app.state.db = db
         yield
@@ -29,8 +31,9 @@ async def resources(app):
 
 
 app = own_app(install(FastAPI(lifespan=resources)), HomeLease(home), mode="normal")
-(home / ".atc").mkdir()
-(home / ".atc/maintenance-intent.json").write_text("{}")
+if mode != "transaction":
+    (home / ".atc").mkdir()
+    (home / ".atc/maintenance-intent.json").write_text("{}")
 if mode == "wrong-inode":
     import atc.core.maintenance_shutdown as shutdown
 

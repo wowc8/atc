@@ -77,6 +77,10 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Restricted retained-owner finish and verified stopped-candidate single-file
+rollback are described in [decision 039](design_logs/039-restricted-transaction-finish.md).
+They retain recovery blockers and do not enable normal-runtime resume or crash replay.
+
 The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
 with monotonic owner-local generations; stale process events cannot clear a newer
 handle or overwrite its startup error. The shared native maintenance transaction

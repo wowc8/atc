@@ -15,6 +15,11 @@ pub struct NativeAdapter {
     port: u16,
     identity: Option<(String, String)>,
     fenced: bool,
+    database: Option<std::path::PathBuf>,
+    checkpoint_record: Option<Vec<u8>>,
+    stopped_candidate: bool,
+    rolled_back: bool,
+    ready: Option<Generation>,
     journal: Option<std::path::PathBuf>,
     checkpoint_sources: Option<(std::path::PathBuf, std::path::PathBuf)>,
     #[cfg(unix)]
@@ -50,6 +55,11 @@ impl NativeAdapter {
             port: 8420,
             identity: None,
             fenced: false,
+            database: None,
+            checkpoint_record: None,
+            stopped_candidate: false,
+            rolled_back: false,
+            ready: None,
             journal: None,
             checkpoint_sources: None,
             #[cfg(unix)]
@@ -306,6 +316,11 @@ impl Backend for NativeAdapter {
         if self.status(&body)? != Work::Idle {
             return Err("maintenance_checkpoint_not_idle");
         }
+        let checkpoint: serde_json::Value =
+            serde_json::from_slice(&body).map_err(|_| "maintenance_checkpoint_invalid")?;
+        self.database = checkpoint["database_source"]
+            .as_str()
+            .map(std::path::PathBuf::from);
         let expected_home = self
             .journal
             .as_ref()
@@ -359,7 +374,31 @@ impl Backend for NativeAdapter {
             .checkpoint_sources
             .as_ref()
             .ok_or("maintenance_checkpoint_sources_missing")?;
-        payload_checkpoint::save(parent, self.current, purpose, payload, config)
+
+        let database = self
+            .database
+            .as_ref()
+            .ok_or("maintenance_database_missing")?;
+        if database.parent() != parent.parent() {
+            return Err("maintenance_database_outside_home");
+        }
+        for suffix in ["-wal", "-shm"] {
+            if std::path::PathBuf::from(format!("{}{suffix}", database.display())).exists() {
+                return Err("maintenance_database_not_closed");
+            }
+        }
+        let identity = serde_json::json!({"owner": self.identity,
+            "intent": std::fs::read(self.journal.as_ref().unwrap()).map_err(|_| "maintenance_journal_unavailable")?});
+        self.checkpoint_record = Some(payload_checkpoint::save_complete(
+            parent,
+            self.current,
+            purpose,
+            payload,
+            config,
+            database,
+            &identity,
+        )?);
+        transaction_files::phase(parent, "checkpointed_before_mutation")
     }
     fn start_paused(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
@@ -369,7 +408,7 @@ impl Backend for NativeAdapter {
                 != self
                     .current
                     .0
-                    .checked_add(1)
+                    .checked_add(if self.rolled_back { 2 } else { 1 })
                     .ok_or("candidate_generation_invalid")?
                 || self.candidate.is_some()
             {
@@ -395,6 +434,10 @@ impl Backend for NativeAdapter {
                 .as_ref()
                 .ok_or("native_home_lease_unavailable")?
                 .retained_fd()?;
+            transaction_files::phase(
+                self.journal.as_ref().unwrap().parent().unwrap(),
+                "candidate_starting",
+            )?;
             self.candidate = Some(paused_candidate::Candidate::start(
                 program, args, home, fd, generation, instance,
             )?);
@@ -407,33 +450,118 @@ impl Backend for NativeAdapter {
         self.acquire_home_lease()?;
         #[cfg(unix)]
         {
-            return self
+            let ready = self
                 .candidate
                 .as_mut()
                 .ok_or("candidate_missing")?
-                .readiness(generation);
+                .readiness(generation)?;
+            self.ready = Some(generation);
+            transaction_files::phase(
+                self.journal.as_ref().unwrap().parent().unwrap(),
+                "candidate_ready",
+            )?;
+            return Ok(ready);
         }
         #[cfg(not(unix))]
         Err("paused_readiness_unavailable")
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
+        self.acquire_home_lease()?;
         #[cfg(unix)]
         {
+            if self.candidate.is_none() {
+                if self.ready.is_some() {
+                    return Err("candidate_missing");
+                }
+                self.stopped_candidate = true;
+                return Ok(());
+            }
             self.candidate
                 .as_mut()
                 .ok_or("candidate_missing")?
                 .stop(generation)?;
             self.candidate = None;
+            self.ready = None;
+            self.stopped_candidate = true;
+            transaction_files::phase(
+                self.journal.as_ref().unwrap().parent().unwrap(),
+                "candidate_stopped",
+            )?;
             return Ok(());
         }
         #[cfg(not(unix))]
         Err("owned_tree_exit_wait_unavailable")
     }
     fn rollback(&mut self) -> Result<(), &'static str> {
-        Err("durable_rollback_unavailable")
+        self.acquire_home_lease()?;
+        if !self.stopped_candidate || self.candidate.is_some() {
+            return Err("rollback_candidate_not_stopped");
+        }
+        let parent = self
+            .journal
+            .as_ref()
+            .ok_or("maintenance_journal_unavailable")?
+            .parent()
+            .unwrap();
+        let verified = checkpoint_integrity::verify(
+            parent,
+            self.checkpoint_record
+                .as_deref()
+                .ok_or("rollback_checkpoint_missing")?,
+        )?;
+        let (payload, config) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        let database = self
+            .database
+            .as_ref()
+            .ok_or("maintenance_database_missing")?;
+        for suffix in ["-wal", "-shm"] {
+            if std::path::PathBuf::from(format!("{}{suffix}", database.display())).exists() {
+                return Err("rollback_database_not_closed");
+            }
+        }
+        transaction_files::phase(parent, "rollback_restoring")?;
+        checkpoint_integrity::restore_set(&verified, &[payload, config, database])?;
+        paused_candidate::retire_marker(
+            parent.parent().unwrap(),
+            self.current.0 + 1,
+            &self.identity.as_ref().unwrap().0,
+        )?;
+        self.rolled_back = true;
+        transaction_files::phase(parent, "rollback_restored")
     }
-    fn finish(&mut self, _: Generation, _: Purpose) -> Result<(), &'static str> {
-        Err("durable_handoff_unavailable")
+    fn finish(&mut self, generation: Generation, _: Purpose) -> Result<(), &'static str> {
+        self.acquire_home_lease()?;
+        if self.ready != Some(generation) {
+            return Err("finish_candidate_not_ready");
+        }
+        self.candidate
+            .as_mut()
+            .ok_or("candidate_missing")?
+            .validate_alive(generation)?;
+        let home = self
+            .journal
+            .as_ref()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let marker: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(home.join(".atc-review.json")).map_err(|_| "finish_review_uncertain")?,
+        )
+        .map_err(|_| "finish_review_uncertain")?;
+        let expected = serde_json::json!({"version":1,"mode":"review","instance_id":self.identity.as_ref().unwrap().0,"generation":format!("00000000-0000-4000-8000-{:012x}",generation.0)});
+        if marker != expected {
+            return Err("finish_review_uncertain");
+        }
+        // Retain intent, review marker, child and canonical lease. No normal resume.
+        transaction_files::phase(
+            self.journal.as_ref().unwrap().parent().unwrap(),
+            "finished_restricted_review_owned",
+        )
     }
 }
 
@@ -443,6 +571,16 @@ mod paused_candidate;
 
 #[path = "payload_checkpoint.rs"]
 mod payload_checkpoint;
+
+#[path = "checkpoint_integrity.rs"]
+mod checkpoint_integrity;
+
+#[path = "transaction_files.rs"]
+mod transaction_files;
+
+#[cfg(all(test, unix))]
+#[path = "transaction_finish_tests.rs"]
+mod transaction_finish_tests;
 
 #[cfg(test)]
 #[path = "owned_transport_tests.rs"]
