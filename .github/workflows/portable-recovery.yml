@@ -4,6 +4,8 @@ on:
     paths:
       - 'src/atc/core/maintenance.py'
       - 'src/atc/runtime/service.py'
+      - 'tests/unit/test_native_adapter_contract.py'
+      - 'src-tauri/src/native_adapter*'
       - 'tests/unit/test_maintenance_admission.py'
       - 'tests/unit/test_maintenance_nesting.py'
       - 'src/atc/tower/session.py'
@@ -37,7 +39,7 @@ jobs:
         run: |
           export HOME="$(mktemp -d)" ATC_HOME="$(mktemp -d)" PYTHONPATH="$PWD/src"
           python -c 'import atc, sys; print(sys.executable, atc.__file__)'
-          python -m pytest --noconftest tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py tests/unit/test_home_ownership.py tests/unit/test_recovery_review.py -q
+          python -m pytest --noconftest tests/unit/test_owned_transport.py tests/unit/test_native_adapter_contract.py tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py tests/unit/test_home_ownership.py tests/unit/test_recovery_review.py -q
           python -m ruff check src/atc/core/home_ownership.py tests/unit/test_home_ownership.py
       - name: Synthetic CLI, artifact staging and restricted runtime regressions
         env:

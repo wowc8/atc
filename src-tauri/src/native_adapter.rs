@@ -1,0 +1,264 @@
+//! Private owned-channel identity and fence/status; mutation stages remain refused.
+//! No capability delivery, maintenance HTTP, webview command or install authority.
+use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
+use serde::Deserialize;
+use std::{
+    io::{Read, Write},
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
+    time::{Duration, Instant},
+};
+
+/// No Debug/Serialize/Clone or IPC exposure. Only provision_owned enables transport.
+pub struct NativeAdapter {
+    current: Generation,
+    owned: Option<crate::owned_transport::OwnedTransport>,
+    port: u16,
+    identity: Option<(String, String)>,
+    fenced: bool,
+}
+
+#[derive(Deserialize)]
+struct Identity {
+    instance_id: String,
+    generation: String,
+}
+#[derive(Deserialize)]
+struct Status {
+    protocol_version: u32,
+    instance_id: String,
+    generation: String,
+    admission_fenced: bool,
+    inflight: u64,
+    work: String,
+    agents_paused: bool,
+    activation_allowed: bool,
+}
+
+impl NativeAdapter {
+    /// Retain native generation only. No secret is provisioned until an owned
+    /// child channel exists; a loopback port cannot establish child ownership.
+    pub fn provision(current: Generation) -> Result<Self, &'static str> {
+        Ok(Self {
+            current,
+            owned: None,
+            port: 8420,
+            identity: None,
+            fenced: false,
+        })
+    }
+
+    pub fn provision_owned(current: Generation) -> Result<Self, &'static str> {
+        let mut adapter = Self::provision(current)?;
+        adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        Ok(adapter)
+    }
+
+    pub fn owned_path(&self) -> Option<String> {
+        self.owned.as_ref().map(|channel| channel.path())
+    }
+
+    fn owned_request(&mut self, operation: &str) -> Result<Vec<u8>, &'static str> {
+        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,
+            "operation": operation, "identity": self.identity});
+        self.owned
+            .as_mut()
+            .ok_or("maintenance_owned_transport_unavailable")?
+            .exchange(&serde_json::to_vec(&request).map_err(|_| "maintenance_request_invalid")?)
+    }
+
+    fn check(&self, generation: Generation) -> Result<(), &'static str> {
+        if generation != self.current {
+            return Err("maintenance_generation_mismatch");
+        }
+        Ok(())
+    }
+
+    // Fixed IPv4 loopback; no proxies, DNS, redirects, caller URLs or cookies.
+    // A single absolute deadline covers connect/write/read, including slow peers.
+    fn request(
+        &self,
+        method: &str,
+        path: &str,
+        authenticated: bool,
+    ) -> Result<Vec<u8>, &'static str> {
+        // Fail BEFORE connecting. Bearer authorization cannot authenticate the
+        // server; discovery or a plausible 200 response proves no child ownership.
+        // Only public discovery remains; no maintenance request may leave here.
+        if authenticated || method != "GET" || path != "/api/readiness" {
+            return Err("maintenance_owned_transport_unavailable");
+        }
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let address = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, self.port));
+        let mut socket = TcpStream::connect_timeout(&address, Duration::from_secs(2))
+            .map_err(|_| "maintenance_transport_unavailable")?;
+        socket
+            .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
+            .map_err(|_| "maintenance_transport_unavailable")?;
+        let request = format!("{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", self.port);
+        socket
+            .write_all(request.as_bytes())
+            .map_err(|_| "maintenance_transport_unavailable")?;
+        let mut response = Vec::new();
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("maintenance_transport_timeout");
+            }
+            socket
+                .set_read_timeout(Some(remaining))
+                .map_err(|_| "maintenance_transport_unavailable")?;
+            let mut chunk = [0u8; 2048];
+            let size = socket
+                .read(&mut chunk)
+                .map_err(|_| "maintenance_transport_unavailable")?;
+            if size == 0 {
+                break;
+            }
+            response.extend_from_slice(&chunk[..size]);
+            if response.len() > 16384 {
+                return Err("maintenance_response_too_large");
+            }
+        }
+        let split = response
+            .windows(4)
+            .position(|x| x == b"\r\n\r\n")
+            .ok_or("maintenance_response_invalid")?;
+        let headers =
+            std::str::from_utf8(&response[..split]).map_err(|_| "maintenance_response_invalid")?;
+        // Readiness discovery intentionally returns 503 without a matching query.
+        let status = headers
+            .lines()
+            .next()
+            .and_then(|line| line.split_whitespace().nth(1));
+        if status != Some("200") && !(path == "/api/readiness" && status == Some("503")) {
+            return Err("maintenance_request_refused");
+        }
+        if headers.to_ascii_lowercase().contains("transfer-encoding:") {
+            return Err("maintenance_response_invalid");
+        }
+        Ok(response[split + 4..].to_vec())
+    }
+
+    fn path(&self, endpoint: &str) -> Result<String, &'static str> {
+        let (instance, generation) = self
+            .identity
+            .as_ref()
+            .ok_or("maintenance_identity_missing")?;
+        Ok(format!(
+            "/api/maintenance/{endpoint}?instance_id={instance}&generation={generation}"
+        ))
+    }
+
+    fn status(&self, body: &[u8]) -> Result<Work, &'static str> {
+        let status: Status =
+            serde_json::from_slice(body).map_err(|_| "maintenance_response_invalid")?;
+        let (instance, generation) = self
+            .identity
+            .as_ref()
+            .ok_or("maintenance_identity_missing")?;
+        if status.protocol_version != 1
+            || &status.instance_id != instance
+            || &status.generation != generation
+            || !status.admission_fenced
+            || status.agents_paused
+            || status.activation_allowed
+        {
+            return Err("maintenance_contract_mismatch");
+        }
+        match status.work.as_str() {
+            "idle" if status.inflight == 0 => Ok(Work::Idle),
+            "active" => Ok(Work::Active),
+            "unknown" => Ok(Work::Unknown),
+            _ => Err("maintenance_contract_mismatch"),
+        }
+    }
+}
+
+impl Backend for NativeAdapter {
+    fn fence(&mut self, current: Generation) -> Result<(), &'static str> {
+        self.check(current)?;
+        if self.identity.is_none() {
+            let identity: Identity = serde_json::from_slice(&if self.owned.is_some() {
+                self.owned_request("identity")?
+            } else {
+                self.request("GET", "/api/readiness", false)?
+            })
+            .map_err(|_| "maintenance_identity_invalid")?;
+            // UUID strings are backend identities, NOT the native integer generation.
+            let valid = |s: &str| {
+                s.len() == 36
+                    && s.bytes().enumerate().all(|(i, b)| {
+                        if matches!(i, 8 | 13 | 18 | 23) {
+                            b == b'-'
+                        } else {
+                            b.is_ascii_hexdigit()
+                        }
+                    })
+            };
+            if !valid(&identity.instance_id) || !valid(&identity.generation) {
+                return Err("maintenance_identity_invalid");
+            }
+            self.identity = Some((identity.instance_id, identity.generation));
+        }
+        let body = if self.owned.is_some() {
+            self.owned_request("fence")?
+        } else {
+            self.request("POST", &self.path("fence")?, true)?
+        };
+        self.status(&body)?; // Accept only conservative generation-bound status.
+        self.fenced = true;
+        Ok(())
+    }
+    fn drain(&mut self, current: Generation) -> Result<Work, &'static str> {
+        self.check(current)?;
+        if !self.fenced {
+            return Err("maintenance_fence_required");
+        }
+        let body = if self.owned.is_some() {
+            self.owned_request("status")?
+        } else {
+            self.request("GET", &self.path("status")?, true)?
+        };
+        self.status(&body)
+    }
+    fn stop_owned(&mut self, current: Generation) -> Result<(), &'static str> {
+        self.check(current)?;
+        // Shell CommandChild::kill consumes the handle, signals the group and
+        // waits for the direct child, not all descendants/DB users, without a
+        // bounded process-tree exit proof. Never claim leader exit == DB exit.
+        Err("owned_tree_exit_wait_unavailable")
+    }
+    fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
+        Err("native_home_lease_unavailable")
+    }
+    fn checkpoint(&mut self, _: Purpose) -> Result<(), &'static str> {
+        Err("durable_checkpoint_unavailable")
+    }
+    fn start_paused(&mut self, _: Generation) -> Result<(), &'static str> {
+        Err("paused_startup_unavailable")
+    }
+    fn readiness(&mut self, _: Generation) -> Result<Readiness, &'static str> {
+        Err("paused_readiness_unavailable")
+    }
+    fn stop_candidate(&mut self, _: Generation) -> Result<(), &'static str> {
+        Err("owned_tree_exit_wait_unavailable")
+    }
+    fn rollback(&mut self) -> Result<(), &'static str> {
+        Err("durable_rollback_unavailable")
+    }
+    fn finish(&mut self, _: Generation, _: Purpose) -> Result<(), &'static str> {
+        Err("durable_handoff_unavailable")
+    }
+}
+
+#[cfg(test)]
+#[path = "owned_transport_tests.rs"]
+mod owned_tests;
+
+#[cfg(test)]
+#[path = "native_adapter_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "native_adapter_security_tests.rs"]
+mod security_tests;
