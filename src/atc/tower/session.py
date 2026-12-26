@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from atc.agents.deploy import _DEFAULT_STAGING_ROOT, TowerDeploySpec, deploy_tower_files
+from atc.core.maintenance import runtime_admission
 from atc.session.ace import (
     _kill_pane,
     _pane_is_alive,
@@ -266,6 +267,7 @@ async def stop_tower_session(
         )
 
 
+@runtime_admission
 async def send_tower_message(
     conn: aiosqlite.Connection,
     session_id: str,

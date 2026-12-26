@@ -75,6 +75,19 @@ This bounded slice does not enable maintenance mutation, updater or restore.
 See [decision 032](design_logs/032-backend-home-ownership.md) for trust assumptions,
 path-scoped identity and outstanding production acceptance gates.
 
+## Backend maintenance admission
+
+Normal owned lifespans install a process-generation fence shared by runtime
+starts/deliveries and HTTP/socket mutation front doors. Capability-authenticated
+native fence/status endpoints provide conservative active/unknown/idle snapshots;
+retained panes never become idle merely from DB labels. Nested calls retain only
+the owning task's open logical admission, never inherited admission in detached
+tasks or later socket messages. Legacy GET cleanup and direct background Tower
+delivery share the same fence and accounting. No agent interruption,
+resume, DB mutation or updater activation is enabled. See
+[decision 033](design_logs/033-maintenance-admission.md) for the native contract
+and exact remaining production adapter gates.
+
 ## Native maintenance boundary
 
 The desktop's `OwnedBackend<CommandChild>` tracks only its own spawned sidecar
