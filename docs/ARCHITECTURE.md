@@ -88,12 +88,17 @@ Startup exceptions/cancellation (including owned-channel creation failure) fence
 and retain the exact process admission owner. Channel stop or resource teardown
 failure also retains ownership; only successful channel/resource closure releases
 it. Channel cancellation is awaited before resources close.
-Stop/lease/checkpoint/restart/rollback stages still refuse before mutation.
-Native stop now requests a real database-only SQLite checkpoint over the existing
-owned channel when authoritative drain is idle, while retaining the canonical
-lease. It still refuses shutdown afterward: writer reservation during backup is
-not escaped-process closure or same-lease handoff. See
-[database checkpoint decision](design_logs/034-native-database-checkpoint.md).
+The native stop path now checkpoints the database, requests managed shutdown,
+awaits resource closure, and receives/retains the same canonical flock descriptor
+via SCM_RIGHTS. Only an empty retained-session inventory is supported. Under that
+retained lease, explicitly bound single-file sidecar/config sources can now be
+durably preserved without clobber; restore checkpoint metadata remains review-only
+and nonactivating. This is not a complete bundle checkpoint or persistent recovery
+review marker. Candidate startup/readiness, rollback and durable finish still
+refuse; signed installation/live restore remain disabled. See
+[operational handoff](design_logs/036-operational-lease-transfer.md),
+[payload checkpoint continuation](design_logs/037-native-payload-checkpoint.md)
+and [database checkpoint decision](design_logs/034-native-database-checkpoint.md).
 The same admission owner now requests fresh exact-identity provider quiescence
 through `runtime.quiescence` during drain. One capped snapshot (LIMIT 257,
 overflow refuses idle) includes status and exact identity; a 250 ms absolute

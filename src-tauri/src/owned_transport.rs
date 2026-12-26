@@ -33,7 +33,12 @@ impl OwnedTransport {
                 .map_err(|_| "maintenance_clock_unavailable")?
                 .as_nanos();
             // Short path also works with Darwin's 104-byte sockaddr_un limit.
-            let directory = PathBuf::from(format!("/tmp/atc-{}-{stamp}", std::process::id()));
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let directory = PathBuf::from(format!(
+                "/tmp/atc-{}-{stamp}-{sequence}",
+                std::process::id()
+            ));
             std::fs::DirBuilder::new()
                 .mode(0o700)
                 .create(&directory)

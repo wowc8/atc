@@ -78,7 +78,7 @@ fn actual_native_lifecycle_journals_before_unavailable_transport() {
     );
     assert_eq!(
         adapter.checkpoint(Purpose::RestoreActivation),
-        Err("durable_checkpoint_unavailable")
+        Err("native_home_lease_unavailable")
     );
     std::fs::remove_dir_all(dir).unwrap();
 }

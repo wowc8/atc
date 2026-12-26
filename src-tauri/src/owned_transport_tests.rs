@@ -119,6 +119,39 @@ mod owned_tests {
                 if mode == "normal" {
                     assert_eq!(result, Ok(()));
                     assert_eq!(adapter.acquire_home_lease(), Ok(()));
+                    let payload = home.join("old-sidecar");
+                    let config = home.join("config.yaml");
+                    std::fs::write(&payload, b"old executable payload").unwrap();
+                    std::fs::write(&config, b"runtime: disabled\n").unwrap();
+                    adapter
+                        .bind_checkpoint_sources(payload.clone(), config.clone())
+                        .unwrap();
+                    assert_eq!(adapter.checkpoint(Purpose::RestoreActivation), Ok(()));
+                    let saved = home.join(".atc/native-checkpoint");
+                    assert_eq!(
+                        std::fs::read(saved.join("payload")).unwrap(),
+                        b"old executable payload"
+                    );
+                    assert_eq!(
+                        std::fs::read(saved.join("config.yaml")).unwrap(),
+                        b"runtime: disabled\n"
+                    );
+                    let manifest: serde_json::Value = serde_json::from_slice(
+                        &std::fs::read(saved.join("complete.json")).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(manifest["activation_allowed"], false);
+                    assert_eq!(manifest["mode"], "review");
+                    assert_eq!(
+                        adapter.checkpoint(Purpose::RestoreActivation),
+                        Err("maintenance_checkpoint_exists")
+                    );
+                    assert_eq!(
+                        crate::maintenance_journal::ensure_clear(
+                            &home.join(".atc/maintenance-intent.json")
+                        ),
+                        Err("maintenance_recovery_required")
+                    );
                 } else {
                     assert_eq!(result, Err("maintenance_lock_identity_mismatch"));
                     assert_eq!(

@@ -1,0 +1,197 @@
+//! Write-once single-file payload/config recovery evidence, under retained lease.
+//! Incomplete directories are retained, never adopted as complete or auto-cleaned.
+use crate::maintenance::{Generation, Purpose};
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Write},
+    path::Path,
+};
+
+pub(super) fn save(
+    parent: &Path,
+    generation: Generation,
+    purpose: Purpose,
+    payload: &Path,
+    config: &Path,
+) -> Result<(), &'static str> {
+    let directory = parent.join("native-checkpoint");
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder
+        .create(&directory)
+        .map_err(|_| "maintenance_checkpoint_exists")?;
+    let result = (|| -> io::Result<()> {
+        File::open(parent)?.sync_all()?;
+        let mut entries = Vec::new();
+        for (source, name) in [(payload, "payload"), (config, "config.yaml")] {
+            let mut options = OpenOptions::new();
+            options.read(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+            }
+            let mut input = options.open(source)?;
+            let before = input.metadata()?;
+            if !before.is_file() {
+                return Err(io::Error::other("regular file required"));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if before.nlink() != 1 {
+                    return Err(io::Error::other("single link required"));
+                }
+            }
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut output = options.open(directory.join(name))?;
+            let size = io::copy(&mut input, &mut output)?;
+            let after = input.metadata()?;
+            if size != before.len()
+                || after.len() != before.len()
+                || after.modified()? != before.modified()?
+            {
+                return Err(io::Error::other("source changed"));
+            }
+            // Preserve executable permissions without copying ownership or special bits.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                output.set_permissions(fs::Permissions::from_mode(before.mode() & 0o777))?;
+            }
+            output.sync_all()?;
+            entries.push(serde_json::json!({"name": name, "source": source, "bytes": size}));
+        }
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "protocol_version": 1, "generation": generation.0,
+            "purpose": if purpose == Purpose::RestoreActivation { "restore_activation" } else { "signed_update" },
+            "mode": if purpose == Purpose::RestoreActivation { "review" } else { "paused" },
+            "activation_allowed": false, "entries": entries,
+            "scope": "single_file_payload_and_config_only"
+        }))?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut marker = options.open(directory.join("complete.json"))?;
+        marker.write_all(&bytes)?;
+        marker.sync_all()?;
+        File::open(&directory)?.sync_all()?;
+        File::open(parent)?.sync_all()
+    })();
+    result.map_err(|_| "maintenance_checkpoint_io")
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    fn fixture() -> std::path::PathBuf {
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("atc-payload-{}-{n}", std::process::id()));
+        fs::create_dir(&path).unwrap();
+        path
+    }
+    #[test]
+    fn checkpoint_rejects_symlink_and_keeps_partial_blocker() {
+        let root = fixture();
+        fs::write(root.join("actual"), b"old").unwrap();
+        fs::write(root.join("config"), b"config").unwrap();
+        symlink(root.join("actual"), root.join("payload")).unwrap();
+        assert_eq!(
+            save(
+                &root,
+                Generation(1),
+                Purpose::RestoreActivation,
+                &root.join("payload"),
+                &root.join("config")
+            ),
+            Err("maintenance_checkpoint_io")
+        );
+        assert!(!root.join("native-checkpoint/complete.json").exists());
+        assert_eq!(
+            save(
+                &root,
+                Generation(1),
+                Purpose::RestoreActivation,
+                &root.join("actual"),
+                &root.join("config")
+            ),
+            Err("maintenance_checkpoint_exists")
+        );
+        assert_eq!(fs::read(root.join("actual")).unwrap(), b"old");
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn checkpoint_preserves_executable_and_old_bytes_after_mutation() {
+        let root = fixture();
+        let payload = root.join("sidecar");
+        let config = root.join("config");
+        fs::write(&payload, b"old executable").unwrap();
+        fs::set_permissions(&payload, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(&config, b"old configuration").unwrap();
+        assert_eq!(
+            save(
+                &root,
+                Generation(7),
+                Purpose::SignedUpdate,
+                &payload,
+                &config
+            ),
+            Ok(())
+        );
+        fs::write(&payload, b"new executable").unwrap();
+        fs::write(&config, b"new configuration").unwrap();
+        let saved = root.join("native-checkpoint");
+        assert_eq!(fs::read(saved.join("payload")).unwrap(), b"old executable");
+        assert_eq!(
+            fs::read(saved.join("config.yaml")).unwrap(),
+            b"old configuration"
+        );
+        assert_eq!(
+            fs::metadata(saved.join("payload"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o755
+        );
+        assert_eq!(
+            fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]
+    fn checkpoint_missing_config_never_publishes_completion() {
+        let root = fixture();
+        fs::write(root.join("payload"), b"old").unwrap();
+        assert_eq!(
+            save(
+                &root,
+                Generation(1),
+                Purpose::RestoreActivation,
+                &root.join("payload"),
+                &root.join("missing")
+            ),
+            Err("maintenance_checkpoint_io")
+        );
+        assert!(root.join("native-checkpoint/payload").exists());
+        assert!(!root.join("native-checkpoint/complete.json").exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

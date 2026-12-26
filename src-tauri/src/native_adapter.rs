@@ -16,6 +16,7 @@ pub struct NativeAdapter {
     identity: Option<(String, String)>,
     fenced: bool,
     journal: Option<std::path::PathBuf>,
+    checkpoint_sources: Option<(std::path::PathBuf, std::path::PathBuf)>,
 }
 
 #[derive(Deserialize)]
@@ -46,6 +47,7 @@ impl NativeAdapter {
             identity: None,
             fenced: false,
             journal: None,
+            checkpoint_sources: None,
         })
     }
 
@@ -72,6 +74,20 @@ impl NativeAdapter {
         let mut adapter = Self::provision_journaled(current, path)?;
         adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
         Ok(adapter)
+    }
+
+    /// Trusted native paths only; not an IPC or caller-provided install surface.
+    /// Single-file sidecar payloads only: app bundles require a separate checkpoint.
+    pub fn bind_checkpoint_sources(
+        &mut self,
+        payload: std::path::PathBuf,
+        config: std::path::PathBuf,
+    ) -> Result<(), &'static str> {
+        if self.checkpoint_sources.is_some() || !payload.is_absolute() || !config.is_absolute() {
+            return Err("maintenance_checkpoint_sources_invalid");
+        }
+        self.checkpoint_sources = Some((payload, config));
+        Ok(())
     }
 
     pub fn owned_path(&self) -> Option<String> {
@@ -309,8 +325,18 @@ impl Backend for NativeAdapter {
             .ok_or("native_home_lease_unavailable")?
             .validate_retained_lease()
     }
-    fn checkpoint(&mut self, _: Purpose) -> Result<(), &'static str> {
-        Err("durable_checkpoint_unavailable")
+    fn checkpoint(&mut self, purpose: Purpose) -> Result<(), &'static str> {
+        self.acquire_home_lease()?;
+        let parent = self
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_journal_unavailable")?;
+        let (payload, config) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        payload_checkpoint::save(parent, self.current, purpose, payload, config)
     }
     fn start_paused(&mut self, _: Generation) -> Result<(), &'static str> {
         Err("paused_startup_unavailable")
@@ -328,6 +354,9 @@ impl Backend for NativeAdapter {
         Err("durable_handoff_unavailable")
     }
 }
+
+#[path = "payload_checkpoint.rs"]
+mod payload_checkpoint;
 
 #[cfg(test)]
 #[path = "owned_transport_tests.rs"]
