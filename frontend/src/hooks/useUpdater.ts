@@ -1,7 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
-
-/** How often to poll for updates (6 hours in ms) */
-const CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
+import { useState, useCallback, useRef } from "react";
 
 export interface UpdateInfo {
   version: string;
@@ -14,6 +11,7 @@ export type UpdateStatus =
   | "checking"
   | "available"
   | "downloading"
+  | "unavailable"
   | "error";
 
 export interface UseUpdaterReturn {
@@ -21,102 +19,80 @@ export interface UseUpdaterReturn {
   updateInfo: UpdateInfo | null;
   error: string | null;
   progress: number;
+  version: string | null;
+  channel: "stable" | "prerelease" | null;
   checkForUpdates: () => Promise<void>;
   downloadAndInstall: () => Promise<void>;
   dismissUpdate: () => void;
 }
 
-/** Whether we're running inside a Tauri webview */
-function isTauri(): boolean {
-  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+interface UpdaterAvailability {
+  available: boolean;
+  reason: string;
+  version: string;
+  channel: "stable" | "prerelease";
 }
 
+export const UPDATER_UNAVAILABLE =
+  "In-app updates are unavailable in this build. Signed update delivery is not configured.";
+
+/** Fail closed until native signature verification and release delivery are provisioned.
+ * No polling, GitHub API fallback, download, installation, or process restart.
+ */
 export function useUpdater(): UseUpdaterReturn {
-  const [status, setStatus] = useState<UpdateStatus>("idle");
-  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [progress, setProgress] = useState(0);
-  const updateRef = useRef<unknown>(null);
+  const [status, setStatus] = useState<UpdateStatus>("unavailable");
+  const [error, setError] = useState<string | null>(UPDATER_UNAVAILABLE);
+  const [version, setVersion] = useState<string | null>(null);
+  const [channel, setChannel] = useState<"stable" | "prerelease" | null>(null);
+  const busy = useRef(false);
 
   const checkForUpdates = useCallback(async () => {
-    if (!isTauri()) return;
-
+    if (busy.current) return;
+    if (!("__TAURI_INTERNALS__" in window)) {
+      setStatus("unavailable");
+      setError(
+        "In-app updates are available only in the desktop app, once signed delivery is configured.",
+      );
+      return;
+    }
+    busy.current = true;
     setStatus("checking");
-    setError(null);
     try {
-      const { check } = await import("@tauri-apps/plugin-updater");
-      const update = await check();
-      if (update) {
-        updateRef.current = update;
-        setUpdateInfo({
-          version: update.version,
-          date: update.date ?? undefined,
-          body: update.body ?? undefined,
-        });
-        setStatus("available");
-      } else {
-        setStatus("idle");
-      }
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to check for updates");
+      const { invoke } = await import("@tauri-apps/api/core");
+      const result = await invoke<UpdaterAvailability>("updater_availability");
+      setVersion(result.version);
+      setChannel(result.channel);
+      // A native availability flag alone cannot authorize installation. Enabling
+      // delivery requires the separately reviewed contract in docs/signed-updater.md.
+      setError(result.available ? UPDATER_UNAVAILABLE : result.reason);
+      setStatus("unavailable");
+    } catch {
       setStatus("error");
+      setError(
+        "Unable to verify signed update availability. No update was downloaded or installed.",
+      );
+    } finally {
+      busy.current = false;
     }
   }, []);
 
   const downloadAndInstall = useCallback(async () => {
-    const update = updateRef.current as {
-      downloadAndInstall: (
-        cb?: (event: {
-          event: string;
-          data?: { contentLength?: number; chunkLength?: number };
-        }) => void,
-      ) => Promise<void>;
-    } | null;
-    if (!update) return;
-
-    setStatus("downloading");
-    setProgress(0);
-    try {
-      let totalBytes = 0;
-      let downloadedBytes = 0;
-      await update.downloadAndInstall((event) => {
-        if (event.event === "Started" && event.data?.contentLength) {
-          totalBytes = event.data.contentLength;
-        } else if (event.event === "Progress" && event.data?.chunkLength) {
-          downloadedBytes += event.data.chunkLength;
-          if (totalBytes > 0) {
-            setProgress(Math.round((downloadedBytes / totalBytes) * 100));
-          }
-        }
-      });
-      const { relaunch } = await import("@tauri-apps/plugin-process");
-      await relaunch();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Failed to install update");
-      setStatus("error");
-    }
+    // Guard legacy callers too: never import an updater/process plugin here.
+    setStatus("unavailable");
+    setError(UPDATER_UNAVAILABLE);
   }, []);
 
   const dismissUpdate = useCallback(() => {
-    setStatus("idle");
-    setUpdateInfo(null);
-    updateRef.current = null;
+    setStatus("unavailable");
   }, []);
-
-  // Check on mount + every 6 hours
-  useEffect(() => {
-    if (!isTauri()) return;
-
-    checkForUpdates();
-    const interval = setInterval(checkForUpdates, CHECK_INTERVAL_MS);
-    return () => clearInterval(interval);
-  }, [checkForUpdates]);
 
   return {
     status,
-    updateInfo,
+    updateInfo: null,
     error,
-    progress,
+    progress: 0,
+    version,
+    channel,
     checkForUpdates,
     downloadAndInstall,
     dismissUpdate,

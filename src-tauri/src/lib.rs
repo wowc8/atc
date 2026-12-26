@@ -27,11 +27,42 @@ fn runtime_home(home: PathBuf) -> std::io::Result<PathBuf> {
     Ok(home)
 }
 
+#[derive(serde::Serialize)]
+struct UpdaterAvailability {
+    available: bool,
+    reason: &'static str,
+    version: String,
+    channel: &'static str,
+}
+
+fn release_channel(version: &str) -> &'static str {
+    // Build metadata does not make a release a prerelease (SemVer 2).
+    if version.split('+').next().unwrap_or(version).contains('-') {
+        "prerelease"
+    } else {
+        "stable"
+    }
+}
+
+#[tauri::command]
+fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
+    let version = app.package_info().version.to_string();
+    UpdaterAvailability {
+        available: false,
+        reason: "In-app updates are unavailable in this build. Signed update delivery is not configured.",
+        channel: release_channel(&version),
+        version,
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
         .manage(BackendState::default())
-        .invoke_handler(tauri::generate_handler![backend_startup_error])
+        .invoke_handler(tauri::generate_handler![
+            backend_startup_error,
+            updater_availability
+        ])
         .setup(|app| {
             #[cfg(desktop)]
             {
@@ -110,6 +141,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn channel_obeys_semver_prerelease_not_build_metadata() {
+        assert_eq!(release_channel("1.0.0"), "stable");
+        assert_eq!(release_channel("1.0.0+build-with-hyphen"), "stable");
+        assert_eq!(release_channel("1.0.0-rc.28"), "prerelease");
+        assert_eq!(release_channel("1.0.0-beta.2+build"), "prerelease");
+    }
 
     #[test]
     fn desktop_uses_existing_absolute_home_without_moving_legacy_files() {

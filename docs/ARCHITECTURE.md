@@ -136,6 +136,14 @@ pinned bundler). No host security settings are changed. See
 [packaging inputs and trust limits](design_logs/022-reproducible-desktop-packaging.md)
 and [Developer ID release policy](design_logs/024-developer-id-release.md).
 
+### Signed application updates
+
+Settings exposes a native update-availability check, with download/install disabled
+until dedicated Tauri signing keys, verified artifacts/feed, version/channel policy,
+and safe active-work coordination are provisioned. No update polling or automatic
+restart occurs. Apple notarization alone does not enable updater trust. See the
+[exact provisioning and acceptance contract](signed-updater.md).
+
 ### Domain Layer
 
 ### Orchestration Boundary (`src/atc/orchestration/`)
