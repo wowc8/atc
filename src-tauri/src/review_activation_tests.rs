@@ -5,7 +5,7 @@ mod tests {
     #[test]
     fn real_review_http_preserves_both_homes_and_rejects_changed_stage() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
+            .join("..")
             .canonicalize()
             .unwrap();
         let base = std::env::temp_dir().join(format!("activation-{}", std::process::id()));
@@ -50,7 +50,16 @@ with sqlite3.connect(h/'atc.db') as db:
             .output()
             .unwrap();
         let program = std::path::PathBuf::from(String::from_utf8(python.stdout).unwrap().trim());
-        let args = vec!["-m".into(), "atc.core.paused_candidate".into()];
+        let (program, args) = match std::env::var_os("ATC_TEST_SIDECAR") {
+            Some(binary) => (
+                std::path::PathBuf::from(binary),
+                vec!["--maintenance-review-worker".into()],
+            ),
+            None => (
+                program,
+                vec!["-m".into(), "atc.core.paused_candidate".into()],
+            ),
+        };
         let before = std::fs::read(home.join("atc.db")).unwrap();
         let marker = std::fs::read(home.join(".atc-review.json")).unwrap();
         let mut session =
@@ -77,6 +86,17 @@ with sqlite3.connect(h/'atc.db') as db:
             std::fs::read(home.join(".atc-review.json")).unwrap()
         );
         assert_eq!(std::fs::read(source.join("atc.db")).unwrap(), source_bytes);
+        let mut reopened =
+            ReviewSession::open(&program, &args, &source, &home, Generation(4)).unwrap();
+        assert!(!reopened.inventory().unwrap().activation_allowed);
+        reopened.close().unwrap();
+        drop(reopened);
+        assert!(probe(), "destination remained locked after reopen/close");
+        assert_eq!(before, std::fs::read(home.join("atc.db")).unwrap());
+        assert_eq!(
+            marker,
+            std::fs::read(home.join(".atc-review.json")).unwrap()
+        );
         std::fs::write(home.join("mapping-audit.json"), b"changed").unwrap();
         assert!(matches!(
             ReviewSession::open(&program, &args, &source, &home, Generation(4)),
