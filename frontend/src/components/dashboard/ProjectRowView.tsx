@@ -15,7 +15,13 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Project, Session, Task, Leader, GitHubSummary } from "../../types";
+import type {
+  Project,
+  Session,
+  Task,
+  Leader,
+  GitHubSummary,
+} from "../../types";
 import { getProjectMilestoneStatus } from "../../utils/milestones";
 import KanbanBar from "../common/KanbanBar";
 import AceStatusSummary from "../common/AceStatusSummary";
@@ -38,22 +44,20 @@ interface RowProps {
   github: GitHubSummary | undefined;
 }
 
-function CIBadgeCompact({ summary }: { summary: GitHubSummary | undefined }) {
-  if (!summary) return <span className="ci-badge ci-badge--none">—</span>;
-  const rate = summary.ci_pass_rate;
-  if (rate >= 1) return <span className="ci-badge ci-badge--pass">✓</span>;
-  if (rate <= 0) return <span className="ci-badge ci-badge--fail">✗</span>;
-  return <span className="ci-badge ci-badge--partial">⟳</span>;
-}
-
 function StatusDot({ status }: { status: Project["status"] }) {
   return <span className={`status-dot status-dot--${status}`} />;
 }
 
-function SortableProjectRow({ project, sessions, tasks, github }: RowProps) {
+function SortableProjectRow({ project, sessions, tasks }: RowProps) {
   const navigate = useNavigate();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: project.id });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: project.id });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -63,8 +67,12 @@ function SortableProjectRow({ project, sessions, tasks, github }: RowProps) {
 
   const ms = getProjectMilestoneStatus(tasks);
   const done = tasks.filter((t) => t.status === "done").length;
-  const inProgress = tasks.filter((t) => t.status === "in_progress" || t.status === "assigned").length;
-  const todo = tasks.filter((t) => t.status === "pending" || t.status === "blocked").length;
+  const inProgress = tasks.filter(
+    (t) => t.status === "in_progress" || t.status === "assigned",
+  ).length;
+  const todo = tasks.filter(
+    (t) => t.status === "pending" || t.status === "blocked",
+  ).length;
 
   return (
     <div
@@ -89,7 +97,9 @@ function SortableProjectRow({ project, sessions, tasks, github }: RowProps) {
         onClick={() => navigate(`/projects/${project.id}`)}
         role="link"
         tabIndex={0}
-        onKeyDown={(e) => e.key === "Enter" && navigate(`/projects/${project.id}`)}
+        onKeyDown={(e) =>
+          e.key === "Enter" && navigate(`/projects/${project.id}`)
+        }
       >
         {project.name}
       </span>
@@ -101,8 +111,6 @@ function SortableProjectRow({ project, sessions, tasks, github }: RowProps) {
       <span className="project-row__ace">
         <AceStatusSummary sessions={sessions} projectId={project.id} />
       </span>
-
-      <CIBadgeCompact summary={github} />
 
       <button
         className="btn btn-sm project-row__open"

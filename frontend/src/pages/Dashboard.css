@@ -378,7 +378,7 @@
 
 .project-row {
   display: grid;
-  grid-template-columns: 24px 12px 1fr 180px 120px 160px 28px 40px;
+  grid-template-columns: 24px 12px 1fr 180px 120px 160px 40px;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);

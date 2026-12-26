@@ -15,7 +15,13 @@ import {
   arrayMove,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import type { Project, Session, Task, Leader, GitHubSummary } from "../../types";
+import type {
+  Project,
+  Session,
+  Task,
+  Leader,
+  GitHubSummary,
+} from "../../types";
 import { getProjectMilestoneStatus } from "../../utils/milestones";
 import KanbanBar from "../common/KanbanBar";
 import AceStatusSummary from "../common/AceStatusSummary";
@@ -43,14 +49,6 @@ interface CardProps {
   onDelete: (id: string) => Promise<void>;
 }
 
-function CIBadge({ summary }: { summary: GitHubSummary | undefined }) {
-  if (!summary) return <span className="ci-badge ci-badge--none">—</span>;
-  const rate = summary.ci_pass_rate;
-  if (rate >= 1) return <span className="ci-badge ci-badge--pass">✓</span>;
-  if (rate <= 0) return <span className="ci-badge ci-badge--fail">✗</span>;
-  return <span className="ci-badge ci-badge--partial">⟳</span>;
-}
-
 function StatusDot({ status }: { status: Project["status"] }) {
   return <span className={`status-dot status-dot--${status}`} />;
 }
@@ -60,13 +58,18 @@ function SortableProjectCard({
   sessions,
   tasks,
   leader,
-  github,
   onArchive,
   onDelete,
 }: CardProps) {
   const navigate = useNavigate();
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: project.id });
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: project.id });
 
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
@@ -77,8 +80,12 @@ function SortableProjectCard({
 
   const ms = getProjectMilestoneStatus(tasks);
   const done = tasks.filter((t) => t.status === "done").length;
-  const inProgress = tasks.filter((t) => t.status === "in_progress" || t.status === "assigned").length;
-  const todo = tasks.filter((t) => t.status === "pending" || t.status === "blocked").length;
+  const inProgress = tasks.filter(
+    (t) => t.status === "in_progress" || t.status === "assigned",
+  ).length;
+  const todo = tasks.filter(
+    (t) => t.status === "pending" || t.status === "blocked",
+  ).length;
 
   return (
     <div
@@ -103,12 +110,14 @@ function SortableProjectCard({
         <div className="project-card__header">
           <StatusDot status={project.status} />
           <h3 className="project-card__name">{project.name}</h3>
-          <CIBadge summary={github} />
         </div>
 
         {leader && (
           <div className="project-card__leader">
-            Leader: <span className={`leader-status leader-status--${leader.status}`}>{leader.status}</span>
+            Leader:{" "}
+            <span className={`leader-status leader-status--${leader.status}`}>
+              {leader.status}
+            </span>
           </div>
         )}
 
@@ -122,7 +131,10 @@ function SortableProjectCard({
       </div>
 
       <div className="project-card__actions">
-        <button className="btn btn-sm" onClick={() => void onArchive(project.id)}>
+        <button
+          className="btn btn-sm"
+          onClick={() => void onArchive(project.id)}
+        >
           Archive
         </button>
         <ConfirmPopover
@@ -186,9 +198,7 @@ export default function ProjectGridView({
 
   return (
     <>
-      {reorderError && (
-        <div className="view-error">{reorderError}</div>
-      )}
+      {reorderError && <div className="view-error">{reorderError}</div>}
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}

@@ -37,9 +37,9 @@ const MOCK_ENTRIES: ContextEntry[] = [
 ];
 
 function mockFetch(data: unknown = MOCK_ENTRIES, status = 200) {
-  return vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    new Response(JSON.stringify(data), { status }),
-  );
+  return vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response(JSON.stringify(data), { status }));
 }
 
 beforeEach(() => {
@@ -84,7 +84,7 @@ describe("ContextHub", () => {
     mockFetch([]);
     renderWithProviders(<ContextHub scope="global" />);
     await waitFor(() => {
-      expect(screen.getByText(/No context entries yet/)).toBeInTheDocument();
+      expect(screen.getByText(/No saved context entries/)).toBeInTheDocument();
     });
   });
 
@@ -102,7 +102,11 @@ describe("ContextHub", () => {
   it("shows scope tabs when showScopeTabs is true", async () => {
     mockFetch();
     renderWithProviders(
-      <ContextHub scope="global" showScopeTabs availableScopes={["global", "project"]} />,
+      <ContextHub
+        scope="global"
+        showScopeTabs
+        availableScopes={["global", "project"]}
+      />,
     );
     expect(screen.getByTestId("context-hub-tabs")).toBeInTheDocument();
     expect(screen.getByText("Global")).toBeInTheDocument();
