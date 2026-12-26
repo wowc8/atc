@@ -71,5 +71,7 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       # Pure native protocol tests: no sidecar, frontend, signing key or live backend.
       # Full desktop library compilation is a separate local/package acceptance gate.
-      - run: rustc --edition=2021 --test src-tauri/src/maintenance.rs -o "$RUNNER_TEMP/maintenance-tests"
-      - run: '"$RUNNER_TEMP/maintenance-tests"'
+      # Compile the production owner together with its real group-observer module.
+      # Filter execution to protocol tests; Python owned-channel fixtures belong
+      # to native-maintenance.yml's supported-Python integration environment.
+      - run: 'cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked maintenance::'
