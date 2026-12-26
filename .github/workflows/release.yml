@@ -71,14 +71,26 @@ jobs:
         run: cargo install tauri-cli --version 2.13.1 --locked
 
       - name: Build Tauri app
-        uses: tauri-apps/tauri-action@v0
+        uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Values stay in the environment, never interpolated into shell commands.
+          # The hook requires all five on macOS; Linux uses the existing build path.
+          APPLE_CERTIFICATE: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE || '' }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ runner.os == 'macOS' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
+          APPLE_API_ISSUER: ${{ runner.os == 'macOS' && secrets.APPLE_API_ISSUER || '' }}
+          APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_BASE64: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY_BASE64 || '' }}
         with:
-          tauriScript: cargo tauri
+          # This hook must return successfully BEFORE tauri-action discovers/uploads assets.
+          tauriScript: python3 scripts/release_build.py
           tagName: ${{ github.ref_name }}
           releaseName: "ATC ${{ github.ref_name }}"
           releaseBody: "Release candidate build."
           releaseDraft: false
           prerelease: ${{ contains(github.ref_name, '-rc') }}
           args: ${{ matrix.args }} -- --locked
+
+      - name: Remove temporary notarization key (including failed or cancelled builds)
+        if: always() && runner.os == 'macOS'
+        run: python3 scripts/release_build.py --cleanup

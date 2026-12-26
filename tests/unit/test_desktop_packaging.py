@@ -28,7 +28,9 @@ def test_tauri_graph_and_bundle_configuration() -> None:
     assert npm_lock["packages"]["node_modules/@tauri-apps/api"]["version"] == "2.13.0"
     config = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())
     assert config["bundle"]["active"] is True
-    assert config["bundle"]["macOS"]["signingIdentity"] == "-"
+    assert config["bundle"]["macOS"]["signingIdentity"] == (
+        "Developer ID Application: MATTHEW MADISON COLE (EU5WH62X97)"
+    )
     assert all(icon.endswith(".png") for icon in config["bundle"]["icon"])
 
 
