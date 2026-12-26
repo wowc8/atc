@@ -21,6 +21,9 @@ mod normal_replacement;
 #[cfg(test)]
 #[path = "normal_replacement_tests.rs"]
 mod normal_replacement_tests;
+#[cfg(test)]
+#[path = "repeat_update_tests.rs"]
+mod repeat_update_tests;
 pub struct NativeAdapter {
     runtime_ledger: Option<RuntimeLedger>,
     normal_command: Option<(std::path::PathBuf, Vec<String>)>,
@@ -363,14 +366,25 @@ impl NativeAdapter {
 impl Backend for NativeAdapter {
     fn begin(&mut self, current: Generation, purpose: Purpose) -> Result<(), &'static str> {
         self.check(current)?;
-        self.purpose = Some(purpose);
+        if self.replacement.is_some() || self.candidate.is_some() {
+            return Err("maintenance_candidate_still_owned");
+        }
         crate::maintenance_journal::reserve(
             self.journal
                 .as_ref()
                 .ok_or("maintenance_journal_unavailable")?,
             current,
             purpose,
-        )
+        )?;
+        // Only a newly reserved transaction may reset ephemeral state. Failed
+        // begin must never erase ownership or prior recovery evidence.
+        self.purpose = Some(purpose);
+        self.rolled_back = false;
+        self.stopped_candidate = false;
+        self.ready = None;
+        self.checkpoint_record = None;
+        self.database = None;
+        Ok(())
     }
     fn fence(&mut self, current: Generation) -> Result<(), &'static str> {
         self.check(current)?;

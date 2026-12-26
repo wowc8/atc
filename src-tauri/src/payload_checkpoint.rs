@@ -139,6 +139,30 @@ pub(super) fn save_complete(
     result.map_err(|_| "maintenance_checkpoint_io")
 }
 
+pub(super) fn retain_completed(
+    parent: &Path,
+    old: Generation,
+    next: Generation,
+) -> Result<(), &'static str> {
+    let result = (|| -> io::Result<()> {
+        let history = parent.join(format!("native-history-{}-{}", old.0, next.0));
+        let mut builder = fs::DirBuilder::new();
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700).create(&history)?; // no clobber, even partial histories
+        File::open(parent)?.sync_all()?;
+        for name in ["maintenance-intent.json", "transaction-state.json"] {
+            fs::hard_link(parent.join(name), history.join(name))?;
+        }
+        fs::rename(
+            parent.join("native-checkpoint"),
+            history.join("native-checkpoint"),
+        )?;
+        File::open(&history)?.sync_all()?;
+        File::open(parent)?.sync_all()
+    })();
+    result.map_err(|_| "maintenance_history_uncertain")
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

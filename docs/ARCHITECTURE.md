@@ -74,7 +74,16 @@ group/ledger ownership, failed durable receipt, activation refusal/channel loss,
 and interruption after transfer, durable commit and activation. These are injected
 boundary failures, not physical power-loss tests. Malformed inherited descriptors,
 continuous lease exclusion, repeated updates and packaged callback behavior still
-need independent acceptance. PR391's early-Quit fix is included by ancestry.
+need independent acceptance. Repeated-update regressions now reuse the original
+independent real-process probes: completed checkpoints, intent and commit state
+are retained in exclusive `native-history-OLD-NEXT` directories, and only a new
+successfully reserved transaction resets rollback/readiness/checkpoint state.
+Journal cleanup opens the parent before unlink and syncs a hard-linked
+`maintenance-intent.cleanup-pending` blocker before removing intent. Both native
+and Python ordinary startup reject either blocker. The guard's final unlink is
+last (no fallible operation follows); a crash may conservatively resurrect it
+and require recovery, rather than permit startup after a reported cleanup error.
+This is not physical power-loss acceptance. PR391's early-Quit fix is included by ancestry.
 A disposable source-level integration run is not a packaged installed
 application, release, or approval to resume agents.
 

@@ -10,10 +10,13 @@ use std::{
 /// Any entry (including corrupt, empty or dangling symlink) requires recovery.
 /// Only absence permits ordinary native startup; IO uncertainty fails closed.
 pub fn ensure_clear(path: &Path) -> Result<(), &'static str> {
-    match fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        _ => Err("maintenance_recovery_required"),
+    for entry in [path.to_path_buf(), path.with_extension("cleanup-pending")] {
+        match fs::symlink_metadata(entry) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+            _ => return Err("maintenance_recovery_required"),
+        }
     }
+    Ok(())
 }
 
 /// Reserve intent before fencing; fixed schema/size, exclusive no-clobber create,
@@ -45,9 +48,30 @@ pub fn validate_update(path: &Path, old: Generation, next: Generation) -> Result
 
 pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
     validate_update(path, old, next)?;
-    fs::remove_file(path)
-        .and_then(|_| fs::File::open(path.parent().unwrap())?.sync_all())
-        .map_err(|_| "update_intent_uncertain")
+    clear_durably(path).map_err(|_| "update_intent_uncertain")
+}
+
+// Establish a second durable blocker BEFORE unlinking intent. Open the parent
+// before either unlink; read-denied directories therefore retain the original.
+// On any fallible cleanup step the guard survives and ensure_clear refuses.
+// Guard unlink is deliberately last: do NOT add a fallible sync after it.
+// A crash may resurrect that last unlink (conservative recovery), never grant
+// startup after a reported cleanup error.
+fn clear_durably(path: &Path) -> std::io::Result<()> {
+    clear_with_sync(path, |directory| directory.sync_all())
+}
+
+fn clear_with_sync(
+    path: &Path,
+    sync_after_unlink: impl FnOnce(&fs::File) -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let directory = fs::File::open(path.parent().unwrap())?;
+    let guard = path.with_extension("cleanup-pending");
+    fs::hard_link(path, &guard)?;
+    directory.sync_all()?;
+    fs::remove_file(path)?;
+    sync_after_unlink(&directory)?;
+    fs::remove_file(guard)
 }
 
 pub fn reserve_quit(path: &Path, current: Generation) -> Result<(), &'static str> {
@@ -67,9 +91,7 @@ pub fn finish_quit(path: &Path, current: Generation) -> Result<(), &'static str>
     if record["purpose"] != "normal_quit" || record["current_generation"] != current.0 {
         return Err("quit_intent_mismatch");
     }
-    fs::remove_file(path)
-        .and_then(|_| fs::File::open(path.parent().unwrap())?.sync_all())
-        .map_err(|_| "quit_intent_uncertain")
+    clear_durably(path).map_err(|_| "quit_intent_uncertain")
 }
 
 fn reserve_kind(
@@ -79,6 +101,7 @@ fn reserve_kind(
     candidate: u64,
     rollback: u64,
 ) -> Result<(), &'static str> {
+    ensure_clear(path)?;
     let bytes = serde_json::to_vec(&serde_json::json!({
         "protocol_version": 1, "phase": "intent", "purpose": purpose,
         "current_generation": current.0, "candidate_generation": candidate,

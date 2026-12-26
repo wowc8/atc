@@ -203,6 +203,9 @@ impl NativeAdapter {
         }
         // Lost activation acknowledgement or failed cleanup is recovery-required,
         // never automatic rollback. The ledger already owns the replacement.
+        // Preserve completed recovery material under an exclusive generation
+        // history slot before clearing intent. No checkpoint is deleted/reused.
+        payload_checkpoint::retain_completed(journal.parent().unwrap(), old, generation)?;
         boundary("after_activation")?;
         crate::maintenance_journal::finish_update(&journal, old, generation)?;
         self.fenced = false;

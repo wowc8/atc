@@ -37,12 +37,13 @@ class HomeLease:
         try:
             # Same fixed marker as native startup. Any entry is unresolved;
             # never parse/adopt/repair it, including dangling links and directories.
-            try:
-                (self.home / ".atc" / "maintenance-intent.json").lstat()
-            except FileNotFoundError:
-                pass
-            else:
-                raise ValueError("maintenance_intent_unresolved")
+            for name in ("maintenance-intent.json", "maintenance-intent.cleanup-pending"):
+                try:
+                    (self.home / ".atc" / name).lstat()
+                except FileNotFoundError:
+                    pass
+                else:
+                    raise ValueError("maintenance_intent_unresolved")
         except BaseException:
             os.close(self.fd)
             self.fd = -1
