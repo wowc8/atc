@@ -89,10 +89,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Forward terminal input from WebSocket clients to PTY
     async def _on_ws_input(channel: str, data: str) -> None:
+        from atc.core.maintenance import MaintenanceRefused, runtime_admission
+
+        @runtime_admission
+        async def deliver() -> None:
+            await pty_pool.send_keys(channel.removeprefix("terminal:"), data)
+
         # channel is "terminal:{session_id}"
         session_id = channel.removeprefix("terminal:")
         try:
-            await pty_pool.send_keys(session_id, data)
+            await deliver()
+        except MaintenanceRefused:
+            logger.info("Terminal input refused by maintenance admission fence")
         except ValueError:
             logger.debug("No PTY reader for session %s (input dropped)", session_id)
 

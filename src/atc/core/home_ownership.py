@@ -51,10 +51,20 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
     Startup/teardown failures retain the lease until process exit because existing
     resources may still own DB handles. Never infer shutdown from a failed health check.
     """
+    from atc.core import maintenance
+
     original = app.router.lifespan_context
+    gate = maintenance.Admission(lease.instance_id, lease.generation)
+    if mode == "normal":
+        app.add_middleware(maintenance.AdmissionMiddleware, gate=gate)
+        app.state.maintenance = gate
 
     @asynccontextmanager
     async def owned_lifespan(app: FastAPI) -> Any:
+        if mode == "normal":
+            if maintenance.active is not None:
+                raise RuntimeError("A normal runtime already owns process admission")
+            maintenance.active = gate
         try:
             async with original(app):
                 lease.ready = True
@@ -68,10 +78,55 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
             if mode == "review":
                 lease.close()
             raise
+        if maintenance.active is gate:
+            maintenance.active = None
         lease.close()
 
     app.router.lifespan_context = owned_lifespan
     app.state.home_lease = lease
+
+    if mode == "normal":
+        import secrets
+
+        capability = os.environ.get("ATC_MAINTENANCE_TOKEN", "")
+
+        def authorize(request: Request) -> None:
+            from fastapi import HTTPException
+
+            if len(capability) < 32:
+                raise HTTPException(503, "maintenance_owner_unconfigured")
+            if not secrets.compare_digest(
+                request.headers.get("Authorization", ""), "Bearer " + capability
+            ):
+                raise HTTPException(403, "maintenance_owner_required")
+            if not lease.ready or lease.fd < 0:
+                raise HTTPException(503, "maintenance_backend_not_ready")
+            if (
+                request.query_params.get("instance_id") != lease.instance_id
+                or request.query_params.get("generation") != lease.generation
+            ):
+                raise HTTPException(409, "maintenance_generation_mismatch")
+
+        @app.post("/api/maintenance/fence")
+        async def fence(request: Request) -> JSONResponse:
+            authorize(request)
+            gate.fence(lease.instance_id, lease.generation)
+            return JSONResponse(
+                await gate.drain(getattr(app.state, "db", None)),
+                headers={"Cache-Control": "no-store"},
+            )
+
+        @app.get("/api/maintenance/status")
+        async def maintenance_status(request: Request) -> JSONResponse:
+            authorize(request)
+            if not gate.fenced:
+                from fastapi import HTTPException
+
+                raise HTTPException(409, "maintenance_fence_required")
+            return JSONResponse(
+                await gate.drain(getattr(app.state, "db", None)),
+                headers={"Cache-Control": "no-store"},
+            )
 
     @app.get("/api/readiness")
     async def readiness(request: Request) -> JSONResponse:
@@ -87,6 +142,8 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
                 "generation": lease.generation,
                 "mode": mode,
                 "runtime_enabled": mode == "normal",
+                "admission_fenced": gate.fenced if mode == "normal" else True,
+                "agents_paused": mode == "review",
             },
             status_code=200 if ready else 503,
             headers={"Cache-Control": "no-store"},
