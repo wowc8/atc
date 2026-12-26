@@ -26,14 +26,47 @@ impl ReviewSession {
         destination: &Path,
         generation: Generation,
     ) -> Result<Self, &'static str> {
+        // The Settings default is a dedicated direct child, not arbitrary source overlap.
+        // Canonicalization below excludes symlink aliases; receipt validation still binds
+        // every staged artifact before any candidate starts, with its own destination lease.
+        let dedicated_child = destination.parent()
+            == Some(source.join(".atc-restore-homes").as_path())
+            && destination
+                .file_name()
+                .and_then(|v| v.to_str())
+                .is_some_and(|name| {
+                    let Some(id) = name.strip_prefix("review-") else {
+                        return false;
+                    };
+                    id.len() == 36
+                        && id.bytes().enumerate().all(|(i, b)| {
+                            if [8, 13, 18, 23].contains(&i) {
+                                b == b'-'
+                            } else {
+                                b.is_ascii_digit() || (b'a'..=b'f').contains(&b)
+                            }
+                        })
+                        && id.as_bytes()[14] == b'4'
+                        && matches!(id.as_bytes()[19], b'8' | b'9' | b'a' | b'b')
+                });
+        if source.canonicalize().map_err(|_| "review_home_invalid")? != source {
+            return Err("review_home_invalid");
+        }
         if destination
             .canonicalize()
             .map_err(|_| "review_home_invalid")?
             != destination
             || destination == source
             || source.starts_with(destination)
-            || destination.starts_with(source)
+            || (destination.starts_with(source) && !dedicated_child)
         {
+            return Err("review_home_invalid");
+        }
+        let source_db =
+            std::fs::metadata(source.join("atc.db")).map_err(|_| "review_home_invalid")?;
+        let destination_db =
+            std::fs::metadata(destination.join("atc.db")).map_err(|_| "review_home_invalid")?;
+        if source_db.dev() == destination_db.dev() && source_db.ino() == destination_db.ino() {
             return Err("review_home_invalid");
         }
         let parent = destination.parent().ok_or("review_home_invalid")?;

@@ -1,0 +1,22 @@
+Error in sitecustomize; set PYTHONVERBOSE for traceback:
+ModuleNotFoundError: No module named 'hermes_constants'
+/private/tmp/atc-sol-package-venv/lib/python3.14/site-packages/pytest_asyncio/plugin.py:306: PytestDeprecationWarning: The configuration option "asyncio_default_fixture_loop_scope" is unset.
+The event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to "function" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: "function", "class", "module", "package", "session". Set it to "fixture-scope" to keep the current behavior.
+
+  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))
+.....................
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!! KeyboardInterrupt !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+/opt/homebrew/Cellar/python@3.14/3.14.4_1/Frameworks/Python.framework/Versions/3.14/lib/python3.14/asyncio/runners.py:132: KeyboardInterrupt
+(to show a full traceback on KeyboardInterrupt use --full-trace)
+21 passed in 126.06s (0:02:06)
+Task exception was never retrieved
+future: <Task finished name='Task-84' coro=<AdmissionMiddleware.__call__() done, defined at /private/tmp/atc-sol-package-venv/lib/python3.14/site-packages/atc/core/maintenance.py:176> exception=AssertionError('assert 1 == 0\n +  where 1 = <atc.core.maintenance.Admission object at 0x10db195b0>.inflight')>
+Traceback (most recent call last):
+  File "/private/tmp/atc-sol-package-venv/lib/python3.14/site-packages/atc/core/maintenance.py", line 193, in __call__
+    await self.app(scope, receive, send)
+  File "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/tests/unit/test_maintenance_idle_socket.py", line 27, in app
+    await receive()
+  File "/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-restore-webview-sol/tests/unit/test_maintenance_idle_socket.py", line 17, in receive
+    assert gate.inflight == 0
+AssertionError: assert 1 == 0
+ +  where 1 = <atc.core.maintenance.Admission object at 0x10db195b0>.inflight
