@@ -205,7 +205,7 @@ def test_apple_tool_failure_is_redacted(monkeypatch: pytest.MonkeyPatch) -> None
     assert "fixture-sensitive-output" not in str(error.value)
 
 
-@pytest.mark.parametrize("failure", [None, "build", "verify"])
+@pytest.mark.parametrize("failure", [None, "build", "notarize", "verify"])
 def test_macos_hook_order_and_cleanup(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -235,6 +235,15 @@ def test_macos_hook_order_and_cleanup(
             raise RuntimeError("rejected ticket")
 
     monkeypatch.setattr(release.subprocess, "run", build)
+    monkeypatch.setattr(release, "release_dmg", lambda _: tmp_path / "ATC.dmg")
+
+    def notarize(dmg: Path, env: dict[str, str]) -> None:
+        events.append("notarize")
+        assert Path(env["APPLE_API_KEY_PATH"]).exists()
+        if failure == "notarize":
+            raise RuntimeError("notarization rejected")
+
+    monkeypatch.setattr(release, "notarize_dmg", notarize)
     monkeypatch.setattr(release, "verify_artifacts", verify)
     args = ["build", "--target", "aarch64-apple-darwin", "--bundles", "dmg", "--", "--locked"]
     if failure:
@@ -242,7 +251,12 @@ def test_macos_hook_order_and_cleanup(
             release.main(args)
     else:
         release.main(args)
-    assert events == (["build"] if failure == "build" else ["build", "verify"])
+    expected = ["build", "notarize", "verify"]
+    if failure == "build":
+        expected = ["build"]
+    elif failure == "notarize":
+        expected = ["build", "notarize"]
+    assert events == expected
     assert keys and all(not key.exists() for key in keys)
 
 
@@ -284,11 +298,13 @@ def test_installer_checks_mounted_app_and_detaches_on_rejection(
         release.verify_artifacts(args, {"RUNNER_TEMP": str(tmp_path)})
     assert len(apps) == 1
     assert not (bundle / "macos/ATC.app").exists()
-    attach, detach = commands
+    validate, assess, attach, detach = commands
+    assert validate == ["xcrun", "stapler", "validate", str(dmg)]
+    assert assess[-1] == str(dmg) and "open" in assess
     assert attach[:4] == ["hdiutil", "attach", "-readonly", "-nobrowse"]
     assert detach == ["hdiutil", "detach", str(apps[0].parent)]
     assert not apps[0].parent.exists()
-    assert not any("stapler" in command and str(dmg) in command for command in commands)
+    assert not any("staple" in command for command in commands)  # verification is read-only
 
 
 @pytest.mark.parametrize("flag", ["--no-sign", "--no-bundle"])
@@ -299,6 +315,60 @@ def test_release_rejects_unsigned_flags(monkeypatch: pytest.MonkeyPatch, flag: s
     with pytest.raises(RuntimeError, match="forbidden"):
         release.main(["build", flag])
     run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "response",
+    ["accepted", "invalid", "pending", "malformed", "array", "tool", "timeout", "staple"],
+)
+def test_final_dmg_notarization_is_fail_closed_and_redacted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, response: str
+) -> None:
+    env = credentials(tmp_path)
+    env["APPLE_API_KEY_PATH"] = str(tmp_path / "AuthKey.p8")
+    dmg = tmp_path / "ATC.dmg"
+    events: list[str] = []
+    monkeypatch.setattr(release, "verify_signature", lambda _: events.append("signature"))
+
+    def submit(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        events.append("submit")
+        assert args[:4] == ["xcrun", "notarytool", "submit", str(dmg)]
+        assert args[args.index("--key") + 1] == env["APPLE_API_KEY_PATH"]
+        assert args[args.index("--key-id") + 1] == env["APPLE_API_KEY"]
+        assert args[args.index("--issuer") + 1] == env["APPLE_API_ISSUER"]
+        assert "--wait" in args and "--timeout" in args and "json" in args
+        assert kwargs == {"check": True, "capture_output": True, "text": True, "timeout": 1260}
+        if response == "tool":
+            raise subprocess.CalledProcessError(1, args, stderr="fixture-sensitive ::error::")
+        if response == "timeout":
+            raise subprocess.TimeoutExpired(args, 1260, stderr="fixture-sensitive")
+        output = {
+            "invalid": '{"status":"Invalid","message":"fixture-sensitive"}',
+            "pending": '{"status":"In Progress"}',
+            "malformed": "fixture-sensitive ::error::",
+            "array": "[]",
+        }.get(response, '{"status":"Accepted"}')
+        return subprocess.CompletedProcess(args, 0, output, "")
+
+    def staple(args: list[str]) -> str:
+        assert args == ["xcrun", "stapler", "staple", str(dmg)]
+        events.append("staple")
+        if response == "staple":
+            raise RuntimeError("stapling failed")
+        return ""
+
+    monkeypatch.setattr(release.subprocess, "run", submit)
+    monkeypatch.setattr(release, "checked_output", staple)
+    if response == "accepted":
+        release.notarize_dmg(dmg, env)
+        assert events == ["signature", "submit", "staple"]
+    else:
+        with pytest.raises(RuntimeError) as error:
+            release.notarize_dmg(dmg, env)
+        assert "fixture" not in str(error.value) and "::error::" not in str(error.value)
+        assert events == (
+            ["signature", "submit", "staple"] if response == "staple" else ["signature", "submit"]
+        )
 
 
 def test_workflow_gate_and_env_only_secret_transport() -> None:

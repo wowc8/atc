@@ -20,6 +20,8 @@ SPEC.loader.exec_module(release)
     [
         None,
         "dmg",
+        "dmg-ticket",
+        "dmg-gatekeeper",
         "app",
         "shell",
         "sidecar",
@@ -112,9 +114,22 @@ def test_dmg_only_full_trust_chain(
                     if failure == "runtime":
                         output = output.replace("(runtime)", "")
         elif args[:3] == ["xcrun", "stapler", "validate"]:
-            reject = failure == "ticket"
+            reject = failure == ("dmg-ticket" if args[-1] == str(dmg) else "ticket")
         elif args[0] == "spctl":
-            reject = failure == "gatekeeper"
+            if args[-1] == str(dmg):
+                assert args == [
+                    "spctl",
+                    "--assess",
+                    "--type",
+                    "open",
+                    "--context",
+                    "context:primary-signature",
+                    "--verbose=4",
+                    str(dmg),
+                ]
+                reject = failure == "dmg-gatekeeper"
+            else:
+                reject = failure == "gatekeeper"
         else:
             pytest.fail(f"Unexpected tool: {args}")
         if reject:
@@ -136,7 +151,7 @@ def test_dmg_only_full_trust_chain(
         assert any(call[:3] == ["xcrun", "stapler", "validate"] for call in calls)
         assert any(call[0] == "spctl" for call in calls)
     assert not (bundle / "macos/ATC.app").exists()
-    if failure == "dmg":
+    if failure in ("dmg", "dmg-ticket", "dmg-gatekeeper"):
         assert mount is None  # invalid installer rejected before mounting
     else:
         assert mount is not None
@@ -205,9 +220,10 @@ def test_mount_cleanup_failure_paths(
         release.verify_artifacts(
             ["build", "--target", "aarch64-apple-darwin"], {"RUNNER_TEMP": str(tmp_path)}
         )
-    mount = Path(calls[0][calls[0].index("-mountpoint") + 1])
+    attach = next(call for call in calls if call[:2] == ["hdiutil", "attach"])
+    mount = Path(attach[attach.index("-mountpoint") + 1])
     if failure == "attach":
-        assert len(calls) == 1
+        assert len(calls) == 3
         assert not mount.exists()
         return
     assert calls[-1][:2] == ["hdiutil", "detach"]
@@ -250,7 +266,7 @@ def test_retained_standalone_app_is_also_required(
         with pytest.raises(RuntimeError, match="retained app rejected"):
             release.verify_artifacts(args, {"RUNNER_TEMP": str(tmp_path)})
         assert apps == [standalone]
-        assert not commands
+        assert len(commands) == 2  # container gates precede the standalone app
     else:
         release.verify_artifacts(args, {"RUNNER_TEMP": str(tmp_path)})
         assert len(apps) == 2 and apps[0] == standalone

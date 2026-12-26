@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import json
 import os
 import plistlib
 import shutil
@@ -145,7 +146,46 @@ def verify_app(app: Path) -> None:
     checked_output(["spctl", "--assess", "--type", "execute", "--verbose=4", str(app)])
 
 
-def verify_artifacts(args: list[str], env: Mapping[str, str]) -> None:
+def notarize_dmg(dmg: Path, env: Mapping[str, str]) -> None:
+    """Submit the final signed container, then staple before any upload discovery."""
+    verify_signature(dmg)
+    # Do not use checked_output: authentication arguments must never enter errors.
+    try:
+        result = subprocess.run(
+            [
+                "xcrun",
+                "notarytool",
+                "submit",
+                str(dmg),
+                "--key",
+                env["APPLE_API_KEY_PATH"],
+                "--key-id",
+                env["APPLE_API_KEY"],
+                "--issuer",
+                env["APPLE_API_ISSUER"],
+                "--wait",
+                "--timeout",
+                "20m",
+                "--output-format",
+                "json",
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=1260,
+        )
+    except (subprocess.SubprocessError, OSError):
+        raise RuntimeError("Final DMG notarization failed (tool output withheld)") from None
+    try:
+        response = json.loads(result.stdout)
+    except (ValueError, TypeError):
+        raise RuntimeError("Final DMG notarization returned invalid JSON") from None
+    if not isinstance(response, dict) or response.get("status") != "Accepted":
+        raise RuntimeError("Final DMG notarization was not Accepted")
+    checked_output(["xcrun", "stapler", "staple", str(dmg)])
+
+
+def release_dmg(args: list[str]) -> Path:
     try:
         target = args[args.index("--target") + 1]
     except (ValueError, IndexError):
@@ -158,14 +198,31 @@ def verify_artifacts(args: list[str], env: Mapping[str, str]) -> None:
     dmgs = list((bundle / "dmg").glob("*.dmg"))
     if len(dmgs) != 1:
         raise RuntimeError("Expected exactly one release DMG")
-    dmg = dmgs[0]
+    return dmgs[0]
+
+
+def verify_artifacts(args: list[str], env: Mapping[str, str]) -> None:
+    dmg = release_dmg(args)
+    bundle = dmg.parent.parent
     verify_signature(dmg)
+    checked_output(["xcrun", "stapler", "validate", str(dmg)])
+    checked_output(
+        [
+            "spctl",
+            "--assess",
+            "--type",
+            "open",
+            "--context",
+            "context:primary-signature",
+            "--verbose=4",
+            str(dmg),
+        ]
+    )
     standalone = bundle / "macos/ATC.app"
     if standalone.exists():
         # Also gate a separately retained app when app,dmg are requested together.
         verify_app(standalone)
-    # Pinned Tauri notarizes/staples the APP before creating/signing the DMG.
-    # Validate the ticket in the actual read-only installer, not a nonexistent DMG ticket.
+    # Tauri staples the app before packaging; independently gate both trust boundaries.
     directory = tempfile.mkdtemp(prefix="atc-dmg-", dir=env["RUNNER_TEMP"])
     try:
         mounted = False
@@ -222,6 +279,7 @@ def main(args: list[str]) -> None:
         raise RuntimeError("Release requires pinned tauri-cli 2.13.1")
     with signing_environment(os.environ) as child:
         subprocess.run(command, env=child, check=True)
+        notarize_dmg(release_dmg(args), child)
         verify_artifacts(args, child)
 
 

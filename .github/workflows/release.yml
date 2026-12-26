@@ -82,7 +82,8 @@ jobs:
           APPLE_API_KEY: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY || '' }}
           APPLE_API_KEY_BASE64: ${{ runner.os == 'macOS' && secrets.APPLE_API_KEY_BASE64 || '' }}
         with:
-          # This hook must return successfully BEFORE tauri-action discovers/uploads assets.
+          # Before asset discovery/upload: notarize + staple the final signed DMG,
+          # then require DMG stapler/Gatekeeper gates AND mounted-app trust gates.
           tauriScript: python3 scripts/release_build.py
           tagName: ${{ github.ref_name }}
           releaseName: "ATC ${{ github.ref_name }}"
