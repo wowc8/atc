@@ -25,6 +25,16 @@ def _quote(name: str) -> str:
     return '"' + name.replace('"', '""') + '"'
 
 
+def _reference_text(value: object, table: str, field: str) -> str:
+    # Non-STRICT SQLite TEXT columns can contain BLOBs or NULL identifiers.
+    # Never decode/coerce these or leak raw values into diagnostics/reports.
+    if not isinstance(value, str) or not value or "\x00" in value:
+        raise ValueError(
+            f"Invalid backup reference field {table}.{field}: expected nonempty TEXT without NUL"
+        )
+    return value
+
+
 def _inspect(archive: Path) -> dict[str, Any]:
     # A fixed reviewed contract, not the destination DB or executed migrations.
     policy = json.loads(Path(__file__).with_name("inspection_schema_v1.json").read_text())
@@ -38,11 +48,14 @@ def _inspect(archive: Path) -> dict[str, Any]:
             blockers.append("unsupported_user_version")
         if migrations != policy["migrations"]:
             blockers.append("unsupported_migration_ledger")
+        manifest_counts = manifest.get("entry_counts")
         if (
             manifest.get("db_schema_version") != user_version
             or type(manifest.get("db_schema_version")) is not int
             or manifest.get("schema_migrations") != migrations
-            or manifest.get("entry_counts") != counts
+            or not isinstance(manifest_counts, dict)
+            or any(type(count) is not int for count in manifest_counts.values())
+            or manifest_counts != counts
             or not isinstance(manifest.get("atc_version"), str)
             or not manifest["atc_version"]
         ):
@@ -75,12 +88,15 @@ def _inspect(archive: Path) -> dict[str, Any]:
             def add(
                 kind: str,
                 table: str,
-                record_id: str,
+                record_id: object,
                 field: str,
-                value: Any,
-                **details: Any,
+                value: object,
+                **details: object,
             ) -> None:
                 nonlocal total_references
+                record_id = _reference_text(record_id, table, "id")
+                value = _reference_text(value, table, field)
+                details = {key: _reference_text(item, table, key) for key, item in details.items()}
                 total_references += 1
                 if len(references) < _MAX_REFERENCES:
                     references.append(
@@ -193,7 +209,7 @@ def _inspect(archive: Path) -> dict[str, Any]:
 async def inspect_archive(archive: Path) -> dict[str, Any]:
     """Validate and inventory a v1 .atcb without touching any application instance.
 
-    Malformed archives raise ValueError; readable unsupported schemas return a
+    Malformed archives/reference fields raise ValueError; unsupported schemas return a
     blocked report. Exact schema support is NOT permission to restore/activate.
     No destination, config, provider, migration runner or runtime is consulted.
     """

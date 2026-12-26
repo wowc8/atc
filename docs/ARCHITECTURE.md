@@ -96,8 +96,13 @@ See [backup safety and portability limits](design_logs/026-backup-safety.md)
 before recovery. Slice 1 of the [staged cross-machine restore proposal](design_logs/027-portable-restore-proposal.md)
 adds a library-only, versioned read-only archive coverage/schema report. Exact
 schema/ledger support is fail-closed and never grants activation; external repo
-and instruction references are explicitly NOT bundled or probed. The remaining
-portable restore workflow is future work; API/UI restore stays disabled.
+and instruction references are explicitly NOT bundled or probed. Reference paths,
+identifiers and exported reference metadata must be nonempty SQLite TEXT without
+NUL; malformed fields raise a field-specific `ValueError`, even when reference
+details are truncated. Manifest counts must be exact integers (not booleans or
+floats); mismatches return a blocked JSON-safe report. Inspection never coerces
+BLOB paths or changes archive bytes. The remaining portable restore workflow is
+future work; API/UI restore stays disabled.
 
 ### Application Layer (`src/atc/api/`)
 

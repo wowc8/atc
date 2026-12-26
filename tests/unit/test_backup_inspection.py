@@ -209,6 +209,62 @@ async def test_untrusted_manifest_is_not_compatibility_proof(archive, tmp_path, 
     assert "manifest_metadata_mismatch" in report["schema_compatibility"]["blockers"]
 
 
+@pytest.mark.parametrize(
+    "sql,field",
+    [
+        ("UPDATE context_entries SET value=x'ff'", "context_entries.value"),
+        ("UPDATE projects SET repo_path=x'ff'", "projects.repo_path"),
+        ("UPDATE context_entries SET id=x'ff' WHERE id='global'", "context_entries.id"),
+        ("UPDATE context_entries SET scope=x'ff'", "context_entries.scope"),
+        (
+            "UPDATE context_entries SET project_id=x'ff' WHERE project_id IS NOT NULL;"
+            "UPDATE projects SET id=x'ff'",
+            "projects.id",
+        ),
+        ("UPDATE context_entries SET id=NULL", "context_entries.id"),
+        ("UPDATE context_entries SET value=''", "context_entries.value"),
+        ("UPDATE projects SET repo_path='repo' || char(0) || 'path'", "projects.repo_path"),
+    ],
+)
+@pytest.mark.parametrize("reference_limit", [0, 1000])
+async def test_malformed_reference_fields_rejected_without_mutation(
+    archive, tmp_path, monkeypatch, sql, field, reference_limit
+):
+    _, backup = archive
+    changed = rewrite(backup, tmp_path, sql)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(scratch))
+    # Validation must still run for reference rows omitted by the detail cap.
+    monkeypatch.setattr("atc.backup.inspection._MAX_REFERENCES", reference_limit)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    with pytest.raises(ValueError, match=f"Invalid backup reference field {field}"):
+        await inspect_archive(changed)
+    assert before == {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.parametrize("count", [True, False, 1.0, "1", None, -1])
+async def test_manifest_counts_require_exact_integers(archive, tmp_path, count):
+    _, backup = archive
+    with tarfile.open(backup) as tar:
+        stream = tar.extractfile("manifest.json")
+        assert stream is not None
+        counts = json.load(stream)["entry_counts"]
+    # True and 1.0 compare equal to the real one-row projects count; False
+    # compares equal to an empty-table count. Neither is an integer contract.
+    table = "projects" if count is not False else "task_assignments"
+    counts[table] = count
+    changed = rewrite(backup, tmp_path, entry_counts=counts)
+    before = changed.read_bytes()
+    report = await inspect_archive(changed)
+    assert "manifest_metadata_mismatch" in report["schema_compatibility"]["blockers"]
+    assert report["schema_compatibility"]["status"] == "blocked"
+    assert report["activation_allowed"] is False
+    json.dumps(report)
+    assert changed.read_bytes() == before
+
+
 async def test_invalid_archive_rejected_and_scratch_removed(tmp_path, monkeypatch):
     scratch = tmp_path / "scratch"
     scratch.mkdir()
