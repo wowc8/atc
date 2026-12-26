@@ -7,3 +7,28 @@
 .context-page h1 {
   margin-bottom: var(--space-4);
 }
+
+.context-page__owners {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.context-page__owners label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 180px;
+}
+
+.context-page__sources {
+  margin-top: var(--space-4);
+}
+
+.context-page__sources pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 360px;
+  overflow: auto;
+}

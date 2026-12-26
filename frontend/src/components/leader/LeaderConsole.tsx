@@ -7,13 +7,8 @@ import {
 import { useAppContext } from "../../context/AppContext";
 import StatusBadge from "../common/StatusBadge";
 import ConfirmPopover from "../common/ConfirmPopover";
-import GitHubPanel from "../dashboard/GitHubPanel";
-import type {
-  DeliveryStatusResponse,
-  Leader,
-  LeaderRuntimeHealth,
-  Project,
-} from "../../types";
+
+import type { DeliveryStatusResponse, Leader, Project } from "../../types";
 import "./LeaderConsole.css";
 
 interface LeaderConsoleProps {
@@ -22,10 +17,6 @@ interface LeaderConsoleProps {
   project?: Project;
   onRefresh: () => Promise<void> | void;
 }
-
-type Tab = "github";
-
-const TABS: { id: Tab; label: string }[] = [{ id: "github", label: "GitHub" }];
 
 export default function LeaderConsole({
   projectId,
@@ -39,9 +30,7 @@ export default function LeaderConsole({
   const [error, setError] = useState<string | null>(null);
   const [deliveryStatus, setDeliveryStatus] =
     useState<DeliveryStatusResponse | null>(null);
-  const [health, setHealth] = useState<LeaderRuntimeHealth | null>(null);
-  const [healthLoading, setHealthLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<Tab>("github");
+
   const autoStarted = useRef(false);
   const userStopped = useRef(false);
 
@@ -80,58 +69,6 @@ export default function LeaderConsole({
       void handleStart();
     }
   }, [isTerminalProvider, isIdle, loading, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    if (!leader?.session_id && !isRunning) {
-      setHealth(null);
-      return;
-    }
-    void refreshHealth();
-    const timer = window.setInterval(() => {
-      void refreshHealth();
-    }, 10_000);
-    return () => window.clearInterval(timer);
-  }, [leader?.session_id, isRunning, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function refreshHealth() {
-    setHealthLoading(true);
-    try {
-      const res = await api.get<LeaderRuntimeHealth>(
-        `/projects/${projectId}/leader/health`,
-      );
-      if (
-        res &&
-        !Array.isArray(res) &&
-        typeof res === "object" &&
-        "runtime_state" in res
-      ) {
-        setHealth(res);
-      }
-    } catch (err) {
-      console.error("Failed to load leader health:", err);
-    } finally {
-      setHealthLoading(false);
-    }
-  }
-
-  async function handleRecoveryDryRun() {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await api.post<DeliveryStatusResponse>(
-        `/projects/${projectId}/leader/recover`,
-        { dry_run: true, policy: "inspect_first" },
-      );
-      setDeliveryStatus(res);
-      await refreshHealth();
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Failed to inspect recovery";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
 
   async function handleStart() {
     userStopped.current = false;
@@ -199,17 +136,6 @@ export default function LeaderConsole({
     }
   }
 
-  const healthGuidance = health?.operator_guidance ?? {
-    severity: "ok" as const,
-    summary: "No operator guidance available",
-    recommended_action: "none" as const,
-    command: null,
-  };
-  const leaderHealthState =
-    health?.leader_state ?? health?.kickoff_state.kickoff_state ?? "unknown";
-  const recommendedCommand =
-    health?.recommended_command ?? healthGuidance.command;
-
   return (
     <div className="leader-console" data-testid="leader-console">
       <div className="leader-console__header">
@@ -264,52 +190,6 @@ export default function LeaderConsole({
         </div>
       )}
 
-      {health && (
-        <div
-          className={`leader-console__health leader-console__health--${healthGuidance.severity}`}
-          data-testid="leader-health-guidance"
-        >
-          <div className="leader-console__health-topline">
-            <strong>Leader health:</strong> {healthGuidance.summary}
-          </div>
-          <div className="leader-console__health-grid">
-            <span>Runtime: {health.runtime_state}</span>
-            <span>Delivery: {health.delivery_state}</span>
-            <span>Leader: {leaderHealthState}</span>
-            <span>Tasks: {health.task_graph_state.total ?? 0}</span>
-          </div>
-          {health.current_blocker && (
-            <div className="leader-console__health-blocker">
-              Blocker: {health.current_blocker}
-            </div>
-          )}
-          {healthGuidance.recommended_action !== "none" && (
-            <div className="leader-console__health-action">
-              Recommended: {healthGuidance.recommended_action}
-              {recommendedCommand ? ` — ${recommendedCommand}` : ""}
-            </div>
-          )}
-          <div className="leader-console__health-controls">
-            <button
-              className="btn btn-secondary btn-sm"
-              onClick={refreshHealth}
-              disabled={healthLoading}
-            >
-              {healthLoading ? "Refreshing..." : "Refresh health"}
-            </button>
-            {healthGuidance.severity === "blocked" && (
-              <button
-                className="btn btn-secondary btn-sm"
-                onClick={handleRecoveryDryRun}
-                disabled={loading}
-              >
-                Inspect recovery
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
       {!isRunning && !isTerminalProvider && (
         <div className="leader-console__start-form">
           <div className="form-group">
@@ -338,24 +218,6 @@ export default function LeaderConsole({
           <TerminalSlot channel={terminalChannel} />
         </div>
       )}
-
-      {/* Tab bar */}
-      <div className="leader-console__tabs">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            className={`leader-console__tab${activeTab === tab.id ? " leader-console__tab--active" : ""}`}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Tab content */}
-      <div className="leader-console__tab-content">
-        {activeTab === "github" && <GitHubPanel projectId={projectId} />}
-      </div>
     </div>
   );
 }

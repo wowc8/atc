@@ -60,9 +60,16 @@ The supported user workflow is Codex-only. Fresh runtime configuration and new
 projects default to Codex. Settings and project creation do not expose provider
 selection or Claude/OpenCode configuration. Provider abstractions, compatibility
 APIs, and saved legacy identities remain intact for a future switching release.
-Saved non-Codex defaults are explicitly warned about in Settings and preserved;
-operators must stop sessions and migrate configuration offline, not trigger live
-conversion. See [release scope and migration](design_logs/019-codex-only-release.md).
+Saved non-Codex defaults remain preserved; operators must stop sessions and migrate
+configuration offline, not trigger live conversion. The entire Codex Runtime
+Settings section (including its legacy warning) is now hidden, along with GitHub
+integration UI, Leader health guidance, and Resource Limits controls. Backend
+configuration, compatibility APIs, stored integration data, terminal lifecycle,
+and token/usage telemetry remain unchanged. Central Context now requires explicit
+project/session ownership and separates saved Tower memory from Global entries;
+it does not browse repository files or deployed instruction manifests. See
+[settings/context simplification](design_logs/025-settings-context-simplification.md)
+and [release scope and migration](design_logs/019-codex-only-release.md).
 The Provider Helper Subagents settings section and its unused API/config controls
 have been removed. Old `provider_helpers` YAML keys are ignored on load; they never
 controlled runtime execution. Native Codex subagents, provider helper runtime/audit

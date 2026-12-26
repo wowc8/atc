@@ -34,7 +34,15 @@ function setMockState(overrides: Partial<AppState> = {}) {
       leader_session_id: null,
       leader_activity_preview: null,
     },
-    towerProgress: { project_id: null, done: 0, total: 0, in_progress: 0, todo: 0, progress_pct: 0, all_done: false },
+    towerProgress: {
+      project_id: null,
+      done: 0,
+      total: 0,
+      in_progress: 0,
+      todo: 0,
+      progress_pct: 0,
+      all_done: false,
+    },
     brainStatus: { status: "idle", message: "Idle", active_projects: 0 },
     leaders: {},
     failureLogs: [],
@@ -93,59 +101,118 @@ const codexProject: Project = {
 };
 
 describe("LeaderConsole", () => {
-  it("keeps GitHub available without a Budget tab or budget requests", () => {
-    render(<LeaderConsole projectId="proj-1" leader={undefined} onRefresh={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "GitHub" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /budget/i })).not.toBeInTheDocument();
-    expect(globalThis.fetch).not.toHaveBeenCalledWith(
-      expect.stringMatching(/budget/),
-      expect.anything(),
+  it("hides GitHub without issuing PR requests", () => {
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={undefined}
+        onRefresh={vi.fn()}
+      />,
     );
+    expect(
+      screen.queryByRole("button", { name: "GitHub" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByTestId("github-panel")).not.toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("renders the leader console", () => {
-    render(<LeaderConsole projectId="proj-1" leader={undefined} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={undefined}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByTestId("leader-console")).toBeInTheDocument();
   });
 
   it("shows Start button when leader is idle", () => {
-    render(<LeaderConsole projectId="proj-1" leader={idleLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={idleLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByText("Start")).toBeInTheDocument();
   });
 
   it("shows Stop button when leader is managing", () => {
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByText("Stop")).toBeInTheDocument();
   });
 
   it("shows Stop button when leader is planning", () => {
-    render(<LeaderConsole projectId="proj-1" leader={planningLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={planningLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByText("Stop")).toBeInTheDocument();
   });
 
   it("shows Start button when leader is undefined", () => {
-    render(<LeaderConsole projectId="proj-1" leader={undefined} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={undefined}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByText("Start")).toBeInTheDocument();
   });
 
   it("shows goal input when not running", () => {
-    render(<LeaderConsole projectId="proj-1" leader={idleLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={idleLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByLabelText("Goal (optional)")).toBeInTheDocument();
   });
 
   it("hides goal input when running", () => {
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.queryByLabelText("Goal (optional)")).not.toBeInTheDocument();
   });
 
   it("shows terminal chrome when leader has a goal and is running", () => {
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByTestId("leader-console")).toBeInTheDocument();
     expect(screen.getByText("Stop")).toBeInTheDocument();
   });
 
   it("shows status badge for leader", () => {
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     expect(screen.getByText("managing")).toBeInTheDocument();
   });
 
@@ -154,11 +221,20 @@ describe("LeaderConsole", () => {
     const onRefresh = vi.fn().mockResolvedValue(undefined);
     vi.spyOn(globalThis, "fetch").mockImplementation(() =>
       Promise.resolve(
-        new Response(JSON.stringify({ status: "started", session_id: "sess-new" }), { status: 200 }),
+        new Response(
+          JSON.stringify({ status: "started", session_id: "sess-new" }),
+          { status: 200 },
+        ),
       ),
     );
 
-    render(<LeaderConsole projectId="proj-1" leader={idleLeader} onRefresh={onRefresh} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={idleLeader}
+        onRefresh={onRefresh}
+      />,
+    );
     await user.click(screen.getByText("Start"));
 
     await waitFor(() => {
@@ -175,7 +251,13 @@ describe("LeaderConsole", () => {
       ),
     );
 
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={onRefresh} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={onRefresh}
+      />,
+    );
     await user.click(screen.getByText("Stop"));
 
     const confirmBtn = screen.getByTestId("confirm-popover-confirm");
@@ -190,56 +272,52 @@ describe("LeaderConsole", () => {
     const user = userEvent.setup();
     let resolvePost!: (v: Response) => void;
     vi.spyOn(globalThis, "fetch").mockImplementation(
-      () => new Promise<Response>((r) => { resolvePost = r; }),
+      () =>
+        new Promise<Response>((r) => {
+          resolvePost = r;
+        }),
     );
 
-    render(<LeaderConsole projectId="proj-1" leader={idleLeader} onRefresh={vi.fn()} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={idleLeader}
+        onRefresh={vi.fn()}
+      />,
+    );
     await user.click(screen.getByText("Start"));
     expect(screen.getByText("Starting...")).toBeInTheDocument();
 
-    resolvePost(new Response(JSON.stringify({ status: "started" }), { status: 200 }));
+    resolvePost(
+      new Response(JSON.stringify({ status: "started" }), { status: 200 }),
+    );
   });
 
-  it("surfaces Leader health state and recommended recovery command", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation(() =>
-      Promise.resolve(
-        new Response(
-          JSON.stringify({
-            leader_state: "blocked_on_provider_prompt",
-            runtime_state: "blocked",
-            delivery_state: "blocked",
-            current_blocker: "prompt_not_submitted",
-            recommended_command: "atc leader recover --project-id proj-1 --dry-run",
-            kickoff_state: { kickoff_state: "fallback_should_not_render" },
-            task_graph_state: { total: 0 },
-            ace_dispatch: {},
-            operator_guidance: {
-              severity: "blocked",
-              summary: "Kickoff prompt was not submitted to the provider.",
-              recommended_action: "run_inspect_first_recovery",
-              command: "atc leader recover --project-id proj-1 --dry-run",
-              details: "Use dry-run first.",
-            },
-          }),
-          { status: 200 },
-        ),
-      ),
+  it("hides Leader health without polling or recovery requests", () => {
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={managingLeader}
+        onRefresh={vi.fn()}
+      />,
     );
-
-    render(<LeaderConsole projectId="proj-1" leader={managingLeader} onRefresh={vi.fn()} />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId("leader-health-guidance")).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Leader: blocked_on_provider_prompt/)).toBeInTheDocument();
-    expect(screen.getByText(/Recommended: run_inspect_first_recovery/)).toHaveTextContent(
-      "atc leader recover --project-id proj-1 --dry-run",
-    );
+    expect(
+      screen.queryByTestId("leader-health-guidance"),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText("Inspect recovery")).not.toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 
   it("treats codex as a terminal-backed provider", () => {
     setMockState({ projects: [codexProject] });
-    render(<LeaderConsole projectId="proj-1" leader={idleLeader} onRefresh={vi.fn()} project={codexProject} />);
+    render(
+      <LeaderConsole
+        projectId="proj-1"
+        leader={idleLeader}
+        onRefresh={vi.fn()}
+        project={codexProject}
+      />,
+    );
     expect(screen.queryByLabelText("Goal (optional)")).not.toBeInTheDocument();
   });
 });

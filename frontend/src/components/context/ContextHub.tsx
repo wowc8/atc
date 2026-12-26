@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useQuery } from "@tanstack/react-query";
 import type { ContextEntry, ContextScope } from "../../types";
 import { api, ApiError } from "../../utils/api";
 import ConfirmPopover from "../common/ConfirmPopover";
@@ -36,51 +37,38 @@ export default function ContextHub({
   availableScopes = ["global", "project", "tower", "leader", "ace"],
 }: ContextHubProps) {
   const [activeScope, setActiveScope] = useState<ContextScope>(initialScope);
-  const [entries, setEntries] = useState<ContextEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+
   const [error, setError] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
 
-  // Fetch entries for the active scope
-  const fetchEntries = useCallback(async () => {
-    setLoading(true);
+  const path =
+    activeScope === "global"
+      ? "/context"
+      : activeScope === "project"
+        ? projectId
+          ? `/projects/${encodeURIComponent(projectId)}/context`
+          : null
+        : sessionId
+          ? `/sessions/${encodeURIComponent(sessionId)}/context?scope=${activeScope}`
+          : null;
+  const {
+    data: entries = [],
+    isLoading: loading,
+    error: loadError,
+    refetch: fetchEntries,
+  } = useQuery({
+    queryKey: ["context-entries", path],
+    queryFn: () => api.get<ContextEntry[]>(path!),
+    enabled: path !== null,
+    refetchInterval: 5000,
+  });
+
+  useEffect(() => {
+    setExpandedId(null);
+    setShowCreateForm(false);
     setError(null);
-    try {
-      let path: string;
-      if (activeScope === "global") {
-        path = "/context";
-      } else if (activeScope === "project" && projectId) {
-        path = `/projects/${projectId}/context`;
-      } else if (sessionId) {
-        path = `/sessions/${sessionId}/context?scope=${activeScope}`;
-      } else {
-        setEntries([]);
-        setLoading(false);
-        return;
-      }
-      const data = await api.get<ContextEntry[]>(path);
-      setEntries(data);
-    } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Failed to load context entries";
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
   }, [activeScope, projectId, sessionId]);
-
-  useEffect(() => {
-    void fetchEntries();
-  }, [fetchEntries]);
-
-  // Poll for new entries every 5s so context seeded by Tower/Leader shows up
-  // without requiring a page reload.
-  useEffect(() => {
-    const interval = setInterval(() => {
-      void fetchEntries();
-    }, 5000);
-    return () => clearInterval(interval);
-  }, [fetchEntries]);
 
   // Update scope when initialScope prop changes
   useEffect(() => {
@@ -99,9 +87,9 @@ export default function ContextHub({
       if (activeScope === "global") {
         path = "/context";
       } else if (activeScope === "project" && projectId) {
-        path = `/projects/${projectId}/context`;
-      } else if (sessionId) {
-        path = `/sessions/${sessionId}/context`;
+        path = `/projects/${encodeURIComponent(projectId)}/context`;
+      } else if (activeScope !== "project" && sessionId) {
+        path = `/sessions/${encodeURIComponent(sessionId)}/context`;
         body = { ...data, scope: activeScope };
       } else {
         return;
@@ -110,7 +98,8 @@ export default function ContextHub({
       setShowCreateForm(false);
       await fetchEntries();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Failed to create entry";
+      const msg =
+        err instanceof ApiError ? err.message : "Failed to create entry";
       setError(msg);
     }
   };
@@ -123,7 +112,8 @@ export default function ContextHub({
       await api.put(`/context/${entryId}`, updates);
       await fetchEntries();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Failed to update entry";
+      const msg =
+        err instanceof ApiError ? err.message : "Failed to update entry";
       setError(msg);
     }
   };
@@ -134,7 +124,8 @@ export default function ContextHub({
       setExpandedId(null);
       await fetchEntries();
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Failed to delete entry";
+      const msg =
+        err instanceof ApiError ? err.message : "Failed to delete entry";
       setError(msg);
     }
   };
@@ -147,6 +138,7 @@ export default function ContextHub({
           className="btn btn-sm btn-primary"
           onClick={() => setShowCreateForm((v) => !v)}
           data-testid="context-hub-create-btn"
+          disabled={!path}
         >
           {showCreateForm ? "Cancel" : "+ New"}
         </button>
@@ -170,26 +162,45 @@ export default function ContextHub({
         </div>
       )}
 
-      {error && (
+      {(error || loadError) && (
         <div className="context-hub__error" data-testid="context-hub-error">
-          {error}
-          <button className="context-hub__error-dismiss" onClick={() => setError(null)}>
-            Dismiss
-          </button>
+          {error || loadError?.message}
+          {loadError ? (
+            <button
+              className="context-hub__error-dismiss"
+              onClick={() => void fetchEntries()}
+            >
+              Retry
+            </button>
+          ) : (
+            <button
+              className="context-hub__error-dismiss"
+              onClick={() => setError(null)}
+            >
+              Dismiss
+            </button>
+          )}
         </div>
       )}
 
-      {showCreateForm && (
+      {showCreateForm && path && (
         <CreateEntryForm
           onSubmit={handleCreate}
           onCancel={() => setShowCreateForm(false)}
         />
       )}
 
-      {loading ? (
+      {!path ? (
+        <p className="context-hub__empty">
+          Select a {activeScope === "project" ? "project" : "session"} owner to
+          view or create context entries.
+        </p>
+      ) : loading ? (
         <p className="context-hub__loading">Loading...</p>
-      ) : entries.length === 0 ? (
-        <p className="context-hub__empty">No context entries yet — they'll appear automatically when a goal is submitted.</p>
+      ) : loadError && entries.length === 0 ? null : entries.length === 0 ? (
+        <p className="context-hub__empty">
+          No saved context entries for this owner.
+        </p>
       ) : (
         <div className="context-hub__entries" data-testid="context-hub-entries">
           {entries.map((entry) => (
@@ -225,7 +236,13 @@ interface EntryCardProps {
   onDelete: (id: string) => Promise<void>;
 }
 
-function EntryCard({ entry, expanded, onToggle, onUpdate, onDelete }: EntryCardProps) {
+function EntryCard({
+  entry,
+  expanded,
+  onToggle,
+  onUpdate,
+  onDelete,
+}: EntryCardProps) {
   const [editValue, setEditValue] = useState(entry.value);
   const [editType, setEditType] = useState(entry.entry_type);
   const [editRestricted, setEditRestricted] = useState(entry.restricted);
@@ -257,7 +274,8 @@ function EntryCard({ entry, expanded, onToggle, onUpdate, onDelete }: EntryCardP
     const updates: Record<string, unknown> = {};
     if (editValue !== entry.value) updates.value = editValue;
     if (editType !== entry.entry_type) updates.entry_type = editType;
-    if (editRestricted !== entry.restricted) updates.restricted = editRestricted;
+    if (editRestricted !== entry.restricted)
+      updates.restricted = editRestricted;
     await onUpdate(entry.id, updates);
     setSaving(false);
   };
@@ -293,9 +311,13 @@ function EntryCard({ entry, expanded, onToggle, onUpdate, onDelete }: EntryCardP
       >
         <div className="context-hub__entry-meta">
           <span className="context-hub__entry-key">{entry.key}</span>
-          <span className="context-hub__entry-type-badge">{entry.entry_type}</span>
+          <span className="context-hub__entry-type-badge">
+            {entry.entry_type}
+          </span>
           {entry.restricted && (
-            <span className="context-hub__entry-restricted-badge">restricted</span>
+            <span className="context-hub__entry-restricted-badge">
+              restricted
+            </span>
           )}
         </div>
         {!expanded && (
@@ -411,7 +433,12 @@ function CreateEntryForm({ onSubmit, onCancel }: CreateEntryFormProps) {
     e.preventDefault();
     if (!key.trim() || !value.trim()) return;
     setSubmitting(true);
-    await onSubmit({ key: key.trim(), value, entry_type: entryType, restricted });
+    await onSubmit({
+      key: key.trim(),
+      value,
+      entry_type: entryType,
+      restricted,
+    });
     setSubmitting(false);
   };
 

@@ -3,8 +3,6 @@ import { api } from "../../utils/api";
 import type { Project } from "../../types";
 import "./CreateProjectModal.css";
 
-const GITHUB_ORG_KEY = "atc:github_default_org";
-
 interface CreateProjectModalProps {
   open: boolean;
   onClose: () => void;
@@ -19,24 +17,21 @@ export default function CreateProjectModal({
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [repoPath, setRepoPath] = useState("");
-  const [githubRepo, setGithubRepo] = useState("");
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
-
-  const defaultOrg = globalThis.localStorage?.getItem(GITHUB_ORG_KEY) ?? "";
 
   useEffect(() => {
     if (open) {
       setName("");
       setDescription("");
       setRepoPath("");
-      setGithubRepo(defaultOrg ? `${defaultOrg}/` : "");
+
       setError(null);
       setTimeout(() => nameRef.current?.focus(), 50);
     }
-  }, [open, defaultOrg]);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -62,7 +57,7 @@ export default function CreateProjectModal({
         name: name.trim(),
         description: description.trim() || null,
         repo_path: repoPath.trim() || null,
-        github_repo: githubRepo.trim() || null,
+
         agent_provider: "codex",
       });
       onCreated(project);
@@ -132,22 +127,6 @@ export default function CreateProjectModal({
               />
               <span className="form-hint">
                 Local clone path. Leave blank for net-new projects.
-              </span>
-            </div>
-
-            <div className="form-group">
-              <label htmlFor="project-github">GitHub Repo</label>
-              <input
-                id="project-github"
-                type="text"
-                value={githubRepo}
-                onChange={(e) => setGithubRepo(e.target.value)}
-                placeholder={
-                  defaultOrg ? `${defaultOrg}/repo-name` : "owner/repo"
-                }
-              />
-              <span className="form-hint">
-                Optional. A repo will be created after planning if left blank.
               </span>
             </div>
           </div>
