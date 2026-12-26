@@ -77,6 +77,28 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
+Normal Quit first refuses any existing recovery marker, then awaits read-only
+identity over the private owned channel before reserving its durable Quit intent.
+This orders the marker after backend HomeLease admission without moving fence,
+drain or shutdown ahead of durable intent. A timeout before any peer is accepted
+leaves no marker and permits retry on the same listener; errors after acceptance
+still poison the stream to prevent late-response reuse. Exact-child natural exit,
+lease transfer and generation-scoped marker completion remain mandatory.
+
+The restart follow-up adds an awaited `ExitRequested` path (empty retained-runtime
+inventory only) and a generation-bound non-reaping runtime-death observer with a
+durable recovery blocker. It does not yet implement selected normal replacement,
+candidate-to-desktop transfer, or automatic runtime-death rollback. The signed
+installation gate remains disabled. See `evidence/feedback-updater-restart.md`.
+
+The draft updater-supervisor follow-up shares exact-child custody between the
+native adapter and desktop generation ledger. Maintenance shutdown requires
+natural successful child exit and group absence while retaining the canonical
+home/DB lease. Restricted paused restore review is explicitly not a normal
+signed-update restart; normal-update finish remains refused until that replacement
+handoff exists. This does not establish graceful normal Quit or packaged lifecycle
+acceptance. See `evidence/feedback-updater-supervisor.md`.
+
 Signed updater preparation now retains the exact Tauri Update object and verified
 bytes in native custody, with epoch-based discard and a source-gated final lifecycle
 install seam. No installation or shell restart is enabled; see the
@@ -431,3 +453,10 @@ Normal startup (without a review marker):
 9. Reconnect active sessions from last shutdown
 
 Shutdown runs in reverse order, draining queues before closing DB.
+
+Desktop log-drain I/O failures are reported through the existing startup/runtime
+error state under the exact generation guard; pipe readers never receive Child
+wait/reap authority. Unexpected backend death uses the non-reaping observer and
+retains a durable recovery blocker. Normal update replacement shell/backend startup
+and candidate transfer into the desktop ledger remain unimplemented; the restricted
+review worker is not accepted as a successful normal restart.

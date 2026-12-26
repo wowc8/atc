@@ -7,6 +7,8 @@ pub mod maintenance;
 pub mod maintenance_journal;
 #[path = "../../src-tauri/src/native_adapter.rs"]
 pub mod native_adapter;
+#[path = "../../src-tauri/src/owned_child.rs"]
+pub mod owned_child;
 #[path = "../../src-tauri/src/owned_transport.rs"]
 pub mod owned_transport;
 #[path = "../../src-tauri/src/process_group.rs"]

@@ -1,0 +1,101 @@
+   Compiling atc-native-maintenance-contract v0.0.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-updater-supervisor-followup/tests/native-maintenance)
+warning: method `open_review` is never used
+   --> ../../src-tauri/src/native_adapter.rs:149:19
+    |
+ 49 | impl NativeAdapter {
+    | ------------------ method in this implementation
+...
+149 |     pub(crate) fn open_review(
+    |                   ^^^^^^^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `replace` is never used
+  --> ../../src-tauri/src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+
+warning: `atc-native-maintenance-contract` (lib test) generated 2 warnings
+warning: `atc-native-maintenance-contract` (lib) generated 2 warnings (2 duplicates)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.44s
+     Running unittests lib.rs (/tmp/sol-supervisor-exact-head-target/debug/deps/atc_native_maintenance_contract-787d8b55bda205e8)
+
+running 61 tests
+test maintenance::tests::active_and_unknown_work_never_stop_or_apply ... ok
+test maintenance::tests::candidate_must_be_stopped_before_rollback_can_write ... ok
+test maintenance::tests::coordinator_is_single_use_even_after_failure ... ok
+test maintenance::tests::failed_candidate_readiness_recovers_only_with_a_new_verified_generation ... ok
+test maintenance::tests::failed_spawn_releases_reservation_but_never_reuses_generation ... ok
+test maintenance::tests::finish_failure_never_reports_success ... ok
+test maintenance::tests::generations_must_not_wrap ... ok
+test maintenance::tests::old_receiver_cannot_remove_new_child ... ok
+test maintenance::tests::operation_failure_rolls_back_before_starting_a_fresh_paused_generation ... ok
+test maintenance::tests::owned_process_never_adopts_external_or_duplicate_children ... ok
+test maintenance::tests::panic_leaves_transaction_fenced_and_not_reusable ... ok
+test maintenance::tests::partial_candidate_start_recovers_only_after_confirmed_stop ... ok
+test maintenance::tests::partial_start_is_stopped_before_rollback ... ok
+test maintenance::tests::prerequisites_fail_closed_before_operation ... ok
+test maintenance::tests::readiness_must_be_paused_fenced_and_generation_bound ... ok
+test maintenance::tests::restore_requires_persistent_review_mode ... ok
+test maintenance::tests::rollback_write_failure_never_restarts ... ok
+test maintenance::tests::stale_readiness_cannot_commit_or_report_successful_rollback ... ok
+test maintenance::tests::success_orders_fence_drain_exit_lease_checkpoint_apply_paused_restart_ready ... ok
+test maintenance::tests::unavailable_never_calls_operation ... ok
+test maintenance_journal::tests::actual_native_lifecycle_journals_before_unavailable_transport ... ok
+test maintenance_journal::tests::intent_is_private_bounded_no_clobber_and_blocks_restart ... ok
+test maintenance_journal::tests::malformed_directory_symlink_and_overflow_fail_closed ... ok
+test native_adapter::bundle_checkpoint::tests::framework_graph_roundtrip_and_failclosed_links ... ok
+test native_adapter::bundle_checkpoint::tests::metadata_damage_links_and_large_file_bound ... ok
+test native_adapter::bundle_checkpoint::tests::resource_caps_fail_closed ... ok
+test native_adapter::bundle_checkpoint::tests::signed_deep_save_subprocess ... ok
+test native_adapter::owned_tests::owned_tests::disposable_native_stop_snapshots_empty_inventory_but_keeps_shutdown_refused ... ok
+test native_adapter::owned_tests::owned_tests::disposable_owned_child_identity_fence_status_and_refusal ... ok
+test native_adapter::owned_tests::owned_tests::disposable_wrong_owner_and_timeout_fail_closed ... ok
+test native_adapter::owned_tests::owned_tests::native_managed_shutdown_retains_canonical_lease_and_refuses_failures ... ok
+test native_adapter::paused_candidate::inventory::tests::bounded_typed_body_only ... ok
+test native_adapter::paused_candidate::tests::dead_direct_worker_with_descendant_socket_is_reaped_and_refused ... ok
+test native_adapter::paused_candidate::tests::delayed_startup_beyond_old_two_second_budget_is_accepted ... ok
+test native_adapter::paused_candidate::tests::foreign_readiness_is_refused_and_reaped ... ok
+test native_adapter::paused_candidate::tests::startup_die_retains_ownership_until_reaped ... ok
+test native_adapter::paused_candidate::tests::startup_hang_retains_ownership_until_reaped ... ok
+test native_adapter::paused_candidate::tests::trickled_stop_ack_uses_total_transaction_deadline ... ok
+test native_adapter::payload_checkpoint::tests::checkpoint_missing_config_never_publishes_completion ... ok
+test native_adapter::payload_checkpoint::tests::checkpoint_missing_database_never_publishes_completion ... ok
+test native_adapter::payload_checkpoint::tests::checkpoint_preserves_executable_and_old_bytes_after_mutation ... ok
+test native_adapter::payload_checkpoint::tests::checkpoint_rejects_symlink_and_keeps_partial_blocker ... ok
+test native_adapter::security_tests::untrusted_success_listener_must_not_receive_capability_or_bind_generation ... ok
+test native_adapter::tests::discovery_cannot_authorize_maintenance_or_mutation ... ok
+test native_adapter::tests::maintenance_requests_refuse_even_with_preselected_identity ... ok
+test native_adapter::tests::response_limit_and_timeout_are_bounded ... ok
+test native_adapter::tests::status_contract_parser_still_rejects_optimism_and_stale_identity ... ok
+test native_adapter::tests::uuid_structure_is_strict_for_both_identity_fields ... ok
+test native_adapter::transaction_finish_tests::actual_execute_success_and_stopped_candidate_rollback ... /private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-99370-true-true/Fixture.app: replacing existing signature
+/private/var/folders/7l/5cjrs4zx0lvg65hb1bv6bs9r0000gn/T/atc-finish-99370-true-true/Fixture.app: replacing existing signature
+ok
+test native_adapter::transaction_finish_tests::checkpoint_corruption_refuses_before_first_restore_write ... ok
+test native_adapter::transaction_finish_tests::signed_update_cannot_complete_as_restricted_restore_review ... ok
+test owned_child::tests::already_exited_unreaped_child_still_anchors_shutdown ... ok
+test owned_child::tests::exact_child_group_kill_is_bounded_and_idempotent ... ok
+test owned_child::tests::natural_shutdown_keeps_success_status_and_revokes_signals ... ok
+test owned_child::tests::natural_timeout_retains_owner_for_explicit_recovery ... ok
+test owned_child::tests::unclean_exit_is_not_hidden_by_forced_cleanup ... ok
+test process_group::tests::live_descendant_blocks_after_direct_child_exits ... ok
+test process_group::tests::missing_group_and_invalid_identifiers_fail_closed ... ok
+test process_group::tests::owner_prerequisite_requires_exact_generation_and_keeps_reservation ... ok
+test process_group::tests::unreaped_group_fails_closed_until_parent_reaps ... ok
+test review_activation::tests::real_review_http_preserves_both_homes_and_rejects_changed_stage ... Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import fcntl,sys; f=open(sys.argv[1],'a'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                                               ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+BlockingIOError: [Errno 35] Resource temporarily unavailable
+ok
+
+test result: ok. 61 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 50.25s
+
+   Doc-tests atc_native_maintenance_contract
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
