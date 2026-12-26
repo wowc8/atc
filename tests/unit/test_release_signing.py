@@ -111,9 +111,26 @@ def test_linux_build_is_passthrough(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run.call_args.kwargs["check"] is True
 
 
+@pytest.mark.parametrize("binary", ["atc", "atc-server"])
+@pytest.mark.parametrize(
+    "entitlement_body, error",
+    [
+        ("<true/>", None),
+        (None, "Missing runtime entitlements"),
+        ("", "Unexpected runtime entitlements"),
+        ("<false/>", "Unexpected runtime entitlements"),
+        (
+            "<true/><key>com.apple.security.get-task-allow</key><true/>",
+            "Unexpected runtime entitlements",
+        ),
+    ],
+)
 def test_signed_app_gate_checks_nested_binaries_and_ticket(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    binary: str,
+    entitlement_body: str | None,
+    error: str | None,
 ) -> None:
     app = tmp_path / "ATC.app"
     binaries = app / "Contents/MacOS"
@@ -129,16 +146,30 @@ def test_signed_app_gate_checks_nested_binaries_and_ticket(
     def checked(args: list[str]) -> str:
         calls.append(args)
         if "--entitlements" in args:
+            assert args == ["codesign", "--display", "--entitlements", "-", "--xml", args[-1]]
+            if Path(args[-1]).name == binary:
+                if entitlement_body is None:
+                    return "Executable=fixture\n"
+                if not entitlement_body:
+                    return "<plist><dict/></plist>"
+                body = entitlement_body
+            else:
+                body = "<true/>"
             return (
                 '<plist version="1.0"><dict>'
                 "<key>com.apple.security.cs.disable-library-validation</key>"
-                "<true/></dict></plist>"
+                f"{body}</dict></plist>"
             )
         return (
             f"Authority={release.IDENTITY}\nTeamIdentifier={release.TEAM}\nflags=0x10000(runtime)\n"
         )
 
     monkeypatch.setattr(release, "checked_output", checked)
+    if error:
+        with pytest.raises(RuntimeError, match=f"{error}: {binary}"):
+            release.verify_app(app)
+        assert not any(c[0] in ("xcrun", "spctl") for c in calls)
+        return
     release.verify_app(app)
     assert sum("--verify" in c for c in calls) == 3
     assert ["xcrun", "stapler", "validate", str(app)] in calls
