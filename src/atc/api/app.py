@@ -258,7 +258,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.core.health import run_startup_smoke_test
 
     try:
-        health = await asyncio.wait_for(run_startup_smoke_test(), timeout=15.0)
+        if getattr(app.state, "replacement_pending", False):
+            health = _HealthResult(
+                ok=True,
+                message="replacement startup: agent smoke intentionally paused",
+                duration_ms=0.0,
+            )
+        else:
+            health = await asyncio.wait_for(run_startup_smoke_test(), timeout=15.0)
     except TimeoutError:
         health = _HealthResult(
             ok=False,
@@ -280,7 +287,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     try:
         results = await asyncio.wait_for(
-            reconnect_all(db, event_bus=event_bus),
+            reconnect_all(db, event_bus=event_bus)
+            if not getattr(app.state, "replacement_pending", False)
+            else asyncio.sleep(0, result={}),
             timeout=20.0,
         )
         if results:
@@ -522,7 +531,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Startup DB-heavy background jobs only after init work is complete.
     await memory_cron.start()
-    asyncio.create_task(_auto_start_tower())
+    if not getattr(app.state, "replacement_pending", False):
+        asyncio.create_task(_auto_start_tower())
 
     # 14. Start backup service
     from pathlib import Path as _Path
@@ -673,7 +683,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     home = review_home()
     if home is not None:
         return create_review_app(home)
-    lease = HomeLease(Path(os.environ.get("ATC_HOME", os.getcwd())))
+    home_path = Path(os.environ.get("ATC_HOME", os.getcwd()))
+    inherited = os.environ.pop("ATC_REPLACEMENT_LEASE", None)
+    lease = (
+        HomeLease.inherited_replacement(
+            home_path, int(inherited), int(os.environ["ATC_REPLACEMENT_GENERATION"])
+        )
+        if inherited is not None
+        else HomeLease(home_path)
+    )
     try:
         if review_home() is not None:
             raise ValueError("Backend home changed to review mode during startup")

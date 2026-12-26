@@ -60,9 +60,52 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         return
                     if operation == "fence":
                         gate.fence(gate.instance_id, gate.generation)
-                    elif operation not in {"status", "checkpoint_database", "shutdown"}:
+                    elif operation not in {
+                        "status",
+                        "checkpoint_database",
+                        "shutdown",
+                        "replacement_ready",
+                        "replacement_activate",
+                    }:
                         return
-                    if operation == "shutdown":
+                    if operation in {"replacement_ready", "replacement_activate"}:
+                        lease = app.state.home_lease
+                        status = await gate.drain(getattr(app.state, "db", None))
+                        if (
+                            not getattr(app.state, "replacement_pending", False)
+                            or not lease.ready
+                            or status["work"] != "idle"
+                        ):
+                            raise MaintenanceRefused("replacement_not_ready")
+                        response = {
+                            "ready": True,
+                            "mode": "normal",
+                            "native_generation": owner,
+                            "admission_fenced": True,
+                            "agents_paused": True,
+                        }
+                        if operation == "replacement_activate":
+                            # A crash at any earlier boundary keeps the intent and
+                            # admission fence. Native commits ownership before this receipt.
+                            commit = json.loads(
+                                (lease.home / ".atc/transaction-state.json").read_bytes()
+                            )
+                            intent = json.loads(
+                                (lease.home / ".atc/maintenance-intent.json").read_bytes()
+                            )
+                            if (
+                                commit.get("phase") != f"normal_handoff_committed_{owner}"
+                                or intent.get("purpose") != "signed_update"
+                                or owner not in (
+                                    intent.get("candidate_generation"),
+                                    intent.get("rollback_generation"),
+                                )
+                            ):
+                                raise MaintenanceRefused("replacement_commit_missing")
+                            gate.fenced = False
+                            app.state.replacement_pending = False
+                            response = {"activated": True}
+                    elif operation == "shutdown":
                         from atc.core.maintenance_shutdown import prepare
 
                         response = await prepare(app, gate, writer.get_extra_info("socket"))

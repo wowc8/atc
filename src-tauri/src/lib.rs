@@ -93,7 +93,7 @@ struct BackendState {
     quit_approved: std::sync::atomic::AtomicBool,
     #[cfg(unix)]
     review: Mutex<Option<review_activation::ReviewSession>>,
-    child: Mutex<OwnedBackend<ManagedChild>>,
+    child: std::sync::Arc<Mutex<OwnedBackend<ManagedChild>>>,
     // Private trusted adapter only; no maintenance/install IPC is registered.
     maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
 }
@@ -266,6 +266,8 @@ pub fn run() {
                                 .ok_or_else(|| std::io::Error::other("sidecar_parent_missing"))?
                                 .join("atc-server");
                             if selected.is_file() {
+                                adapter.bind_normal_command(selected.clone(), vec![]).map_err(std::io::Error::other)?;
+                                adapter.bind_runtime_ledger(app.state::<BackendState>().child.clone());
                                 adapter
                                     .bind_candidate_command(
                                         selected,
@@ -376,10 +378,14 @@ pub fn run() {
                                 let state = handle.state::<BackendState>();
                                 // Serialize observations with maintenance/quit, without reaping.
                                 let Ok(adapter) = state.maintenance.try_lock() else { continue };
-                                if adapter.as_ref().is_some_and(|a| !a.runtime_observation_expected()) { break; }
+                                if adapter.as_ref().is_some_and(|a| !a.runtime_observation_expected()) { continue; }
+                                let Some(current) = adapter.as_ref() else { continue };
+                                let generation = current.current_generation();
+                                let Some(child) = current.observed_child() else { continue };
                                 if state.quit_approved.load(std::sync::atomic::Ordering::SeqCst)
                                     || !state.child.lock().unwrap().owns(generation) { break; }
-                                match child.lock().unwrap().exited_without_reaping() {
+                                let observation = child.lock().unwrap().exited_without_reaping();
+                                match observation {
                                     Ok(false) => continue,
                                     outcome => {
                                         let durable = adapter.as_ref().ok_or("maintenance_owner_missing")
