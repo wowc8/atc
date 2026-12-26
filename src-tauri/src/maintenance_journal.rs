@@ -27,6 +27,38 @@ pub fn reserve(path: &Path, current: Generation, purpose: Purpose) -> Result<(),
         Purpose::SignedUpdate => "signed_update",
         Purpose::RestoreActivation => "restore_activation",
     };
+    reserve_kind(path, current, purpose, candidate, rollback)
+}
+
+pub fn reserve_quit(path: &Path, current: Generation) -> Result<(), &'static str> {
+    reserve_kind(path, current, "normal_quit", current.0, current.0)
+}
+
+pub fn reserve_runtime_failure(path: &Path, current: Generation) -> Result<(), &'static str> {
+    reserve_kind(path, current, "runtime_death", current.0, current.0)
+}
+
+/// Only a proven natural shutdown may clear its own quit intent. Update/recovery
+/// blockers, including malformed records, are never cleared here.
+pub fn finish_quit(path: &Path, current: Generation) -> Result<(), &'static str> {
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(path).map_err(|_| "quit_intent_uncertain")?)
+            .map_err(|_| "quit_intent_uncertain")?;
+    if record["purpose"] != "normal_quit" || record["current_generation"] != current.0 {
+        return Err("quit_intent_mismatch");
+    }
+    fs::remove_file(path)
+        .and_then(|_| fs::File::open(path.parent().unwrap())?.sync_all())
+        .map_err(|_| "quit_intent_uncertain")
+}
+
+fn reserve_kind(
+    path: &Path,
+    current: Generation,
+    purpose: &str,
+    candidate: u64,
+    rollback: u64,
+) -> Result<(), &'static str> {
     let bytes = serde_json::to_vec(&serde_json::json!({
         "protocol_version": 1, "phase": "intent", "purpose": purpose,
         "current_generation": current.0, "candidate_generation": candidate,

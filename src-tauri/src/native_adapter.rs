@@ -175,6 +175,38 @@ impl NativeAdapter {
         )
     }
 
+    /// Normal Quit uses the same owned-channel drain, awaited lifespan and lease
+    /// handoff as maintenance. It never substitutes a forced signal for success.
+    /// Retained-runtime inventory remains conservatively refused by the backend.
+    pub fn graceful_quit(&mut self) -> Result<(), &'static str> {
+        let journal = self
+            .journal
+            .clone()
+            .ok_or("maintenance_journal_unavailable")?;
+        crate::maintenance_journal::reserve_quit(&journal, self.current)?;
+        self.fence(self.current)?;
+        if self.drain(self.current)? != Work::Idle {
+            return Err("quit_work_not_idle");
+        }
+        self.stop_owned(self.current)?;
+        self.acquire_home_lease()?;
+        crate::maintenance_journal::finish_quit(&journal, self.current)
+    }
+
+    pub fn runtime_observation_expected(&self) -> bool {
+        // Fenced shutdown has a separate exact-child waiter and durable intent.
+        !self.fenced
+    }
+
+    pub fn report_runtime_death(&self) -> Result<(), &'static str> {
+        crate::maintenance_journal::reserve_runtime_failure(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+            self.current,
+        )
+    }
+
     pub fn current_generation(&self) -> Generation {
         self.current
     }
@@ -677,6 +709,10 @@ mod checkpoint_integrity;
 
 #[path = "transaction_files.rs"]
 mod transaction_files;
+
+#[cfg(all(test, unix))]
+#[path = "normal_quit_tests.rs"]
+mod normal_quit_tests;
 
 #[cfg(all(test, unix))]
 #[path = "transaction_finish_tests.rs"]

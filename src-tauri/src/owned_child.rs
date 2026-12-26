@@ -21,6 +21,30 @@ impl OwnedChild {
     pub fn id(&self) -> u32 {
         self.child.id()
     }
+    /// Non-reaping observer: preserve the exact Child's numeric signal anchor.
+    #[cfg(unix)]
+    pub fn exited_without_reaping(&self) -> Result<bool, &'static str> {
+        if self.reaped {
+            return Ok(true);
+        }
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            return Err("owned_child_observation_failed");
+        }
+        #[cfg(target_os = "macos")]
+        let pid = info.si_pid;
+        #[cfg(not(target_os = "macos"))]
+        let pid = unsafe { info.si_pid() };
+        Ok(pid != 0)
+    }
     /// Wait without sending signals. Reaping permanently revokes signal authority,
     /// including when descendants keep the group alive. A timeout retains ownership.
     pub fn wait_natural(
@@ -103,6 +127,28 @@ impl OwnedChild {
 mod tests {
     use super::*;
     use std::{os::unix::process::CommandExt, process::Command};
+    #[test]
+    fn observer_does_not_reap_or_revoke_exact_child_authority() {
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 0.05; exit 7"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut owned = OwnedChild::new(child);
+        assert!(!owned.exited_without_reaping().unwrap());
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !owned.exited_without_reaping().unwrap() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!owned.reaped);
+        assert!(owned.exited_without_reaping().unwrap());
+        assert_eq!(
+            owned.wait_natural(Duration::from_secs(2)).unwrap().code(),
+            Some(7)
+        );
+    }
+
     #[test]
     fn exact_child_group_kill_is_bounded_and_idempotent() {
         let child = Command::new("/bin/sh")
