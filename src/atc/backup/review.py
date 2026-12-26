@@ -31,6 +31,8 @@ def staging_reservation(home: Path) -> Path:
 
 
 def guard_incomplete(home: Path) -> None:
+    if os.path.lexists(home / ".atc-activation-pending.json"):
+        raise ValueError("Restored-home activation transition pending; recovery required")
     # Parent reservation closes the mkdir -> first-marker crash window.
     if os.path.lexists(home / INCOMPLETE) or os.path.lexists(staging_reservation(home)):
         raise ValueError("Incomplete offline staging home; normal startup prohibited")

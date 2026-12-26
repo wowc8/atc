@@ -135,6 +135,11 @@ with sqlite3.connect(h/'atc.db') as db:
             ReviewSession::open(&program, &args, &source, &home, Generation(4)),
             Err("review_artifact_changed")
         ));
+        std::fs::write(home.join(".atc-activation-pending.json"), b"partial").unwrap();
+        assert!(matches!(
+            ReviewSession::open(&program, &args, &source, &home, Generation(5)),
+            Err("review_home_blocked")
+        ));
         std::fs::remove_dir_all(base).unwrap();
     }
 }

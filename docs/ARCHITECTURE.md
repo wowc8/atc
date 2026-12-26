@@ -2,6 +2,11 @@
 
 > System architecture reference — single source of truth for ATC's structure.
 
+Restored-home activation preparation is an unfinished backend/native integration;
+see [decision 028](design_logs/028-restored-home-activation-preparation.md). Its
+durable consent reservation deliberately blocks review/restart until the future
+native recovery transaction resolves it. It does not enable normal activation.
+
 ## Overview
 
 For a faster visual map of the current services/classes and how they connect, start with [`docs/service_model.md`](service_model.md). It includes a rendered diagram image at [`docs/assets/atc-service-model.png`](assets/atc-service-model.png).
