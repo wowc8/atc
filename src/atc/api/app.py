@@ -260,7 +260,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.core.health import run_startup_smoke_test
 
     try:
-        if getattr(app.state, "replacement_pending", False):
+        if getattr(app.state, "replacement_pending", False) or getattr(
+            app.state, "agents_paused", False
+        ):
             health = _HealthResult(
                 ok=True,
                 message="replacement startup: agent smoke intentionally paused",
@@ -290,7 +292,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         results = await asyncio.wait_for(
             reconnect_all(db, event_bus=event_bus)
-            if not getattr(app.state, "replacement_pending", False)
+            if not (
+                getattr(app.state, "replacement_pending", False)
+                or getattr(app.state, "agents_paused", False)
+            )
             else asyncio.sleep(0, result={}),
             timeout=20.0,
         )
@@ -533,7 +538,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     # Startup DB-heavy background jobs only after init work is complete.
     await memory_cron.start()
-    if not getattr(app.state, "replacement_pending", False):
+    if not (
+        getattr(app.state, "replacement_pending", False)
+        or getattr(app.state, "agents_paused", False)
+    ):
         asyncio.create_task(_auto_start_tower())
 
     # 14. Start backup service

@@ -30,6 +30,7 @@ def activate(app: Any, owner: int) -> dict[str, Any]:
         or owner != lease.native_generation
     ):
         raise MaintenanceRefused("destination_custody_missing")
+    source.validate_roots()
     retained(source.home, source.fd)
     retained(lease.home, lease.fd)
     selection = json.loads(_read(source.home, ".atc/selected-home.json"))

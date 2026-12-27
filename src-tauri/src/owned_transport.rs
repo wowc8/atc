@@ -22,6 +22,7 @@ pub struct OwnedTransport {
     #[cfg(unix)]
     retained: Vec<std::fs::File>,
     lease_validated: bool,
+    root: Option<(PathBuf, std::fs::File)>,
 }
 impl OwnedTransport {
     #[cfg(unix)]
@@ -68,6 +69,7 @@ impl OwnedTransport {
                     failed: false,
                     retained: Vec::new(),
                     lease_validated: false,
+                    root: None,
                 })
             })();
             if result.is_err() {
@@ -298,7 +300,36 @@ impl OwnedTransport {
             Err("maintenance_owned_transport_unavailable")
         }
     }
+    pub(crate) fn pin_root(&mut self, home: &std::path::Path) -> Result<(), &'static str> {
+        use std::os::unix::fs::OpenOptionsExt;
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(home)
+            .map_err(|_| "maintenance_home_invalid")?;
+        self.root = Some((home.to_path_buf(), file));
+        self.validate_root()
+    }
+    fn validate_root(&self) -> Result<(), &'static str> {
+        use std::os::unix::fs::MetadataExt;
+        if let Some((home, file)) = &self.root {
+            let held = file.metadata().map_err(|_| "maintenance_home_invalid")?;
+            let actual = std::fs::symlink_metadata(home).map_err(|_| "maintenance_home_invalid")?;
+            if !actual.is_dir()
+                || held.dev() != actual.dev()
+                || held.ino() != actual.ino()
+                || home
+                    .canonicalize()
+                    .map_err(|_| "maintenance_home_invalid")?
+                    != *home
+            {
+                return Err("maintenance_root_identity_changed");
+            }
+        }
+        Ok(())
+    }
     pub fn validate_retained_lease(&self) -> Result<(), &'static str> {
+        self.validate_root()?;
         if self.lease_validated && !self.failed {
             Ok(())
         } else {

@@ -30,6 +30,13 @@ def install(app: FastAPI) -> FastAPI:
         quiescence_check=inspect_retained_runtime,
     )
     app.state.maintenance = gate
+    # Durable policy is independent of temporary replacement admission.
+    from atc.backup.destination_activation import guard_selection
+
+    app.state.agents_paused = False
+    if os.path.lexists(home / ".atc/destination-selection.json"):
+        guard_selection(home)
+        app.state.agents_paused = True
     app.add_middleware(maintenance.AdmissionMiddleware, gate=gate)
     original = app.router.lifespan_context
 

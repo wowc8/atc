@@ -282,8 +282,12 @@ impl NativeAdapter {
             &format!("restore_destination_handoff_committed_{}", next.0),
         )?;
         boundary("after_commit")?;
-        let ack: Value = serde_json::from_slice(&self.owned_request("destination_activate")?)
-            .map_err(|_| "destination_activation_invalid")?;
+        // Lost acknowledgement may follow admission opening.
+        self.destination_may_be_admitted = true;
+        let reply = self.owned_request("destination_activate")?;
+        boundary("activation_ack_lost")?;
+        let ack: Value =
+            serde_json::from_slice(&reply).map_err(|_| "destination_activation_invalid")?;
         let expected = json!({"activated":true,"selection":selection,"agents_paused":true,"auto_resume":false});
         if ack != expected {
             return Err("destination_activation_invalid");
@@ -333,6 +337,8 @@ impl NativeAdapter {
         boundary("after_cleanup")?;
         publish(&parent.join("selected-home-complete.json"), &selection)?;
         publish(&dest_parent.join("destination-complete.json"), &selection)?;
+        // Completed history owns no live candidate; release retired source.
+        drop(self.restored_destination.take());
         self.fenced = false;
         self.purpose = None;
         // New operations must checkpoint destination configuration, never source.

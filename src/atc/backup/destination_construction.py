@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 import stat
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -38,14 +38,45 @@ def retained(home: Path, fd: int) -> None:
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+class RootIdentity:
+    """Keep the actual directory alive, not just its sibling lease inode."""
+
+    def __init__(self, home: Path) -> None:
+        self.home = home
+        self.fd = os.open(home, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        self.validate()
+
+    def validate(self) -> None:
+        held, actual = os.fstat(self.fd), self.home.stat(follow_symlinks=False)
+        if (
+            not stat.S_ISDIR(actual.st_mode)
+            or (held.st_dev, held.st_ino) != (actual.st_dev, actual.st_ino)
+            or self.home.resolve(strict=True) != self.home
+        ):
+            raise ValueError("restore_root_identity_changed")
+
+    def __del__(self) -> None:
+        if hasattr(self, "fd"):
+            os.close(self.fd)
+
+
 @dataclass(frozen=True)
 class SourceConstruction:
     home: Path
     fd: int
     destination: Path
     snapshots: tuple[tuple[str, bytes], ...]
+    roots: tuple[RootIdentity, RootIdentity] = field(init=False)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "roots", (RootIdentity(self.home), RootIdentity(self.destination)))
+
+    def validate_roots(self) -> None:
+        for root in self.roots:
+            root.validate()
 
     def revalidate(self) -> None:
+        self.validate_roots()
         retained(self.home, self.fd)
         for directory in (self.home / ".atc", self.home / ".atc/native-checkpoint"):
             if directory.is_symlink():

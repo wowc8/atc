@@ -53,6 +53,7 @@ pub struct NativeAdapter {
     port: u16,
     identity: Option<(String, String)>,
     fenced: bool,
+    destination_may_be_admitted: bool,
     database: Option<std::path::PathBuf>,
     checkpoint_record: Option<Vec<u8>>,
     stopped_candidate: bool,
@@ -111,6 +112,7 @@ impl NativeAdapter {
             port: 8420,
             identity: None,
             fenced: false,
+            destination_may_be_admitted: false,
             database: None,
             checkpoint_record: None,
             stopped_candidate: false,
@@ -147,6 +149,14 @@ impl NativeAdapter {
     ) -> Result<Self, &'static str> {
         let mut adapter = Self::provision_journaled(current, path)?;
         adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        let home = adapter
+            .journal
+            .as_ref()
+            .unwrap()
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_home_invalid")?;
+        adapter.owned.as_mut().unwrap().pin_root(home)?;
         Ok(adapter)
     }
 
@@ -248,7 +258,7 @@ impl NativeAdapter {
 
     pub fn runtime_observation_expected(&self) -> bool {
         // Fenced shutdown has a separate exact-child waiter and durable intent.
-        !self.fenced
+        !self.fenced || self.destination_may_be_admitted
     }
 
     pub fn report_runtime_death(&self) -> Result<(), &'static str> {
@@ -442,6 +452,7 @@ impl Backend for NativeAdapter {
         };
         self.status(&body)?; // Accept only conservative generation-bound status.
         self.fenced = true;
+        self.destination_may_be_admitted = false;
         Ok(())
     }
     fn drain(&mut self, current: Generation) -> Result<Work, &'static str> {

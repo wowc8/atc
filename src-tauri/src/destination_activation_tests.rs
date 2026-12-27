@@ -15,6 +15,7 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
         "before_transfer",
         "after_transfer",
         "after_commit",
+        "activation_ack_lost",
         "after_activation",
         "before_cleanup",
         "after_cleanup",
@@ -178,8 +179,14 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
             drop(adapter.owned.take()); // simulate desktop process exit releasing custody
                                         // Ordinary factory after completed selection uses fresh custody, not
                                         // saved process identity, and cannot reopen the selected source.
-            let restart = Command::new(&python).args(["-c","import os; from pathlib import Path; from atc.api.app import create_app; app=create_app(); assert app.state.home_lease.home==Path(os.environ['ATC_HOME']); app.state.home_lease.close()"])
-                .current_dir(&dest).env("ATC_HOME", &dest).env("PYTHONPATH",root.join("src")).env("HOME",&home).output().unwrap();
+            let restart = Command::new(&python)
+                .arg(root.join("tests/fixtures/destination_restart_paused.py"))
+                .current_dir(&dest)
+                .env("ATC_HOME", &dest)
+                .env("PYTHONPATH", root.join("src"))
+                .env("HOME", &home)
+                .output()
+                .unwrap();
             assert!(
                 restart.status.success(),
                 "{}",
@@ -192,6 +199,16 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
                 "{case}"
             );
             if transferred {
+                if matches!(
+                    case,
+                    "activation_ack_lost" | "after_activation" | "before_cleanup" | "after_cleanup"
+                ) {
+                    assert!(adapter.runtime_observation_expected(), "{case}");
+                    let status: serde_json::Value =
+                        serde_json::from_slice(&adapter.owned_request("admission_state").unwrap())
+                            .unwrap();
+                    assert_eq!(status["admission_fenced"], false, "{case}: {status}");
+                }
                 assert!(adapter
                     .owned
                     .as_ref()
@@ -214,11 +231,28 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
                 .unwrap()
                 .terminate(Duration::from_secs(2))
                 .unwrap();
+            if transferred && adapter.runtime_observation_expected() {
+                assert!(Arc::ptr_eq(
+                    adapter.observed_child().as_ref().unwrap(),
+                    &candidate
+                ));
+                assert!(candidate.lock().unwrap().exited_without_reaping().unwrap());
+            }
         }
         // Explicit fixture custody cleanup: do not exercise production's deliberate
         // unresolved-owner retention destructor as a substitute for cleanup.
-        drop(adapter.restored_destination.take());
+        if case != "success" {
+            drop(adapter.restored_destination.take());
+        }
         drop(adapter);
+        if case == "success" {
+            let probe = Command::new(&python).args(["-c", "import fcntl,sys; f=open(sys.argv[1],'a+'); fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB)"])
+                .arg(home.parent().unwrap().join(format!(".atc-backend-{}.lock", home.file_name().unwrap().to_str().unwrap()))).status().unwrap();
+            assert!(
+                probe.success(),
+                "retired source lease leaked after production drop"
+            );
+        }
         drop(ledger);
         drop(candidate);
         fs::remove_dir_all(home).unwrap();

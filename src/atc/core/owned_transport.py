@@ -65,6 +65,7 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         gate.fence(gate.instance_id, gate.generation)
                     elif operation not in {
                         "status",
+                        "admission_state",
                         "checkpoint_database",
                         "shutdown",
                         "replacement_ready",
@@ -72,7 +73,9 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         "destination_activate",
                     }:
                         return
-                    if operation == "destination_activate":
+                    if operation == "admission_state":
+                        response = {"admission_fenced": gate.fenced}
+                    elif operation == "destination_activate":
                         from atc.backup.destination_activation import activate
 
                         status = await gate.drain(getattr(app.state, "db", None))
