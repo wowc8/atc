@@ -448,6 +448,10 @@ impl NativeAdapter {
         let home =
             std::path::PathBuf::from(receipt["home"].as_str().ok_or("restore_home_invalid")?);
         let lease = acquire(&home)?;
+        // Pin before validating destination bytes; carry this exact capability
+        // through replacement and handoff, never adopt a later pathname identity.
+        let mut transport = crate::owned_transport::OwnedTransport::create()?;
+        transport.pin_root(&home)?;
         let disk: serde_json::Value = serde_json::from_slice(
             &std::fs::read(home.join("generation-receipt.json"))
                 .map_err(|_| "restore_receipt_missing")?,
@@ -461,7 +465,7 @@ impl NativeAdapter {
         std::fs::create_dir_all(home.join(".atc")).map_err(|_| "restore_metadata_failed")?;
         let mut destination = NativeAdapter::provision(self.current)?;
         destination.journal = Some(home.join(".atc/maintenance-intent.json"));
-        destination.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        destination.owned = Some(transport);
         destination
             .owned
             .as_mut()

@@ -310,6 +310,16 @@ impl OwnedTransport {
         self.root = Some((home.to_path_buf(), file));
         self.validate_root()
     }
+    /// Duplicate the already validated capability, never reopen its pathname.
+    pub(crate) fn inherit_root(&mut self, source: &Self) -> Result<(), &'static str> {
+        source.validate_root()?;
+        let (home, file) = source.root.as_ref().ok_or("maintenance_root_pin_missing")?;
+        self.root = Some((
+            home.clone(),
+            file.try_clone().map_err(|_| "maintenance_home_invalid")?,
+        ));
+        self.validate_root()
+    }
     fn validate_root(&self) -> Result<(), &'static str> {
         use std::os::unix::fs::MetadataExt;
         if let Some((home, file)) = &self.root {

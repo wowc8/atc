@@ -19,6 +19,7 @@ fn adapter(home: &Path) -> NativeAdapter {
         0
     );
     let mut adapter = NativeAdapter::provision_owned(Generation(1)).unwrap();
+    adapter.owned.as_mut().unwrap().pin_root(home).unwrap();
     adapter
         .owned
         .as_mut()

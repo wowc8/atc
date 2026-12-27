@@ -58,6 +58,10 @@ impl NativeAdapter {
         let mut next = NativeAdapter::provision(generation)?;
         next.journal = self.journal.clone();
         next.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        next.owned
+            .as_mut()
+            .unwrap()
+            .inherit_root(self.owned.as_ref().unwrap())?;
         next.owned.as_mut().unwrap().inherit_retained(lease)?;
         let fd = next.owned.as_ref().unwrap().retained_fd()?;
         let mut command = Command::new(program);

@@ -19,6 +19,8 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
         "after_activation",
         "before_cleanup",
         "after_cleanup",
+        "destination_swap",
+        "source_swap",
     ] {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../..")
@@ -139,13 +141,42 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
             .is_err());
         assert!(ledger.lock().unwrap().owns(old));
         assert!(!home.join(".atc/selected-home.json").exists());
+        let swap_root = if case == "source_swap" { &home } else { &dest };
+        let displaced = swap_root.with_extension("displaced");
+        let swapping = matches!(case, "source_swap" | "destination_swap");
         let result = adapter.activate_destination_with_hook(operation, transaction, |stage| {
+            if swapping && stage == "after_activation" {
+                fs::rename(swap_root, &displaced).unwrap();
+                assert!(Command::new("cp")
+                    .arg("-R")
+                    .arg(&displaced)
+                    .arg(swap_root)
+                    .status()
+                    .unwrap()
+                    .success());
+            }
             if stage == case {
                 Err("injected_destination_boundary")
             } else {
                 Ok(())
             }
         });
+        if swapping {
+            assert_eq!(
+                result.as_ref().unwrap_err(),
+                &"maintenance_root_identity_changed",
+                "{case}"
+            );
+            assert!(home.join(".atc/maintenance-intent.json").exists());
+            assert!(!home.join(".atc/selected-home-complete.json").exists());
+            assert!(dest.join(".atc-staging-incomplete.json").exists());
+            assert!(!dest.join(".atc/destination-complete.json").exists());
+            assert!(adapter.restored_destination.is_some());
+            assert!(adapter.runtime_observation_expected());
+            // Restore only after proving cleanup refusal, for exact-child fixture teardown.
+            fs::remove_dir_all(swap_root).unwrap();
+            fs::rename(&displaced, swap_root).unwrap();
+        }
         let transferred = case != "before_transfer";
         assert_eq!(
             ledger.lock().unwrap().owns(next),
