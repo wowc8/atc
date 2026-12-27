@@ -53,7 +53,10 @@ def guard_incomplete(home: Path) -> None:
 def review_home() -> Path | None:
     """Check before settings; explicit homes must exist, including on restart."""
     home = Path(os.environ.get("ATC_HOME", os.getcwd())).absolute()
-    guard_incomplete(home)
+    from atc.backup.restored_runtime import authorized
+
+    if not authorized(home):
+        guard_incomplete(home)
     if not home.is_dir():
         raise ValueError("ATC_HOME must be an existing directory")
     marker = home / MARKER

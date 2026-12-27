@@ -1,5 +1,7 @@
 //! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
+#[path = "restored_candidate.rs"]
+mod restored_candidate;
 #[path = "restored_generation.rs"]
 mod restored_generation;
 #[path = "restored_transaction.rs"]
@@ -36,6 +38,7 @@ pub struct NativeAdapter {
     // Retain unresolved generation groups across IPC errors; never report later
     // lifecycle success while cleanup remains unverified.
     generation_worker: Option<crate::owned_child::OwnedChild>,
+    restored_destination: Option<Box<NativeAdapter>>,
     purpose: Option<Purpose>,
     managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
@@ -92,6 +95,7 @@ impl NativeAdapter {
             normal_command: None,
             replacement: None,
             generation_worker: None,
+            restored_destination: None,
             purpose: None,
             managed_child: None,
             current,

@@ -68,12 +68,16 @@ class HomeLease:
         ):
             raise ValueError("replacement_lease_mismatch")
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        record = json.loads((lease.home / ".atc/maintenance-intent.json").read_bytes())
-        if record.get("purpose") != "signed_update" or generation not in (
-            record.get("candidate_generation"),
-            record.get("rollback_generation"),
-        ):
-            raise ValueError("replacement_intent_mismatch")
+        from atc.backup.restored_runtime import identity
+
+        restored_identity = identity(lease.home)
+        if restored_identity is None:
+            record = json.loads((lease.home / ".atc/maintenance-intent.json").read_bytes())
+            if record.get("purpose") != "signed_update" or generation not in (
+                record.get("candidate_generation"),
+                record.get("rollback_generation"),
+            ):
+                raise ValueError("replacement_intent_mismatch")
         lease.fd = os.dup(fd)
         os.close(fd)
         os.set_inheritable(lease.fd, False)
@@ -81,6 +85,9 @@ class HomeLease:
         lease.instance_id = str(uuid5(NAMESPACE_URL, lease.home.as_uri()))
         lease.ready = False
         lease.replacement = True
+        if restored_identity is not None:
+            lease.instance_id = restored_identity["instance_id"]
+            lease.generation = restored_identity["generation"]
         return lease
 
     def close(self) -> None:

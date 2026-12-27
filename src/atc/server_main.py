@@ -27,6 +27,7 @@ _EXTRA_PATHS = [
 
 # Resolve glob patterns (e.g. nvm node versions)
 import glob
+
 expanded = []
 for p in _EXTRA_PATHS:
     if "*" in p:
@@ -50,6 +51,9 @@ if __name__ == "__main__":
         from atc.backup.generation_worker import main
 
         del sys.argv[1]
+    elif sys.argv[1:2] == ["--maintenance-restored-candidate"]:
+        from atc.backup.restored_runtime import main
+
     else:
         from atc.api.app import main
 

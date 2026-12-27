@@ -70,6 +70,11 @@ impl Drop for NativeAdapter {
     fn drop(&mut self) {
         // Never add an unbounded destructor wait or discard an unresolved exact
         // child anchor. Persistent restore blockers remain authoritative on restart.
+        if let Some(destination) = self.restored_destination.take() {
+            // Explicit stop/recovery must resolve this custody; dropping a caller
+            // is never permission to release a live candidate's native lease.
+            std::mem::forget(destination);
+        }
         if let Some(worker) = self.generation_worker.take() {
             std::mem::forget(worker);
         }
