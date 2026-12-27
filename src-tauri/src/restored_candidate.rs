@@ -9,6 +9,9 @@ use std::{
     path::Path,
 };
 
+#[path = "restored_ready.rs"]
+mod restored_ready;
+
 fn acquire(home: &Path) -> Result<std::fs::File, &'static str> {
     if home.canonicalize().map_err(|_| "restore_home_invalid")? != home {
         return Err("restore_home_invalid");
@@ -422,6 +425,12 @@ impl NativeAdapter {
         {
             return Err("restore_checkpoint_mismatch");
         }
+        // A previous or partial ready binding cannot establish current custody.
+        // Refuse before acquiring/spawning another destination on this owner.
+        match std::fs::symlink_metadata(parent.join("restored-destination-ready.json")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("restore_transaction_recovery_required"),
+        }
         let source = parent.parent().ok_or("maintenance_home_invalid")?;
         let staged = super::restored_generation::staged_home(source, operation, transaction)?;
         let receipt = &checkpoint["destination"];
@@ -490,6 +499,19 @@ impl NativeAdapter {
         if actual != expected {
             return Err("restore_generation_mismatch");
         }
+        // Bind the exact paused private peer to the source transaction before
+        // reporting readiness. This receipt is NOT selection, activation, or
+        // permission to reconstruct child/lease custody after a crash.
+        let ready = restored_ready::record(
+            &checkpoint,
+            operation,
+            transaction,
+            self.current,
+            generation,
+            &home,
+            actual,
+        )?;
+        restored_ready::persist(parent, &ready, generation)?;
         Ok(
             serde_json::json!({"state":"normal_candidate_ready", "native_generation":generation.0, "transaction_id":transaction, "admission_fenced":true, "agents_paused":true, "auto_resume":false, "selected":false}),
         )
@@ -657,6 +679,84 @@ mod tests {
             assert!(history.join("native-checkpoint").exists());
             fs::remove_dir_all(&root).unwrap();
         }
+    }
+
+    #[test]
+    fn prior_ready_evidence_refuses_existing_prepare_seam_before_destination_spawn() {
+        use std::os::fd::AsRawFd;
+        let root = std::env::temp_dir().join(format!(
+            "atc-ready-prepare-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(root.join(".atc")).unwrap();
+        let parent = root.join(".atc");
+        let journal = parent.join("maintenance-intent.json");
+        crate::maintenance_journal::reserve(&journal, Generation(7), Purpose::RestoreActivation)
+            .unwrap();
+        for name in ["payload", "config", "atc.db"] {
+            std::fs::write(root.join(name), name).unwrap();
+        }
+        let lease = std::fs::File::create(root.join("lease")).unwrap();
+        assert_eq!(
+            unsafe { libc::flock(lease.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        let mut adapter = NativeAdapter::provision_owned(Generation(7)).unwrap();
+        adapter
+            .owned
+            .as_mut()
+            .unwrap()
+            .inherit_retained(lease.as_raw_fd())
+            .unwrap();
+        adapter.journal = Some(journal);
+        adapter.purpose = Some(Purpose::RestoreActivation);
+        adapter.database = Some(root.join("atc.db"));
+        adapter
+            .bind_checkpoint_sources(root.join("payload"), root.join("config"))
+            .unwrap();
+        adapter.checkpoint(Purpose::RestoreActivation).unwrap();
+        std::fs::write(
+            parent.join("restored-source-checkpoint.json"),
+            serde_json::json!({
+                "operation_id":"op", "transaction_id":"tx", "source_generation":7,
+                "state":"source_checkpointed"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let ready = parent.join("restored-destination-ready.json");
+        for directory in [false, true] {
+            if directory {
+                std::fs::create_dir(&ready).unwrap();
+            } else {
+                std::fs::write(&ready, b"partial-crash-receipt").unwrap();
+            }
+            assert_eq!(
+                adapter.prepare_restored_candidate("op", "tx"),
+                Err("restore_transaction_recovery_required")
+            );
+            assert!(adapter.restored_destination.is_none());
+            assert!(adapter
+                .owned
+                .as_ref()
+                .unwrap()
+                .validate_retained_lease()
+                .is_ok());
+            assert_eq!(std::fs::read(root.join("atc.db")).unwrap(), b"atc.db");
+            if directory {
+                std::fs::remove_dir(&ready).unwrap();
+            } else {
+                assert_eq!(std::fs::read(&ready).unwrap(), b"partial-crash-receipt");
+                std::fs::remove_file(&ready).unwrap();
+            }
+        }
+        drop(adapter);
+        drop(lease);
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
