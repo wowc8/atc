@@ -6,6 +6,18 @@ import ErrorBoundary from "./components/common/ErrorBoundary";
 import { initSentry } from "./utils/sentry";
 import "./theme.css";
 import { initializeBackendEndpoint } from "./utils/backendEndpoint";
+import { invoke } from "@tauri-apps/api/core";
+
+function ShellReady() {
+  React.useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    const frame = requestAnimationFrame(() => {
+      void invoke("update_shell_ui_ready").catch(() => { /* Native continuation times out closed. */ });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  return null;
+}
 
 // Initialise Sentry before rendering (no-op if consent not given or no DSN)
 initSentry();
@@ -32,6 +44,7 @@ ReactDOM.createRoot(root).render(
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <App />
+        <ShellReady />
       </QueryClientProvider>
     </ErrorBoundary>
   </React.StrictMode>,

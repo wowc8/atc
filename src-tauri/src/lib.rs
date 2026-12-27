@@ -278,13 +278,30 @@ fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    run_with_continuation(None)
+}
+
+pub mod shell_continuation;
+mod shell_desktop;
+pub fn run_continuation(session: shell_continuation::Session) {
+    run_with_continuation(Some(session))
+}
+
+fn run_with_continuation(session: Option<shell_continuation::Session>) {
+    let continuation = shell_desktop::DesktopContinuation::new(session);
+    let mut backend_state = BackendState::default();
+    if let Some(port) = continuation.public_port() {
+        backend_state.public_port = native_adapter::backend_endpoint::Selection(Ok(port));
+    }
     let app =
         tauri::Builder::default()
-            .manage(BackendState::default())
+            .manage(backend_state)
+            .manage(continuation)
             .manage(signed_update::Candidates::default())
             .invoke_handler(tauri::generate_handler![
                 backend_startup_error,
                 backend_public_port,
+                shell_desktop::update_shell_ui_ready,
                 updater_availability,
                 signed_update::updater_prepare,
                 signed_update::updater_cancel,
@@ -340,6 +357,9 @@ pub fn run() {
                     // Keep the window alive on setup failure so the startup gate can
                     // show a useful error instead of an invisible crash/spinner.
                     let start = || -> Result<(), Box<dyn std::error::Error>> {
+                        if app.state::<shell_desktop::DesktopContinuation>().is_pending() {
+                            return shell_desktop::start(app.handle()).map_err(|e| std::io::Error::other(e).into());
+                        }
                         let public_port = app.state::<BackendState>().public_port.0
                             .map_err(std::io::Error::other)?;
                         let source = runtime_home(app.path().home_dir()?)?.canonicalize()?;
@@ -585,6 +605,12 @@ pub fn run() {
                 let result = (|| {
                     if state.review.lock().map_err(|_| "review_busy")?.is_some() {
                         return Err("close_recovery_review_before_quit");
+                    }
+                    if handle
+                        .state::<shell_desktop::DesktopContinuation>()
+                        .is_pending()
+                    {
+                        return Err("installed_shell_continuation_pending");
                     }
                     let mut adapter = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
                     if let Some(adapter) = adapter.as_mut() {

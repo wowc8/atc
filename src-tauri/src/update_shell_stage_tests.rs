@@ -11,6 +11,7 @@ fn continuation() -> Continuation {
         version: "9.8.7-rc.2".into(),
         executable: "/Applications/ATC.app/Contents/MacOS/ATC".into(),
         home: "/private/disposable/home".into(),
+        public_port: 18499,
         lease_device: 1,
         lease_inode: 42,
         agents_paused: true,

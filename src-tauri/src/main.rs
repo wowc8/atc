@@ -4,6 +4,17 @@
 fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(unix)]
+    if let Some(result) = atc_lib::shell_continuation::accept(&arguments, || {
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        context.package_info().version.to_string()
+    }) {
+        match result {
+            Ok(session) => atc_lib::run_continuation(session),
+            Err(_) => std::process::exit(2),
+        }
+        return;
+    }
+    #[cfg(unix)]
     if let Some(result) = atc_lib::update_shell_stage::dispatch(&arguments, || {
         let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
         context.package_info().version.to_string()

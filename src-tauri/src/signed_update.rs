@@ -210,6 +210,14 @@ pub(crate) async fn updater_install_confirmed(
             )
             .map(|_| ())
             .map_err(|failure| failure.reason)
+            .inspect(|_| {
+                // Lifecycle committed the NEW shell's custody; canonical old
+                // backend/group exit was already awaited. Never stop its backend.
+                state
+                    .quit_approved
+                    .store(true, std::sync::atomic::Ordering::SeqCst);
+                app.exit(0);
+            })
     })
     .await
     .map_err(|_| "updater_worker_failed".to_string())?

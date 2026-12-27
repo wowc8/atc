@@ -1,4 +1,4 @@
-//! Reversible installed-shell admission. Not final desktop ownership transfer.
+//! Live installed-shell custody; disk receipts are evidence, not replay authority.
 use super::*;
 use crate::update_shell_stage::{self as stage, Continuation, Staged};
 use std::{
@@ -10,6 +10,14 @@ use std::{
     process::{Command, Stdio},
 };
 
+pub(super) struct ShellChannel {
+    pub continuation: Continuation,
+    pub channel: UnixStream,
+    pub started: bool,
+    pub ready: bool,
+    pub committed: bool,
+}
+
 impl NativeAdapter {
     pub(crate) fn stage_installed_shell(
         &mut self,
@@ -19,7 +27,7 @@ impl NativeAdapter {
     ) -> Result<(), &'static str> {
         self.validate_installed_shell_transaction(generation)?;
         self.normal_readiness(generation)?;
-        if self.installed_shell.is_some() {
+        if self.installed_shell.is_some() || self.shell_channel.is_some() {
             return Err("installed_shell_already_owned");
         }
         if !executable.is_absolute()
@@ -30,11 +38,15 @@ impl NativeAdapter {
         {
             return Err("shell_stage_image_mismatch");
         }
-        let journal = self.journal.as_ref().unwrap();
-        let parent = journal.parent().unwrap();
+        let parent = self
+            .journal
+            .as_ref()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
         let home = parent.parent().ok_or("maintenance_home_invalid")?;
         let lease_fd = self.owned.as_ref().unwrap().retained_fd()?;
-        // Duplicate rather than borrow ownership of the retained descriptor.
         let lease_copy = unsafe { BorrowedFd::borrow_raw(lease_fd) }
             .try_clone_to_owned()
             .map_err(|_| "shell_stage_lease_invalid")?;
@@ -60,6 +72,7 @@ impl NativeAdapter {
             lease_inode: lease_info.ino(),
             agents_paused: true,
             admission_fenced: true,
+            public_port: self.port,
         };
         continuation.validate(version, executable)?;
         stage::persist(
@@ -75,7 +88,7 @@ impl NativeAdapter {
         let channel_fd = child_channel.as_raw_fd();
         let mut command = Command::new(executable);
         command
-            .arg(stage::ARGUMENT)
+            .arg(crate::shell_continuation::ARGUMENT)
             .arg(channel_fd.to_string())
             .arg(lease_fd.to_string())
             .env_clear()
@@ -95,7 +108,6 @@ impl NativeAdapter {
             });
         }
         let child = command.spawn().map_err(|_| "shell_stage_spawn_failed")?;
-        // Exact child retained BEFORE any fallible channel/readiness/persistence work.
         self.installed_shell = Some((generation, crate::owned_child::OwnedChild::new(child)));
         drop(child_channel);
         let result = (|| {
@@ -105,27 +117,20 @@ impl NativeAdapter {
             stage::persist(
                 &parent.join(format!("installed-shell-{}-staged.json", generation.0)),
                 &receipt,
-            )?;
-            stage::send(&mut channel, &"abort")?;
-            let ack: String = stage::receive(&mut channel)?;
-            if ack != "aborted" {
-                return Err("shell_stage_abort_unacknowledged");
-            }
-            let status = self
-                .installed_shell
-                .as_mut()
-                .unwrap()
-                .1
-                .wait_natural(Duration::from_secs(2))?;
-            if !status.success() {
-                return Err("shell_stage_receiver_failed");
-            }
-            Ok(())
+            )
         })();
-        drop(channel);
-        // Cleanup uncertainty keeps exact custody and prevents rollback. The child
-        // never opened a DB; termination cannot substitute for a live server stop.
-        self.stop_installed_shell(generation)?;
+        if result.is_ok() {
+            self.shell_channel = Some(ShellChannel {
+                continuation,
+                channel,
+                started: false,
+                ready: false,
+                committed: false,
+            });
+        } else {
+            drop(channel);
+            self.stop_installed_shell(generation)?;
+        }
         result
     }
 
@@ -133,12 +138,63 @@ impl NativeAdapter {
         &mut self,
         generation: Generation,
     ) -> Result<(), &'static str> {
+        if let Some(session) = self.shell_channel.as_mut() {
+            if session.continuation.generation != generation.0 || session.committed {
+                return Err("installed_shell_cleanup_uncertain");
+            }
+            if session.started {
+                stage::send(&mut session.channel, &"abort")?;
+                let ack: String = stage::receive(&mut session.channel)?;
+                if ack != "aborted" {
+                    return Err("shell_stage_abort_unacknowledged");
+                }
+                self.installed_shell
+                    .as_mut()
+                    .ok_or("installed_shell_custody_missing")?
+                    .1
+                    .wait_natural(Duration::from_secs(5))?;
+            }
+        }
         if let Some((owned_generation, child)) = self.installed_shell.as_mut() {
             if *owned_generation != generation {
                 return Err("installed_shell_transaction_mismatch");
             }
             child.terminate(Duration::from_secs(2))?;
             self.installed_shell = None;
+        }
+        self.shell_channel = None;
+        Ok(())
+    }
+
+    pub(super) fn commit_installed_shell(
+        &mut self,
+        generation: Generation,
+    ) -> Result<(), &'static str> {
+        let session = self
+            .shell_channel
+            .as_mut()
+            .ok_or("installed_shell_custody_missing")?;
+        if session.continuation.generation != generation.0 || !session.ready || session.committed {
+            return Err("installed_shell_transaction_mismatch");
+        }
+        self.runtime_ledger
+            .as_ref()
+            .ok_or("runtime_ledger_missing")?
+            .lock()
+            .map_err(|_| "runtime_ledger_poisoned")?
+            .verify_group_exit_prerequisite(self.current, Duration::from_secs(2))?;
+        stage::persist(
+            &session
+                .continuation
+                .home
+                .join(format!(".atc/installed-shell-{}-commit.json", generation.0)),
+            &session.continuation,
+        )?;
+        session.committed = true;
+        stage::send(&mut session.channel, &"commit")?;
+        let ack: String = stage::receive(&mut session.channel)?;
+        if ack != "committed_waiting_parent_exit" {
+            return Err("installed_shell_commit_uncertain");
         }
         Ok(())
     }

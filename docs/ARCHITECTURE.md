@@ -38,17 +38,22 @@ paused backend readiness, but before `finish` can transfer custody or activate.
 Continuation failure goes through exact-candidate stop and checkpoint rollback;
 rollback startup does not replay the new-image continuation. The production
 `NativeAdapter::continue_installed_shell` validates the in-process transaction,
-retained lease and update intent, then explicitly refuses with
-`installed_shell_continuation_unavailable`. This prevents backend-only success
-from being reported as desktop completion even if the existing guards are later
-changed. Before that refusal, the accepted installed executable now enters a
-reserved pre-Tauri staging mode over an inherited anonymous Unix channel while
-retaining the same home lease. Exclusive synced continuation/staged records bind
-version, image, home, lease and ready candidate identity. The receiver acknowledges
-only explicit abort; exact-child cleanup must succeed before rollback. Records
-are evidence, never startup or replay authority. **Tauri runtime startup,
-private-channel/backend ownership transfer and GUI readiness remain unimplemented.**
-Both existing enablement guards remain false. See decision 051.
+retained lease and update intent. The accepted installed executable now uses a
+reserved live-channel entrypoint into Tauri, not ordinary fresh-backend startup.
+The old shell retains its exact installed-shell child and anonymous channel. It
+first reaps the warm backend candidate; the new shell then spawns and retains its
+own backend child/private transport under the same inherited canonical lease.
+Backend instance/native generation, paused/fenced state, installed image/version
+and a mounted frontend acknowledgement are required before final commit. The new
+shell rechecks backend readiness at live commit and waits for kernel-observed
+old-shell exit before ledger attachment/activation; it never adopts a sibling's
+`Child`. Commit uncertainty retains custody and the durable startup blocker.
+Precommit abort requires backend child/group cleanup and awaited shell exit before
+rollback. Synced records are evidence only, never replay authority. Postactivation
+runtime death observation and graceful quit use the new shell's actual child.
+Both existing enablement guards remain false: compile and disposable protocol/
+backend tests do not establish signed installed-app or GUI acceptance. See
+ decisions 051 and 052.
 
 ## Current Settings activation integration (local, pending independent acceptance)
 

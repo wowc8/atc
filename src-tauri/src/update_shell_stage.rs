@@ -29,6 +29,7 @@ pub(crate) struct Continuation {
     pub version: String,
     pub executable: PathBuf,
     pub home: PathBuf,
+    pub public_port: u16,
     pub lease_device: u64,
     pub lease_inode: u64,
     pub agents_paused: bool,
@@ -57,6 +58,7 @@ impl Continuation {
             || !self.agents_paused
             || !self.admission_fenced
             || self.lease_inode == 0
+            || self.public_port == 0
         {
             return Err("shell_stage_continuation_invalid");
         }
@@ -66,7 +68,7 @@ impl Continuation {
         Ok(())
     }
 
-    fn staged(&self) -> Staged {
+    pub(crate) fn staged(&self) -> Staged {
         Staged {
             continuation: self.clone(),
             state: "lease_retained_runtime_not_started".into(),
@@ -214,7 +216,10 @@ pub fn dispatch(
     })())
 }
 
-fn validate_lease(continuation: &Continuation, lease: &File) -> Result<(), &'static str> {
+pub(crate) fn validate_lease(
+    continuation: &Continuation,
+    lease: &File,
+) -> Result<(), &'static str> {
     if continuation
         .home
         .canonicalize()

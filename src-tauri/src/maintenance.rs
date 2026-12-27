@@ -326,11 +326,23 @@ impl<C> OwnedBackend<C> {
         Ok(())
     }
     pub fn reserve(&mut self) -> Result<Generation, &'static str> {
+        self.reserve_continuation(Generation(
+            self.last.checked_add(1).ok_or("generation_exhausted")?,
+        ))
+    }
+
+    /// Trusted live-channel startup only. Does not adopt a child or grant a lease.
+    pub(crate) fn reserve_continuation(
+        &mut self,
+        generation: Generation,
+    ) -> Result<Generation, &'static str> {
         if self.reserved.is_some() || self.child.is_some() {
             return Err("backend_already_owned");
         }
-        self.last = self.last.checked_add(1).ok_or("generation_exhausted")?;
-        let generation = Generation(self.last);
+        if generation.0 <= self.last {
+            return Err("generation_exhausted");
+        }
+        self.last = generation.0;
         self.reserved = Some(generation);
         Ok(generation)
     }

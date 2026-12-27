@@ -116,6 +116,8 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         "restore_commit_io",
         "success",
         "delayed_success",
+        "shell_runtime",
+        "shell_runtime_abort",
         "shell_continuation",
         "rollback",
         "group",
@@ -343,6 +345,125 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             adapter.graceful_quit().unwrap();
             drop(adapter);
             fs::remove_dir_all(&home).unwrap();
+            continue;
+        }
+        if matches!(case, "shell_runtime" | "shell_runtime_abort") {
+            use std::os::{
+                fd::{AsRawFd, BorrowedFd},
+                unix::fs::MetadataExt,
+            };
+            adapter.begin(generation, Purpose::SignedUpdate).unwrap();
+            adapter.drain(generation).unwrap();
+            adapter.stop_owned(generation).unwrap();
+            adapter.acquire_home_lease().unwrap();
+            adapter.checkpoint(Purpose::SignedUpdate).unwrap();
+            let lease = unsafe {
+                BorrowedFd::borrow_raw(adapter.owned.as_ref().unwrap().retained_fd().unwrap())
+            }
+            .try_clone_to_owned()
+            .unwrap();
+            let lease: fs::File = lease.into();
+            let meta = lease.metadata().unwrap();
+            let identity = adapter.identity.clone().unwrap();
+            let (channel, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+            let port = std::net::TcpListener::bind("127.0.0.1:0")
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            let session = crate::shell_continuation::Session {
+                continuation: crate::update_shell_stage::Continuation {
+                    protocol: 1,
+                    old_generation: 1,
+                    generation: 2,
+                    instance: identity.0,
+                    backend_generation: identity.1,
+                    version: "0.1.0".into(),
+                    executable: std::env::current_exe().unwrap(),
+                    home: home.clone(),
+                    public_port: port,
+                    lease_device: meta.dev(),
+                    lease_inode: meta.ino(),
+                    agents_paused: true,
+                    admission_fenced: true,
+                },
+                channel,
+                lease,
+                parent: crate::shell_continuation::ParentExit::capture().unwrap(),
+            };
+            let new_ledger = Arc::new(Mutex::new(OwnedBackend::default()));
+            let (program, args) = adapter.normal_command.clone().unwrap();
+            let mut next = NativeAdapter::provision_shell_runtime(
+                &session,
+                &program,
+                port,
+                new_ledger.clone(),
+            )
+            .unwrap();
+            // The test uses the repository's real Python entrypoint, not a packaged sidecar.
+            next.normal_command = Some((program, args));
+            next.start_shell_runtime(&session.continuation).unwrap();
+            let receipt = next.shell_runtime_ready(&session.continuation).unwrap();
+            receipt.validate(&session.continuation).unwrap();
+            // Every identity/generation/UI/fence field is transaction-bound.
+            for field in ["ui_ready", "agents_paused", "admission_fenced"] {
+                let mut value = serde_json::to_value(&receipt).unwrap();
+                value[field] = false.into();
+                let changed: crate::shell_continuation::Ready =
+                    serde_json::from_value(value).unwrap();
+                assert!(changed.validate(&session.continuation).is_err());
+            }
+            for identity in [
+                ("other", "new"),
+                (
+                    receipt.identity.0.as_str(),
+                    session.continuation.backend_generation.as_str(),
+                ),
+            ] {
+                let mut value = serde_json::to_value(&receipt).unwrap();
+                value["identity"] = serde_json::json!(identity);
+                let changed: crate::shell_continuation::Ready =
+                    serde_json::from_value(value).unwrap();
+                assert!(changed.validate(&session.continuation).is_err());
+            }
+            let mut stale = session.continuation.clone();
+            stale.generation += 1;
+            assert!(receipt.validate(&stale).is_err());
+            assert!(session.parent.wait(Duration::from_millis(10)).is_err());
+            assert!(!new_ledger.lock().unwrap().owns(Generation(2)));
+            assert!(home.join(".atc/maintenance-intent.json").exists());
+            // Independent reopen must still conflict with all inherited copies.
+            let name = home.file_name().unwrap().to_str().unwrap();
+            let rival = fs::File::open(
+                home.parent()
+                    .unwrap()
+                    .join(format!(".atc-backend-{name}.lock")),
+            )
+            .unwrap();
+            assert_ne!(
+                unsafe { libc::flock(rival.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+                0
+            );
+            if case == "shell_runtime_abort" {
+                next.stop_candidate(Generation(2)).unwrap();
+                assert!(next.replacement.is_none());
+                assert!(home.join(".atc/maintenance-intent.json").exists());
+            } else {
+                // Only the desktop supervisor calls activation after live commit + parent exit.
+                next.activate_shell_runtime(&session.continuation).unwrap();
+                assert!(new_ledger.lock().unwrap().owns(Generation(2)));
+                assert_eq!(next.current_generation(), Generation(2));
+                assert!(next.observed_child().is_some());
+                assert!(!home.join(".atc/maintenance-intent.json").exists());
+                assert!(next.activate_shell_runtime(&session.continuation).is_err());
+                next.graceful_quit().unwrap();
+            }
+            drop(next);
+            drop(session);
+            drop(adapter);
+            drop(new_ledger);
+            drop(ledger);
+            fs::remove_dir_all(home).unwrap();
             continue;
         }
         if !matches!(

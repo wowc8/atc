@@ -21,8 +21,36 @@ impl NativeAdapter {
         generation: Generation,
     ) -> Result<(), &'static str> {
         self.validate_installed_shell_transaction(generation)?;
-        // Staging admission is not backend ownership transfer or GUI readiness.
-        Err("installed_shell_continuation_unavailable")
+        if self.shell_channel.is_none() {
+            return Err("installed_shell_continuation_unavailable");
+        }
+        // Child wait ownership cannot move to a sibling shell. The new shell
+        // must spawn its own backend only after this warm candidate is reaped.
+        let shell = self.installed_shell.take();
+        let channel = self.shell_channel.take();
+        let stopped = self.stop_candidate(generation);
+        self.installed_shell = shell;
+        self.shell_channel = channel;
+        stopped?;
+        let session = self.shell_channel.as_mut().unwrap();
+        session
+            .channel
+            .set_read_timeout(Some(Duration::from_secs(45)))
+            .map_err(|_| "shell_stage_channel_invalid")?;
+        session.started = true;
+        crate::update_shell_stage::send(&mut session.channel, &"start")?;
+        let receipt: crate::shell_continuation::Ready =
+            crate::update_shell_stage::receive(&mut session.channel)?;
+        receipt.validate(&session.continuation)?;
+        crate::update_shell_stage::persist(
+            &session
+                .continuation
+                .home
+                .join(format!(".atc/installed-shell-{}-ready.json", generation.0)),
+            &receipt,
+        )?;
+        session.ready = true;
+        Ok(())
     }
 
     pub(super) fn validate_installed_shell_transaction(

@@ -40,11 +40,14 @@ mod normal_replacement_tests;
 #[cfg(test)]
 #[path = "repeat_update_tests.rs"]
 mod repeat_update_tests;
+#[path = "shell_runtime.rs"]
+mod shell_runtime;
 pub struct NativeAdapter {
     runtime_ledger: Option<RuntimeLedger>,
     normal_command: Option<(std::path::PathBuf, Vec<String>)>,
     replacement: Option<normal_replacement::Replacement>,
     installed_shell: Option<(Generation, crate::owned_child::OwnedChild)>,
+    shell_channel: Option<installed_shell_stage::ShellChannel>,
     // Retain unresolved generation groups across IPC errors; never report later
     // lifecycle success while cleanup remains unverified.
     generation_worker: Option<crate::owned_child::OwnedChild>,
@@ -121,6 +124,7 @@ impl NativeAdapter {
             normal_command: None,
             replacement: None,
             installed_shell: None,
+            shell_channel: None,
             generation_worker: None,
             restored_destination: None,
             restored_source: None,
@@ -861,6 +865,9 @@ impl Backend for NativeAdapter {
         transaction_files::phase(parent, "rollback_restored")
     }
     fn finish(&mut self, generation: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        if self.shell_channel.is_some() {
+            return self.commit_installed_shell(generation);
+        }
         if purpose == Purpose::SignedUpdate && self.normal_command.is_some() {
             return self.finish_normal(generation);
         }
