@@ -34,6 +34,10 @@ exclusive. It preserves all original routing, intent and cleanup blockers, never
 adopts unknown processes and never automatically starts/selects a home. See
 [fresh-source recovery](fresh_source_recovery.md) for invocation and refusal limits.
 Normal startup loads the new home's durable pause policy before services start.
+The normal Tower status contract also suppresses `auto_start_allowed` while
+paused, even with Tower enabled and auto-start configured. Frontend automatic
+start consumes this authoritative permission; explicit manual Start remains
+available and does not clear the durable pause policy.
 This CLI/factory vertical path is not general Settings/desktop crash recovery.
 
 The startup error

@@ -49,8 +49,9 @@ async def test_production_autostart_honors_config(
 @pytest.mark.parametrize(
     "enabled,auto_start", [(False, False), (False, True), (True, False), (True, True)]
 )
+@pytest.mark.parametrize("agents_paused", [False, True])
 async def test_status_exposes_authoritative_autostart_policy(
-    enabled: bool, auto_start: bool
+    enabled: bool, auto_start: bool, agents_paused: bool
 ) -> None:
     from atc.api.routers.tower import tower_status
 
@@ -69,6 +70,7 @@ async def test_status_exposes_authoritative_autostart_policy(
             state=SimpleNamespace(
                 settings=SimpleNamespace(tower=TowerConfig(enabled=enabled, auto_start=auto_start)),
                 tower_controller=tower,
+                agents_paused=agents_paused,
             )
         )
     )
@@ -77,4 +79,4 @@ async def test_status_exposes_authoritative_autostart_policy(
         patch("atc.api.routers.tower._get_tower", return_value=tower),
     ):
         result = await tower_status(request)
-    assert result.auto_start_allowed is (enabled and auto_start)
+    assert result.auto_start_allowed is (enabled and auto_start and not agents_paused)
