@@ -10,10 +10,21 @@ from pathlib import Path
 from typing import Any
 
 from atc.backup.activation import _read
+from atc.backup.destination_construction import SourceConstruction, validate_source
 from atc.backup.restored_generation import RECEIPT
 
 # Set only after inherited canonical lease and exact artifacts are validated.
 _authority: ContextVar[dict[str, Any] | None] = ContextVar("restored_authority", default=None)
+
+_source: ContextVar[SourceConstruction | None] = ContextVar("restored_source", default=None)
+
+
+def authorized_source(root: Path, destination: Path) -> bool:
+    capability = _source.get()
+    if capability is None or not authorized(destination) or root != capability.home:
+        return False
+    capability.revalidate()
+    return destination == capability.destination
 
 
 def authorized(home: Path) -> bool:
@@ -75,12 +86,15 @@ def create_app() -> Any:
     home = Path(os.environ["ATC_HOME"])
     fd = int(os.environ["ATC_REPLACEMENT_LEASE"])
     record = validate(home, fd, os.environ["ATC_RESTORED_TRANSACTION"])
+    source = validate_source(record, int(os.environ["ATC_REPLACEMENT_GENERATION"]))
     token = _authority.set(record)
+    source_token = _source.set(source)
     try:
         app = normal_app()
         _bind_paused_inventory(app, record)
         return app
     finally:
+        _source.reset(source_token)
         _authority.reset(token)
 
 

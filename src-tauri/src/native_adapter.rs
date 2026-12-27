@@ -39,6 +39,8 @@ pub struct NativeAdapter {
     // lifecycle success while cleanup remains unverified.
     generation_worker: Option<crate::owned_child::OwnedChild>,
     restored_destination: Option<Box<NativeAdapter>>,
+    // Only the exact retained source owner grants private construction authority.
+    restored_source: Option<(std::path::PathBuf, i32, String, String)>,
     purpose: Option<Purpose>,
     managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
@@ -96,6 +98,7 @@ impl NativeAdapter {
             replacement: None,
             generation_worker: None,
             restored_destination: None,
+            restored_source: None,
             purpose: None,
             managed_child: None,
             current,

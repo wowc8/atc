@@ -477,6 +477,18 @@ impl NativeAdapter {
             transaction.into(),
         ]);
         destination.normal_command = Some((program.clone(), args));
+        destination.restored_source = Some((
+            source.to_path_buf(),
+            self.owned
+                .as_ref()
+                .ok_or("restore_source_lease_missing")?
+                .retained_fd()?,
+            super::checkpoint_integrity::digest(
+                &std::fs::read(parent.join("restored-source-checkpoint.json"))
+                    .map_err(|_| "restore_checkpoint_missing")?,
+            ),
+            super::checkpoint_integrity::digest(self.checkpoint_record.as_deref().unwrap()),
+        ));
         self.restored_destination = Some(Box::new(destination));
         let generation = Generation(
             self.current

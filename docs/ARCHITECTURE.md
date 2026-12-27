@@ -47,6 +47,12 @@ child reaping **and** whole-group absence; an unreaped group member must fail
 closed, even after its exit. Tests cover that refusal followed by external reaping
 and successful retry, without extending cleanup deadlines.
 
+The private paused destination factory now accepts an exact live dual-root
+construction capability from its retained native source owner; see
+[decision 038](design_logs/038-dual-root-destination-construction.md). This admits
+only the matching source intent during construction, never cleanup markers,
+ordinary startup, selection, activation, or automatic agent resume.
+
 ## Overview
 
 For a faster visual map of the current services/classes and how they connect, start with [`docs/service_model.md`](service_model.md). It includes a rendered diagram image at [`docs/assets/atc-service-model.png`](assets/atc-service-model.png).
