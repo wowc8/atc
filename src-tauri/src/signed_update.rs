@@ -50,16 +50,22 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         slot.epoch
     };
     let work = async {
-        // Pin the plugin's installation target and retain it beside the exact bytes.
-        let executable =
-            tauri::utils::platform::current_exe().map_err(|_| "updater_executable_unavailable")?;
-        let install_root = tauri_plugin_updater::extract_path_from_executable(&executable)
-            .map_err(|_| "updater_install_root_invalid")?
-            .canonicalize()
-            .map_err(|_| "updater_install_root_invalid")?;
-        let update = app
-            .updater_builder()
-            .executable_path(&executable)
+        let builder = app.updater_builder();
+        #[cfg(target_os = "macos")]
+        let (builder, install_root) = {
+            // Pin only the supported installer. Other platforms retain the plugin's
+            // default selection (notably APPIMAGE), and cannot pass install_gate.
+            let executable = tauri::utils::platform::current_exe()
+                .map_err(|_| "updater_executable_unavailable")?;
+            let root = tauri_plugin_updater::extract_path_from_executable(&executable)
+                .map_err(|_| "updater_install_root_invalid")?
+                .canonicalize()
+                .map_err(|_| "updater_install_root_invalid")?;
+            (builder.executable_path(&executable), root)
+        };
+        #[cfg(not(target_os = "macos"))]
+        let install_root = std::path::PathBuf::new();
+        let update = builder
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .map_err(|_| "updater_configuration_invalid")?

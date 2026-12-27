@@ -38,7 +38,7 @@ Apple signing/notarization and updater signing are separate trust gates.
 
 ## Installed-bundle acceptance inside the native transaction
 
-Preparation now pins the updater builder's native executable-derived installation
+On macOS, preparation now pins the updater builder's native executable-derived installation
 root alongside the retained Update/verified bytes. Before maintenance intent or
 backend fencing, commit requires that root to match the adapter's complete-bundle
 checkpoint source. After the pinned plugin re-verifies and installs the same bytes,
