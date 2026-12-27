@@ -44,8 +44,16 @@ backend fencing, commit requires that root to match the adapter's complete-bundl
 checkpoint source. After the pinned plugin re-verifies and installs the same bytes,
 macOS deep/strict code-signature verification and exact
 `CFBundleShortVersionString` equality with the verified candidate version run
-inside Lifecycle Applying, under the retained lease and checkpoint. Only success
-can reach paused backend restart/readiness; failure enters existing rollback.
+inside Lifecycle Applying, under the retained lease and checkpoint. The caller
+then launches the installed bundle's canonical, contained `CFBundleExecutable`
+in pre-startup `--atc-update-shell-probe` mode with a cleared environment. A
+bounded, awaited child must return protocol1, runtime_started=false and the exact
+verified candidate version from the NEW image's embedded Tauri context (including
+release version overrides, not Cargo's development version or the disk plist).
+No Tauri setup, HOME selection, backend or webview starts in this mode. Malformed
+probe arguments exit2 without startup. Only success can reach paused backend
+restart/readiness; any probe failure enters the existing checkpoint rollback.
+This proves executable load/version readiness, NOT runtime readiness or transfer.
 Tool invocations are native fixed paths, bounded and awaited using exact-child
 ownership, without private signing-key access or a webview override.
 

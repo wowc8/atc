@@ -78,6 +78,7 @@ async fn recovery_source_rollback_confirmed(
     .map_err(|_| "recovery_worker_failed".to_string())?
 }
 mod signed_update;
+pub mod update_shell_probe;
 
 #[cfg(unix)]
 #[tauri::command]

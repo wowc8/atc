@@ -185,7 +185,8 @@ pub(crate) async fn updater_install_confirmed(
                     .map_err(|_| "signed_install_failed")?;
                 // Still under the lifecycle's retained lease and checkpoint: failure
                 // enters rollback, never starts a backend from an unaccepted bundle.
-                verify_installed_bundle(&verified.install_root, &verified.update.version)
+                verify_installed_bundle(&verified.install_root, &verified.update.version)?;
+                verify_installed_shell(&verified.install_root, &verified.update.version)
             })
             .map(|_| ())
             .map_err(|failure| failure.reason)
@@ -232,6 +233,56 @@ fn verify_installed_bundle(root: &std::path::Path, version: &str) -> Result<(), 
 }
 #[cfg(not(target_os = "macos"))]
 fn verify_installed_bundle(_: &std::path::Path, _: &str) -> Result<(), &'static str> {
+    Err("installed_bundle_platform_unsupported")
+}
+
+/// Launch the NEW installed image in a non-owning pre-startup mode. The existing
+/// lifecycle owner retains the home lease throughout; this receipt deliberately
+/// does not authorize transfer or claim frontend/backend readiness.
+#[cfg(target_os = "macos")]
+fn verify_installed_shell(root: &std::path::Path, version: &str) -> Result<(), &'static str> {
+    let name = run_bundle_check(
+        std::process::Command::new("/usr/bin/plutil")
+            .args([
+                "-extract",
+                "CFBundleExecutable",
+                "raw",
+                "-expect",
+                "string",
+                "-o",
+                "-",
+            ])
+            .arg(root.join("Contents/Info.plist")),
+    )?;
+    let name = std::str::from_utf8(&name).map_err(|_| "installed_shell_name_invalid")?;
+    let name = name
+        .strip_suffix('\n')
+        .ok_or("installed_shell_name_invalid")?;
+    if name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.contains(['/', '\\', '\n', '\r', '\0'])
+    {
+        return Err("installed_shell_name_invalid");
+    }
+    let executable = root.join("Contents/MacOS").join(name);
+    let canonical = executable
+        .canonicalize()
+        .map_err(|_| "installed_shell_path_invalid")?;
+    if canonical != executable || !canonical.is_file() {
+        return Err("installed_shell_path_invalid");
+    }
+    let receipt = run_bundle_check(
+        std::process::Command::new(canonical)
+            .arg(crate::update_shell_probe::ARGUMENT)
+            // No inherited selected-home, loader overrides, or backend credentials.
+            .env_clear()
+            .current_dir(root),
+    )?;
+    crate::update_shell_probe::validate(&receipt, version)
+}
+#[cfg(not(target_os = "macos"))]
+fn verify_installed_shell(_: &std::path::Path, _: &str) -> Result<(), &'static str> {
     Err("installed_bundle_platform_unsupported")
 }
 
@@ -478,6 +529,37 @@ mod tests {
         );
         std::fs::remove_dir_all(root).unwrap();
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installed_shell_gate_requires_executable_and_compiled_receipt() {
+        let root = std::env::temp_dir().join(format!("atc-shell-gate-{}", std::process::id()));
+        std::fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        assert_eq!(
+            verify_installed_shell(&root, "1.2.3"),
+            Err("installed_bundle_check_failed")
+        );
+        std::fs::create_dir_all(root.join("Contents/MacOS")).unwrap();
+        std::fs::write(root.join("Contents/Info.plist"), br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>../escape</string></dict></plist>"#).unwrap();
+        assert_eq!(
+            verify_installed_shell(&root, "1.2.3"),
+            Err("installed_shell_name_invalid")
+        );
+        std::fs::write(root.join("Contents/Info.plist"), br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Fixture</string></dict></plist>"#).unwrap();
+        std::os::unix::fs::symlink("/usr/bin/true", root.join("Contents/MacOS/Fixture")).unwrap();
+        assert_eq!(
+            verify_installed_shell(&root, "1.2.3"),
+            Err("installed_shell_path_invalid")
+        );
+        std::fs::remove_file(root.join("Contents/MacOS/Fixture")).unwrap();
+        std::fs::copy("/usr/bin/true", root.join("Contents/MacOS/Fixture")).unwrap();
+        assert_eq!(
+            verify_installed_shell(&root, "1.2.3"),
+            Err("installed_shell_receipt_invalid")
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn candidate_confirmation_and_nonblocking_commit_admission() {
         let mut slot = Slot {

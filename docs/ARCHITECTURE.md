@@ -24,9 +24,13 @@ plugin install/relaunch, auto-retry or auto-resume is introduced. See
 preparation now pins the plugin installation root; confirmed commit requires the
 same complete-bundle checkpoint target before any maintenance mutation. After
 installation, deep/strict macOS bundle validation and exact installed version
-acceptance execute inside Lifecycle Applying before paused restart. Failure uses
-the existing rollback path; this does not replace the running shell or refresh its
-webview/version. See decision 049.
+acceptance execute inside Lifecycle Applying before paused restart. A subsequent
+bounded launch of the NEW installed executable in pre-startup probe mode requires
+its embedded Tauri version to match the verified candidate, without HOME access,
+Tauri setup or runtime ownership. This respects release version overrides. Failure
+uses the existing rollback path; neither this executable readiness receipt nor a
+backend restart replaces the running shell, transfers custody or refreshes the
+webview/version. See decisions 049 and 050.
 
 ## Current Settings activation integration (local, pending independent acceptance)
 
