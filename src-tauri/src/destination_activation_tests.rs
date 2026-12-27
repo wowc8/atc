@@ -8,6 +8,9 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+#[path = "fixture_source_root.rs"]
+mod fixture_source_root;
+
 #[test]
 fn retained_destination_activation_transfers_routes_completes_and_quits() {
     for case in [
@@ -24,10 +27,8 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
         "destination_swap",
         "source_swap",
     ] {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .canonicalize()
-            .unwrap();
+        let root =
+            fixture_source_root::source_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
         let python = std::env::var("ATC_TEST_PYTHON").unwrap_or_else(|_| "python3".into());
         let home =
             std::env::temp_dir().join(format!("atc-destination-{}-{case}", std::process::id()));
