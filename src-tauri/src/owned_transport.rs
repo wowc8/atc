@@ -11,7 +11,58 @@ use std::{
     path::PathBuf,
 };
 
+// Test-only, bounded first-observation evidence; never retain frames or error text.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ExchangePhase {
+    WriteTimeout,
+    RequestWrite,
+    NewlineWrite,
+    ReadTimeout,
+    ResponseRead,
+}
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ExchangeFailure {
+    operation: &'static str,
+    phase: ExchangePhase,
+    kind: std::io::ErrorKind,
+    os_code: Option<i32>,
+}
+#[cfg(test)]
+fn diagnostic_operation(request: &[u8]) -> &'static str {
+    let value: serde_json::Value = match serde_json::from_slice(request) {
+        Ok(value) => value,
+        Err(_) => return "other",
+    };
+    match value.get("operation").and_then(|value| value.as_str()) {
+        Some("fence") => "fence",
+        Some("status") => "status",
+        Some("checkpoint_database") => "checkpoint_database",
+        Some("shutdown") => "shutdown",
+        _ => "other",
+    }
+}
+#[cfg(test)]
+fn record_exchange_failure(
+    first: &mut Option<ExchangeFailure>,
+    operation: &'static str,
+    phase: ExchangePhase,
+    error: &std::io::Error,
+) {
+    if first.is_none() {
+        *first = Some(ExchangeFailure {
+            operation,
+            phase,
+            kind: error.kind(),
+            os_code: error.raw_os_error(),
+        });
+    }
+}
+
 pub struct OwnedTransport {
+    #[cfg(test)]
+    pub(crate) first_exchange_failure: Option<ExchangeFailure>,
     #[cfg(unix)]
     directory: PathBuf,
     #[cfg(unix)]
@@ -63,6 +114,8 @@ impl OwnedTransport {
                     .set_nonblocking(true)
                     .map_err(|_| "maintenance_private_channel_unavailable")?;
                 Ok(Self {
+                    #[cfg(test)]
+                    first_exchange_failure: None,
                     directory: directory.clone(),
                     listener,
                     stream: None,
@@ -440,27 +493,68 @@ impl OwnedTransport {
                     }
                 }
             }
+            #[cfg(test)]
+            let operation = diagnostic_operation(request);
             let socket = self.stream.as_mut().unwrap();
             socket
                 .set_write_timeout(Some(deadline.saturating_duration_since(Instant::now())))
-                .map_err(|_| "maintenance_transport_timeout")?;
-            socket
-                .write_all(request)
-                .and_then(|_| socket.write_all(b"\n"))
-                .map_err(|_| "maintenance_transport_unavailable")?;
+                .map_err(|_error| {
+                    #[cfg(test)]
+                    record_exchange_failure(
+                        &mut self.first_exchange_failure,
+                        operation,
+                        ExchangePhase::WriteTimeout,
+                        &_error,
+                    );
+                    "maintenance_transport_timeout"
+                })?;
+            socket.write_all(request).map_err(|_error| {
+                #[cfg(test)]
+                record_exchange_failure(
+                    &mut self.first_exchange_failure,
+                    operation,
+                    ExchangePhase::RequestWrite,
+                    &_error,
+                );
+                "maintenance_transport_unavailable"
+            })?;
+            socket.write_all(b"\n").map_err(|_error| {
+                #[cfg(test)]
+                record_exchange_failure(
+                    &mut self.first_exchange_failure,
+                    operation,
+                    ExchangePhase::NewlineWrite,
+                    &_error,
+                );
+                "maintenance_transport_unavailable"
+            })?;
             let mut response = Vec::new();
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err("maintenance_transport_timeout");
                 }
-                socket
-                    .set_read_timeout(Some(remaining))
-                    .map_err(|_| "maintenance_transport_timeout")?;
+                socket.set_read_timeout(Some(remaining)).map_err(|_error| {
+                    #[cfg(test)]
+                    record_exchange_failure(
+                        &mut self.first_exchange_failure,
+                        operation,
+                        ExchangePhase::ReadTimeout,
+                        &_error,
+                    );
+                    "maintenance_transport_timeout"
+                })?;
                 let mut byte = [0];
-                socket
-                    .read_exact(&mut byte)
-                    .map_err(|_| "maintenance_transport_unavailable")?;
+                socket.read_exact(&mut byte).map_err(|_error| {
+                    #[cfg(test)]
+                    record_exchange_failure(
+                        &mut self.first_exchange_failure,
+                        operation,
+                        ExchangePhase::ResponseRead,
+                        &_error,
+                    );
+                    "maintenance_transport_unavailable"
+                })?;
                 if byte[0] == b'\n' {
                     return Ok(response);
                 }
@@ -509,5 +603,42 @@ impl Drop for OwnedTransport {
             let _ = std::fs::remove_file(self.directory.join("ipc"));
             let _ = std::fs::remove_dir(&self.directory);
         }
+    }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+    #[test]
+    fn first_io_observation_is_typed_and_never_overwritten() {
+        let mut first = None;
+        let error = std::io::Error::from_raw_os_error(libc::EPIPE);
+        record_exchange_failure(&mut first, "shutdown", ExchangePhase::RequestWrite, &error);
+        let saved = first;
+        record_exchange_failure(
+            &mut first,
+            "status",
+            ExchangePhase::ResponseRead,
+            &std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "private payload"),
+        );
+        assert_eq!(first, saved);
+        let first = first.unwrap();
+        assert_eq!(first.operation, "shutdown");
+        assert_eq!(first.phase, ExchangePhase::RequestWrite);
+        assert_eq!(first.kind, error.kind());
+        assert_eq!(first.os_code, Some(libc::EPIPE));
+        assert!(!format!("{first:?}").contains("private payload"));
+    }
+    #[test]
+    fn operation_names_are_allowlisted_not_echoed() {
+        for name in ["fence", "status", "checkpoint_database", "shutdown"] {
+            let request = serde_json::to_vec(&serde_json::json!({"operation": name})).unwrap();
+            assert_eq!(diagnostic_operation(&request), name);
+        }
+        assert_eq!(
+            diagnostic_operation(br#"{"operation":"private payload"}"#),
+            "other"
+        );
+        assert_eq!(diagnostic_operation(b"invalid private payload"), "other");
     }
 }

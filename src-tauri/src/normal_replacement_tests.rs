@@ -436,7 +436,8 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
                 let stop_result = adapter.stop_candidate(Generation(2));
                 assert!(
                     stop_result.is_ok(),
-                    "pretransfer cleanup: case={case} finish={finish_result:?} first_stop={first_stop:?} final_stop={stop_result:?}; generation={:?} ready={:?} stopped_candidate={} replacement={} managed_child={} runtime_ledger={} replacement_group_valid={:?}; candidate_stderr=[{}]",
+                    "pretransfer cleanup: case={case} finish={finish_result:?} first_stop={first_stop:?} final_stop={stop_result:?}; first_candidate_io={:?}; generation={:?} ready={:?} stopped_candidate={} replacement={} managed_child={} runtime_ledger={} replacement_group_valid={:?}; candidate_stderr=[{}]",
+                    adapter.replacement.as_ref().and_then(|replacement| replacement.adapter.owned.as_ref()).and_then(|owned| owned.first_exchange_failure),
                     adapter.current_generation(),
                     adapter.ready,
                     adapter.stopped_candidate,
