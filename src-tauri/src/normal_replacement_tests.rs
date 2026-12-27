@@ -75,6 +75,37 @@ impl Drop for FixtureStderr {
     }
 }
 
+// Never emit stderr text: even fixture startup failures may include configuration.
+// Read at most 4097 bytes and expose only fixed, allowlisted classifications.
+fn candidate_stderr_summary(home: &std::path::Path) -> String {
+    use std::io::Read;
+    let read = || -> std::io::Result<Vec<u8>> {
+        let file = fs::File::open(home.join(".atc/replacement-startup-2.log"))?;
+        let mut bytes = Vec::new();
+        file.take(4097).read_to_end(&mut bytes)?;
+        Ok(bytes)
+    };
+    match read() {
+        Ok(bytes) => {
+            let text = String::from_utf8_lossy(&bytes[..bytes.len().min(4096)]);
+            format!(
+                "sample_bytes={} truncated={} traceback={} timeout={} transport={} refused={}",
+                bytes.len().min(4096),
+                bytes.len() > 4096,
+                text.contains("Traceback (most recent call last)"),
+                text.contains("TimeoutError"),
+                text.contains("maintenance_transport_unavailable"),
+                text.contains("MaintenanceRefused"),
+            )
+        }
+        Err(error) => format!(
+            "read_error={:?} os_code={:?}",
+            error.kind(),
+            error.raw_os_error()
+        ),
+    }
+}
+
 #[test]
 fn selected_normal_runtime_transfers_ledger_and_quits() {
     for case in [
@@ -343,18 +374,14 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
                 }
                 _ => (),
             }
-            assert!(
-                adapter
-                    .finish_normal_with_hook(Generation(2), |stage| {
-                        if stage == case {
-                            Err("injected_crash_boundary")
-                        } else {
-                            Ok(())
-                        }
-                    })
-                    .is_err(),
-                "{case}"
-            );
+            let finish_result = adapter.finish_normal_with_hook(Generation(2), |stage| {
+                if stage == case {
+                    Err("injected_crash_boundary")
+                } else {
+                    Ok(())
+                }
+            });
+            assert!(finish_result.is_err(), "{case}");
             assert!(home.join(".atc/maintenance-intent.json").is_file());
             assert!(crate::maintenance_journal::ensure_clear(
                 &home.join(".atc/maintenance-intent.json")
@@ -396,14 +423,29 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
                     .unwrap();
             } else {
                 assert!(adapter.replacement.is_some());
+                let mut first_stop = None;
                 if let Some(group) = saved_group {
                     // A failed stop retains exact ownership even after termination;
                     // an uncertain process group must never authorize rollback.
-                    assert!(adapter.stop_candidate(Generation(2)).is_err());
+                    let result = adapter.stop_candidate(Generation(2));
+                    assert!(result.is_err(), "case={case} finish={finish_result:?}");
+                    first_stop = Some(result);
                     assert!(adapter.replacement.is_some());
                     adapter.replacement.as_mut().unwrap().group = group;
                 }
-                adapter.stop_candidate(Generation(2)).unwrap();
+                let stop_result = adapter.stop_candidate(Generation(2));
+                assert!(
+                    stop_result.is_ok(),
+                    "pretransfer cleanup: case={case} finish={finish_result:?} first_stop={first_stop:?} final_stop={stop_result:?}; generation={:?} ready={:?} stopped_candidate={} replacement={} managed_child={} runtime_ledger={} replacement_group_valid={:?}; candidate_stderr=[{}]",
+                    adapter.current_generation(),
+                    adapter.ready,
+                    adapter.stopped_candidate,
+                    adapter.replacement.is_some(),
+                    adapter.managed_child.is_some(),
+                    adapter.runtime_ledger.is_some(),
+                    adapter.replacement.as_ref().map(|replacement| replacement.group.is_ok()),
+                    candidate_stderr_summary(&home),
+                );
             }
             drop(adapter);
             drop(ledger);
