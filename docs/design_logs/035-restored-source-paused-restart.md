@@ -30,6 +30,13 @@ phase, source and boolean-generation refusals. Local behavioral Python/native
 integration execution requires normal test execution authorization; a denied run
 is not acceptance. Source compilation alone is not behavioral acceptance.
 
+The integration fixture must establish the initial source's authenticated,
+generation-bound identity and fence response before reserving maintenance intent.
+Ordinary HomeLease startup correctly refuses a preexisting intent; spawning the
+child alone is not a readiness rendezvous. Initial child stderr is file-backed
+and included in failure logs, with the failed disposable home retained. This
+fixture ordering does not relax production startup admission or timeouts.
+
 Unfinished: lost-custody crash reconciliation, source rollback desktop/ledger
 commit and unfencing, destination durable activation, selected-home routing,
 desktop ownership transfer and ordinary Settings invocation. No installed-product,

@@ -6,6 +6,21 @@ use std::{
     process::{Command, Stdio},
     sync::{Arc, Mutex},
 };
+// File-backed stderr cannot fill a pipe while the child is serving. On failure,
+// retain the home and include diagnostics in Cargo/hosted logs before unwinding.
+struct FixtureStderr(std::path::PathBuf);
+impl Drop for FixtureStderr {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!(
+                "initial managed child stderr (retained at {}):\n{}",
+                self.0.display(),
+                fs::read_to_string(&self.0).unwrap_or_else(|error| error.to_string())
+            );
+        }
+    }
+}
+
 #[test]
 fn selected_normal_runtime_transfers_ledger_and_quits() {
     for case in [
@@ -53,6 +68,7 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             home.join(".atc/maintenance-intent.json"),
         )
         .unwrap();
+        let initial_stderr = FixtureStderr(home.join("initial-child.stderr.log"));
         let child = Command::new("python3")
             .process_group(0)
             .arg(root.join("tests/fixtures/managed_transfer_child.py"))
@@ -62,7 +78,7 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             .env("ATC_MAINTENANCE_OWNER", generation.0.to_string())
             .env("FIXTURE_MODE", "transaction")
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::from(fs::File::create(&initial_stderr.0).unwrap()))
             .spawn()
             .unwrap();
         let group = crate::process_group::OwnedProcessGroup::capture(child.id()).unwrap();
@@ -93,11 +109,17 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         adapter
             .bind_normal_command(program, vec!["-c".into(), script])
             .unwrap();
+        // The ordinary source must acquire its HomeLease and answer the private,
+        // generation-bound identity/fence protocol before begin creates the
+        // ordinary-startup blocker. A spawned PID or a sleep is not readiness.
+        assert!(!home.join(".atc/maintenance-intent.json").exists());
+        adapter.fence(generation).unwrap();
+        assert!(adapter.identity.is_some() && adapter.fenced);
+        assert!(!home.join(".atc/maintenance-intent.json").exists());
         if case == "restore_rollback" {
             adapter
                 .begin(generation, Purpose::RestoreActivation)
                 .unwrap();
-            adapter.fence(generation).unwrap();
             adapter.drain(generation).unwrap();
             adapter.stop_owned(generation).unwrap();
             adapter.acquire_home_lease().unwrap();
@@ -156,7 +178,6 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             fs::remove_dir_all(&home).unwrap();
             continue;
         }
-        adapter.fence(generation).unwrap();
         if !matches!(case, "success" | "delayed_success" | "rollback") {
             adapter.begin(generation, Purpose::SignedUpdate).unwrap();
             adapter.drain(generation).unwrap();
