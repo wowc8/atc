@@ -553,6 +553,14 @@ page remain active. Provider context/output token limits are unrelated and remai
 
 ## Startup Sequence
 
+The internal restored transaction can explicitly commit a paused source rollback
+at its exact reserved fresh generation into the existing desktop ownership ledger,
+durably bind the commit to the checkpoint/transaction/runtime identity, and only
+then privately unfence admission without resuming agents. Checkpoint/history and
+destination custody survive; uncertain handoff remains recovery-required. This is
+not destination activation or an ordinary Settings restore flow. See
+[source rollback commit](design_logs/036-restored-source-rollback-commit.md).
+
 The integrated ownership/maintenance composition binds the existing admission
 and private owned-child channel to the canonical home lease's exact identity and
 generation. Readiness is revoked before shutdown and the lease remains held until

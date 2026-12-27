@@ -32,7 +32,7 @@ fn require_generation_capacity(current: Generation) -> Result<(), &'static str> 
     Ok(())
 }
 
-fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), &'static str> {
+pub(super) fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), &'static str> {
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;
     let mut file = std::fs::OpenOptions::new()

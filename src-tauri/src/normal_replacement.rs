@@ -173,15 +173,31 @@ impl NativeAdapter {
         generation: Generation,
         boundary: impl Fn(&str) -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
+        self.finish_normal_bound(generation, None, boundary)
+    }
+    pub(super) fn finish_normal_bound(
+        &mut self,
+        generation: Generation,
+        restore: Option<serde_json::Value>,
+        boundary: impl Fn(&str) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         if self.ready != Some(generation) {
             return Err("finish_candidate_not_ready");
         }
         self.normal_readiness(generation)?;
-        crate::maintenance_journal::validate_update(
-            self.journal.as_ref().unwrap(),
-            self.current,
-            generation,
-        )?;
+        if restore.is_some() {
+            crate::maintenance_journal::validate_restore_rollback(
+                self.journal.as_ref().unwrap(),
+                self.current,
+                generation,
+            )?;
+        } else {
+            crate::maintenance_journal::validate_update(
+                self.journal.as_ref().unwrap(),
+                self.current,
+                generation,
+            )?;
+        }
         let ledger = self
             .runtime_ledger
             .as_ref()
@@ -211,9 +227,26 @@ impl NativeAdapter {
         // receipt follows ledger transfer; only then may the private peer unfence.
         let journal = self.journal.as_ref().unwrap().clone();
         boundary("after_transfer")?;
+        if let Some(receipt) = restore.as_ref() {
+            super::restored_transaction::write_receipt(
+                &journal
+                    .parent()
+                    .unwrap()
+                    .join("restored-source-rollback-commit.json"),
+                &serde_json::to_vec(receipt).map_err(|_| "restore_commit_invalid")?,
+            )?;
+        }
         transaction_files::phase(
             journal.parent().unwrap(),
-            &format!("normal_handoff_committed_{}", generation.0),
+            &format!(
+                "{}_{}",
+                if restore.is_some() {
+                    "restore_source_handoff_committed"
+                } else {
+                    "normal_handoff_committed"
+                },
+                generation.0
+            ),
         )?;
         boundary("after_commit")?;
         let response: serde_json::Value =
@@ -228,7 +261,11 @@ impl NativeAdapter {
         // history slot before clearing intent. No checkpoint is deleted/reused.
         payload_checkpoint::retain_completed(journal.parent().unwrap(), old, generation)?;
         boundary("after_activation")?;
-        crate::maintenance_journal::finish_update(&journal, old, generation)?;
+        if restore.is_some() {
+            crate::maintenance_journal::finish_restore_rollback(&journal, old, generation)?;
+        } else {
+            crate::maintenance_journal::finish_update(&journal, old, generation)?;
+        }
         self.fenced = false;
         Ok(())
     }
