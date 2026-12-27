@@ -2,6 +2,11 @@
 
 > System architecture reference — single source of truth for ATC's structure.
 
+Settings shows the read-only backend address from the endpoint initialized before
+React mounts (the browser origin for same-origin proxy clients). The address is
+not a connectivity assertion; Settings does not display an unconditional Connected
+indicator or select a separate backend endpoint.
+
 ## Signed updater confirmation caller (installation still gated)
 
 The shared updater controller retains native verified candidate identity/version
