@@ -15,7 +15,17 @@ uncertain reservation/acknowledgement is never automatically retried. Browser-on
 clients cannot reserve activation. Frontend mocks, composed native fixtures and
 Tauri compilation are separate evidence scopes, not installed-product acceptance.
 
-Lost-custody reconciliation after a crash is still incomplete. The startup error
+Lost-custody reconciliation remains incomplete for homes with retained runtime
+identities. A restricted explicit offline escape hatch now prepares a NEW paused
+home from a preserved pre-restore database only when source, destination and
+checkpoint have zero session/helper rows and both original leases are freshly
+exclusive. It preserves all original routing, intent and cleanup blockers, never
+adopts unknown processes and never automatically starts/selects a home. See
+[fresh-source recovery](fresh_source_recovery.md) for invocation and refusal limits.
+Normal startup loads the new home's durable pause policy before services start.
+This CLI/factory vertical path is not general Settings/desktop crash recovery.
+
+The startup error
 screen now mounts native status and the same explicit retained-source rollback
 surface as Settings, without needing a healthy backend. With exact live custody,
 explicit consent plus operation/transaction IDs invokes the existing guarded

@@ -56,7 +56,7 @@ async fn recovery_source_rollback_confirmed(
             return Err("close_recovery_review_before_rollback".to_string());
         }
         let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
-        restore_confirmed::recover_source(
+        let result = restore_confirmed::recover_source(
             owner
                 .as_mut()
                 .ok_or("retained_custody_unavailable_no_crash_replay")?,
@@ -64,7 +64,11 @@ async fn recovery_source_rollback_confirmed(
             &operation,
             &transaction,
         )
-        .map_err(str::to_string)
+        .map_err(str::to_string)?;
+        // Only the acknowledged guarded continuation clears the terminal startup
+        // error. A read-only readiness recheck never clears native uncertainty.
+        *state.error.lock().map_err(|_| "startup_error_poisoned")? = None;
+        Ok(result)
     })
     .await
     .map_err(|_| "recovery_worker_failed".to_string())?

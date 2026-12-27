@@ -31,7 +31,7 @@ import "./App.css";
 import { isTauri } from "@tauri-apps/api/core";
 
 export function StartupGate({ children }: { children: React.ReactNode }) {
-  const { backendReady, backendError } = useAppContext();
+  const { backendReady, backendError, recheckBackend } = useAppContext();
 
   if (!isTauri() || backendReady) {
     return <>{children}</>;
@@ -53,6 +53,7 @@ export function StartupGate({ children }: { children: React.ReactNode }) {
         <span style={{ fontSize: 16 }}>Failed to connect to ATC backend</span>
         <span style={{ fontSize: 13, color: "#9ca3af" }}>{backendError}</span>
         <RecoveryTransactionStatus />
+        <button onClick={recheckBackend}>Recheck backend connection</button>
       </div>
     );
   }

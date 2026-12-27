@@ -34,6 +34,10 @@ def install(app: FastAPI) -> FastAPI:
     from atc.backup.destination_activation import guard_selection
 
     app.state.agents_paused = False
+    from atc.backup.fresh_recovery import paused_policy
+
+    if paused_policy(home):
+        app.state.agents_paused = True
     if os.path.lexists(home / ".atc/destination-selection.json"):
         guard_selection(home)
         app.state.agents_paused = True
