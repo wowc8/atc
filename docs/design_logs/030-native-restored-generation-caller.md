@@ -13,8 +13,16 @@ The existing native-selected normal sidecar executable dispatches
 A private inherited Unix socket carries the bounded durable receipt. The native
 parent caps transport/exit at one 30-second deadline and receipt size at 64 KiB,
 checks transaction, derived home and paused/no-runtime/no-auto-resume claims,
-waits the exact child and observes process-group absence. Timeout/error never
-removes persistent generation/source blockers or adopts existing partial output.
+waits the exact child and observes process-group absence. Cleanup reuses native
+`OwnedChild` custody and only the remaining absolute budget: no blocking wait or
+fresh cleanup timeout. Any unresolved group/wait/signal failure retains the owner
+in `NativeAdapter`, refusing later owned-channel lifecycle work, Quit and retries.
+A reaped leader permanently revokes signal authority even if descendants survive;
+such groups remain fail-closed, not killed using a recycled numeric identity.
+Adapter destruction retains unresolved anchors without a destructor wait. Recovery
+of that retained state is deliberately not an automatic retry/activation surface.
+Timeout/error never removes persistent generation/source blockers or adopts
+existing partial output.
 The worker acquires the existing staged/new-home leases; no live-source lease is
 released or transferred. The actual SQLite generation transform is PR397's
 existing implementation, not a second copy.

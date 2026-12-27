@@ -66,7 +66,24 @@ pub fn validate_receipt(
     Ok(())
 }
 
+impl Drop for NativeAdapter {
+    fn drop(&mut self) {
+        // Never add an unbounded destructor wait or discard an unresolved exact
+        // child anchor. Persistent restore blockers remain authoritative on restart.
+        if let Some(worker) = self.generation_worker.take() {
+            std::mem::forget(worker);
+        }
+    }
+}
+
 impl NativeAdapter {
+    pub(super) fn ensure_generation_cleanup(&self) -> Result<(), &'static str> {
+        if self.generation_worker.is_some() {
+            return Err("generation_cleanup_pending");
+        }
+        Ok(())
+    }
+
     pub fn materialize_restored_generation(
         &mut self,
         operation: &str,
@@ -92,7 +109,13 @@ impl NativeAdapter {
             .normal_command
             .as_ref()
             .ok_or("normal_command_missing")?;
-        run(program, args, &home, transaction)
+        run(
+            program,
+            args,
+            &home,
+            transaction,
+            &mut self.generation_worker,
+        )
     }
 }
 
@@ -101,7 +124,29 @@ pub fn run(
     args: &[String],
     home: &Path,
     transaction: &str,
+    custody: &mut Option<crate::owned_child::OwnedChild>,
 ) -> Result<serde_json::Value, &'static str> {
+    run_until(
+        program,
+        args,
+        home,
+        transaction,
+        custody,
+        Instant::now() + Duration::from_secs(30),
+    )
+}
+
+fn run_until(
+    program: &Path,
+    args: &[String],
+    home: &Path,
+    transaction: &str,
+    custody: &mut Option<crate::owned_child::OwnedChild>,
+    deadline: Instant,
+) -> Result<serde_json::Value, &'static str> {
+    if custody.is_some() {
+        return Err("generation_cleanup_pending");
+    }
     let (mut parent, channel) = UnixStream::pair().map_err(|_| "generation_channel_failed")?;
     parent
         .set_read_timeout(Some(Duration::from_secs(30)))
@@ -127,11 +172,11 @@ pub fn run(
             Ok(())
         });
     }
-    let mut child = command.spawn().map_err(|_| "generation_spawn_failed")?;
+    let child = command.spawn().map_err(|_| "generation_spawn_failed")?;
+    *custody = Some(crate::owned_child::OwnedChild::new(child));
+    let child = custody.as_mut().unwrap();
     drop(channel);
-    // One absolute deadline includes transport and exact-child exit. Reading
-    // bounded chunks prevents a slow sender from renewing the overall budget.
-    let deadline = Instant::now() + Duration::from_secs(30);
+    // Transport, normal exit and cleanup consume the same absolute budget.
     let result = (|| {
         let mut bytes = Vec::new();
         loop {
@@ -154,50 +199,132 @@ pub fn run(
                 return Err("generation_receipt_too_large");
             }
         }
-        loop {
-            if let Some(status) = child.try_wait().map_err(|_| "generation_wait_failed")? {
-                if !status.success() {
-                    return Err("generation_worker_failed");
-                }
-                break;
-            }
-            if Instant::now() >= deadline {
-                return Err("generation_timeout");
-            }
-            std::thread::sleep(Duration::from_millis(5));
+        let status = child.wait_natural(deadline.saturating_duration_since(Instant::now()))?;
+        if !status.success() {
+            return Err("generation_worker_failed");
         }
         let receipt = serde_json::from_slice(&bytes).map_err(|_| "generation_receipt_invalid")?;
         validate_receipt(&receipt, home, transaction)?;
         Ok(receipt)
     })();
-    // Only the exact still-unreaped worker anchors signal authority. Interrupted
-    // filesystem work leaves the existing persistent blockers, never rollback/delete.
-    if child
-        .try_wait()
-        .map_err(|_| "generation_wait_failed")?
-        .is_none()
-    {
-        let pid = child.id() as i32;
-        if unsafe { libc::getpgid(pid) } != pid {
-            return Err("generation_group_uncertain");
-        }
-        if unsafe { libc::kill(-pid, libc::SIGKILL) } != 0 {
-            return Err("generation_stop_failed");
-        }
-        child.wait().map_err(|_| "generation_wait_failed")?;
-    }
-    let pid = child.id() as i32;
-    if unsafe { libc::kill(-pid, 0) } != -1
-        || std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
-    {
-        return Err("generation_group_not_absent");
-    }
+    finish_cleanup(custody, deadline)?;
     result
+}
+
+fn finish_cleanup(
+    custody: &mut Option<crate::owned_child::OwnedChild>,
+    deadline: Instant,
+) -> Result<(), &'static str> {
+    // OwnedChild never signals after reaping, retains on observation/kill errors,
+    // and polls rather than blocking in wait(). Expired transport leaves zero
+    // cleanup budget, not a fresh timeout. Clear only on verified group absence.
+    if let Some(child) = custody.as_mut() {
+        child.terminate(deadline.saturating_duration_since(Instant::now()))?;
+    }
+    *custody = None;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_wrapper_exit_with_live_descendant_retains_custody_and_blocks_lifecycle() {
+        let mut adapter = NativeAdapter::provision(crate::maintenance::Generation(1)).unwrap();
+        // Close the receipt fd before forking: EOF must not conceal a live worker.
+        // Descendant self-exits; no signal using the reaped leader is permitted.
+        let args = vec!["-c".into(), "eval \"exec $3>&-\"; sleep 2 & exit 0".into()];
+        let result = run_until(
+            Path::new("/bin/bash"),
+            &args,
+            &std::env::temp_dir(),
+            "unused",
+            &mut adapter.generation_worker,
+            Instant::now() + Duration::from_millis(100),
+        );
+        assert!(result.is_err());
+        assert!(adapter.generation_worker.is_some());
+        assert_eq!(adapter.preflight(), Err("generation_cleanup_pending"));
+        assert_eq!(adapter.graceful_quit(), Err("generation_cleanup_pending"));
+        assert_eq!(
+            run(
+                Path::new("/missing"),
+                &[],
+                Path::new("/missing"),
+                "unused",
+                &mut adapter.generation_worker
+            ),
+            Err("generation_cleanup_pending")
+        );
+        // Observation-only recovery after reap; terminate cannot signal a reused ID.
+        finish_cleanup(
+            &mut adapter.generation_worker,
+            Instant::now() + Duration::from_secs(3),
+        )
+        .unwrap();
+        assert!(adapter.generation_worker.is_none());
+    }
+
+    #[test]
+    fn inherited_worker_socket_timeout_shares_cleanup_deadline() {
+        let mut custody = None;
+        let start = Instant::now();
+        let result = run_until(
+            Path::new("/bin/bash"),
+            &["-c".into(), "sleep 2 & exit 0".into()],
+            &std::env::temp_dir(),
+            "unused",
+            &mut custody,
+            start + Duration::from_millis(100),
+        );
+        assert!(result.is_err());
+        assert!(start.elapsed() < Duration::from_millis(500));
+        // Only the exact test group is eligible for bounded cleanup. Darwin can
+        // refuse a vanished zombie's group identity, so retained custody is valid.
+        finish_cleanup(&mut custody, Instant::now() + Duration::from_secs(3)).unwrap();
+        assert!(custody.is_none());
+    }
+
+    #[test]
+    fn expired_cleanup_budget_does_not_start_a_new_wait_budget() {
+        let child = Command::new("/bin/sh")
+            .args(["-c", "exec sleep 30"])
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut custody = Some(crate::owned_child::OwnedChild::new(child));
+        let start = Instant::now();
+        let result = finish_cleanup(&mut custody, start - Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_millis(250));
+        assert!(result.is_ok() || custody.is_some());
+        // Test-owned group only; bounded retry observes the already sent kill.
+        finish_cleanup(&mut custody, Instant::now() + Duration::from_secs(2)).unwrap();
+        assert!(custody.is_none());
+    }
+
+    #[test]
+    fn uncertain_group_cleanup_retains_exact_child() {
+        // Deliberately no private group: cleanup must refuse signal authority.
+        let child = Command::new("/bin/sh")
+            .args(["-c", "sleep 0.1"])
+            .spawn()
+            .unwrap();
+        let mut custody = Some(crate::owned_child::OwnedChild::new(child));
+        assert_eq!(
+            finish_cleanup(&mut custody, Instant::now()),
+            Err("owned_child_group_uncertain")
+        );
+        assert!(custody.is_some());
+        custody
+            .as_mut()
+            .unwrap()
+            .wait_natural(Duration::from_secs(2))
+            .unwrap();
+        finish_cleanup(&mut custody, Instant::now()).unwrap();
+        assert!(custody.is_none());
+    }
+
     #[test]
     fn real_native_selected_worker_materializes_paused_database() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -249,11 +376,13 @@ print(json.dumps({'home':str(h),'transaction':record['transaction_id'],'program'
         let home = Path::new(fixture["home"].as_str().unwrap());
         let transaction = fixture["transaction"].as_str().unwrap();
         let before = std::fs::read(home.join("atc.db")).unwrap();
+        let mut custody = None;
         let receipt = run(
             Path::new(fixture["program"].as_str().unwrap()),
             &["-m".into(), "atc.server_main".into()],
             home,
             transaction,
+            &mut custody,
         )
         .unwrap();
         assert_eq!(receipt["agents_paused"], true);
@@ -266,9 +395,11 @@ print(json.dumps({'home':str(h),'transaction':record['transaction_id'],'program'
             Path::new(fixture["program"].as_str().unwrap()),
             &["-m".into(), "atc.server_main".into()],
             home,
-            transaction
+            transaction,
+            &mut custody,
         )
         .is_err());
+        assert!(custody.is_none());
         std::fs::remove_dir_all(&base).unwrap();
         assert!(!base.exists());
     }
