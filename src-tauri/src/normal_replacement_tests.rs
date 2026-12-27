@@ -9,6 +9,7 @@ use std::{
 #[test]
 fn selected_normal_runtime_transfers_ledger_and_quits() {
     for case in [
+        "restore_rollback",
         "success",
         "delayed_success",
         "rollback",
@@ -92,6 +93,69 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         adapter
             .bind_normal_command(program, vec!["-c".into(), script])
             .unwrap();
+        if case == "restore_rollback" {
+            adapter
+                .begin(generation, Purpose::RestoreActivation)
+                .unwrap();
+            adapter.fence(generation).unwrap();
+            adapter.drain(generation).unwrap();
+            adapter.stop_owned(generation).unwrap();
+            adapter.acquire_home_lease().unwrap();
+            adapter.checkpoint(Purpose::RestoreActivation).unwrap();
+            let destination_home = home.join("destination");
+            fs::create_dir_all(destination_home.join(".atc")).unwrap();
+            let mut destination = NativeAdapter::provision_owned_journaled(
+                generation,
+                destination_home.join(".atc/maintenance-intent.json"),
+            )
+            .unwrap();
+            use std::os::fd::AsRawFd;
+            let destination_lease =
+                fs::File::create(home.join(".atc-backend-destination.lock")).unwrap();
+            assert_eq!(
+                unsafe {
+                    libc::flock(destination_lease.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB)
+                },
+                0
+            );
+            destination
+                .owned
+                .as_mut()
+                .unwrap()
+                .inherit_retained(destination_lease.as_raw_fd())
+                .unwrap();
+            destination
+                .bind_normal_command("/bin/sh".into(), vec!["-c".into(), "exec sleep 30".into()])
+                .unwrap();
+            destination.start_normal(Generation(2)).unwrap();
+            adapter.restored_destination = Some(Box::new(destination));
+            fs::write(home.join(".atc/restored-source-checkpoint.json"),
+                serde_json::json!({"operation_id":"operation", "transaction_id":"transaction",
+                    "source_generation":1, "state":"source_checkpointed", "destination":{"home":destination_home}}).to_string()).unwrap();
+            assert!(adapter
+                .restart_restored_source_paused("wrong", "transaction")
+                .is_err());
+            let result = adapter
+                .restart_restored_source_paused("operation", "transaction")
+                .unwrap();
+            assert_eq!(result["native_generation"], 3);
+            assert_eq!(result["admission_fenced"], true);
+            assert!(ledger.lock().unwrap().owns(generation));
+            assert_eq!(
+                adapter.restart_restored_source_paused("operation", "transaction"),
+                Err("restore_source_restart_already_attempted")
+            );
+            assert_eq!(fs::read(&payload).unwrap(), b"old");
+            assert!(home.join(".atc/maintenance-intent.json").is_file());
+            assert_eq!(
+                adapter.stop_candidate(Generation(2)),
+                Err("candidate_generation_mismatch")
+            );
+            adapter.stop_candidate(Generation(3)).unwrap();
+            drop(adapter);
+            fs::remove_dir_all(&home).unwrap();
+            continue;
+        }
         adapter.fence(generation).unwrap();
         if !matches!(case, "success" | "delayed_success" | "rollback") {
             adapter.begin(generation, Purpose::SignedUpdate).unwrap();

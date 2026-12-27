@@ -49,7 +49,12 @@ fn restored_cleanup_real_child_and_abort_fault_boundaries() {
         fs::write(home.join("payload"), b"original-payload").unwrap();
         fs::write(home.join("config.yaml"), b"original-config").unwrap();
         fs::write(home.join("atc.db"), b"original-db").unwrap();
-        fs::write(source.journal.as_ref().unwrap(), b"retained-intent").unwrap();
+        crate::maintenance_journal::reserve(
+            source.journal.as_ref().unwrap(),
+            Generation(1),
+            Purpose::RestoreActivation,
+        )
+        .unwrap();
         source.database = Some(home.join("atc.db"));
         source
             .bind_checkpoint_sources(home.join("payload"), home.join("config.yaml"))
@@ -184,6 +189,58 @@ fn restored_cleanup_real_child_and_abort_fault_boundaries() {
         source
             .abort_restored_candidate("operation", "transaction")
             .unwrap();
+        source
+            .bind_normal_command("/nonexistent-atc-restart-0258".into(), vec![])
+            .unwrap();
+        assert_eq!(
+            source.restart_restored_source_paused("wrong", "transaction"),
+            Err("restore_checkpoint_mismatch")
+        );
+        assert!(!source.rolled_back);
+        fs::write(home.join(".atc/transaction-state.pending"), b"uncertain").unwrap();
+        assert_eq!(
+            source.restart_restored_source_paused("operation", "transaction"),
+            Err("transaction_state_uncertain")
+        );
+        assert!(!source.rolled_back);
+        fs::remove_file(home.join(".atc/transaction-state.pending")).unwrap();
+        assert_eq!(
+            source.restart_restored_source_paused("operation", "transaction"),
+            Err("replacement_spawn_failed")
+        );
+        assert!(source.rolled_back);
+        assert_eq!(
+            source.restart_restored_source_paused("operation", "transaction"),
+            Err("restore_source_restart_already_attempted")
+        );
+        assert_eq!(
+            source.stop_candidate(Generation(2)),
+            Err("candidate_generation_mismatch")
+        );
+        assert_eq!(
+            source.stop_candidate(Generation(3)),
+            Err("restore_source_restart_custody_missing")
+        );
+        assert_eq!(fs::read(home.join("atc.db")).unwrap(), b"original-db");
+        assert!(source
+            .owned
+            .as_ref()
+            .unwrap()
+            .validate_retained_lease()
+            .is_ok());
+        assert!(source
+            .restored_destination
+            .as_ref()
+            .unwrap()
+            .owned
+            .as_ref()
+            .unwrap()
+            .validate_retained_lease()
+            .is_ok());
+        let state: serde_json::Value =
+            serde_json::from_slice(&fs::read(home.join(".atc/transaction-state.json")).unwrap())
+                .unwrap();
+        assert_eq!(state["phase"], "restore_source_restart_pending_3");
         drop(source);
         fs::remove_dir_all(root).unwrap();
     }

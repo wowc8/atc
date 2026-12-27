@@ -19,6 +19,9 @@ from fastapi.responses import JSONResponse
 class HomeLease:
     """Nonblocking, kernel-released lease over a canonical existing backend home."""
 
+    replacement: bool = False
+    native_generation: int = 0
+
     def __init__(self, home: Path) -> None:
         self.home = home.resolve(strict=True)
         if not self.home.is_dir():
@@ -119,9 +122,35 @@ class HomeLease:
         ):
             raise ValueError("replacement_intent_mismatch")
         record = json.loads(marker.read_bytes())
+        restore_rollback = False
+        if isinstance(record, dict) and record.get("purpose") == "restore_activation":
+            state_path = parent / "transaction-state.json"
+            if (
+                state_path.is_symlink()
+                or not state_path.is_file()
+                or state_path.stat().st_size > 4096
+            ):
+                raise ValueError("replacement_intent_mismatch")
+            state = json.loads(state_path.read_bytes())
+            old = record.get("current_generation")
+            rollback = record.get("rollback_generation")
+            restore_rollback = (
+                type(old) is int
+                and old > 0
+                and type(rollback) is int
+                and rollback == old + 2 == self.native_generation
+                and type(record.get("candidate_generation")) is int
+                and record["candidate_generation"] == old + 1
+                and isinstance(state, dict)
+                and state.get("phase")
+                in (
+                    f"restore_source_restart_pending_{rollback}",
+                    f"restore_source_ready_paused_{rollback}",
+                )
+            )
         if (
             not isinstance(record, dict)
-            or record.get("purpose") != "signed_update"
+            or (record.get("purpose") != "signed_update" and not restore_rollback)
             or type(self.native_generation) is not int
             or self.native_generation <= 0
             or not any(

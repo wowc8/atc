@@ -641,7 +641,18 @@ impl Backend for NativeAdapter {
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
-        if let Some(destination) = self.restored_destination.as_mut() {
+        let source_restart = self.restored_destination.is_some() && self.rolled_back;
+        if source_restart && self.current.0.checked_add(2) != Some(generation.0) {
+            return Err("candidate_generation_mismatch");
+        }
+        if source_restart && self.replacement.is_none() {
+            return Err("restore_source_restart_custody_missing");
+        }
+        if let Some(destination) = self
+            .restored_destination
+            .as_mut()
+            .filter(|_| !source_restart)
+        {
             // The destination owns a separate lease and the normal replacement.
             // Keep both authorities until exact child AND whole-group exit prove
             // cleanup. A stale generation must never signal the candidate.

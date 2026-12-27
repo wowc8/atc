@@ -1,4 +1,5 @@
 """Restricted replacement admission; ordinary intent refusal remains unconditional."""
+
 import json
 import os
 from contextlib import suppress
@@ -128,6 +129,49 @@ def test_distinct_native_blocker_refuses_authenticated_replacement(
     assert not (home / "atc.db").exists()
     if entry != "io":
         assert marker.lstat()
+
+
+@pytest.mark.parametrize("fault", [None, "candidate", "phase", "source", "boolean"])
+def test_restore_rollback_admission_is_fresh_and_phase_bound(replacement, monkeypatch, fault):
+    from atc.config import Settings
+
+    home, marker, _ = replacement
+    record = {
+        "purpose": "restore_activation",
+        "current_generation": 1,
+        "candidate_generation": 2,
+        "rollback_generation": 3,
+    }
+    marker.write_text(json.dumps(record))
+    state = {"phase": "restore_source_restart_pending_3"}
+    if fault == "candidate":
+        monkeypatch.setenv("ATC_REPLACEMENT_GENERATION", "2")
+    else:
+        monkeypatch.setenv("ATC_REPLACEMENT_GENERATION", "3")
+    if fault == "phase":
+        state["phase"] = "restore_aborted_source_preserved"
+    if fault == "source":
+        record["current_generation"] = 9
+    if fault == "boolean":
+        record["rollback_generation"] = True
+    marker.write_text(json.dumps(record))
+    (home / ".atc/transaction-state.json").write_text(json.dumps(state))
+    settings = Mock(return_value=Settings())
+    monkeypatch.setattr(module, "load_settings", settings)
+    monkeypatch.setattr(module, "init_sentry", Mock())
+    if fault is not None:
+        with pytest.raises(ValueError, match="replacement_intent_mismatch"):
+            module.create_app()
+        settings.assert_not_called()
+    else:
+        app = module.create_app()
+        try:
+            assert app.state.maintenance.fenced
+            assert app.state.replacement_pending
+            assert app.state.home_lease.native_generation == 3
+            assert marker.exists()
+        finally:
+            app.state.home_lease.close()
 
 
 def test_unlocked_canonical_fd_is_not_inherited(tmp_path):
