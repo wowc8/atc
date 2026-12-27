@@ -79,6 +79,8 @@ async fn recovery_source_rollback_confirmed(
 }
 mod signed_update;
 pub mod update_shell_probe;
+#[cfg(unix)]
+pub mod update_shell_stage;
 
 #[cfg(unix)]
 #[tauri::command]

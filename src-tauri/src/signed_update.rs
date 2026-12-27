@@ -176,6 +176,7 @@ pub(crate) async fn updater_install_confirmed(
         adapter.validate_signed_install_root(&verified.install_root)?;
         adapter.preflight()?;
         let mut lifecycle = Lifecycle::new(adapter.current_generation());
+        let installed_shell = std::cell::RefCell::new(None);
         lifecycle
             .execute_with_continuation(
                 adapter,
@@ -189,9 +190,23 @@ pub(crate) async fn updater_install_confirmed(
                     // Still under the lifecycle's retained lease and checkpoint: failure
                     // enters rollback, never starts a backend from an unaccepted bundle.
                     verify_installed_bundle(&verified.install_root, &verified.update.version)?;
-                    verify_installed_shell(&verified.install_root, &verified.update.version)
+                    *installed_shell.borrow_mut() = Some(verify_installed_shell(
+                        &verified.install_root,
+                        &verified.update.version,
+                    )?);
+                    Ok(())
                 },
-                |owner, generation| owner.continue_installed_shell(generation),
+                |owner, generation| {
+                    let executable = installed_shell.borrow();
+                    owner.stage_installed_shell(
+                        generation,
+                        executable
+                            .as_deref()
+                            .ok_or("installed_shell_path_invalid")?,
+                        &verified.update.version,
+                    )?;
+                    owner.continue_installed_shell(generation)
+                },
             )
             .map(|_| ())
             .map_err(|failure| failure.reason)
@@ -245,7 +260,10 @@ fn verify_installed_bundle(_: &std::path::Path, _: &str) -> Result<(), &'static 
 /// lifecycle owner retains the home lease throughout; this receipt deliberately
 /// does not authorize transfer or claim frontend/backend readiness.
 #[cfg(target_os = "macos")]
-fn verify_installed_shell(root: &std::path::Path, version: &str) -> Result<(), &'static str> {
+fn verify_installed_shell(
+    root: &std::path::Path,
+    version: &str,
+) -> Result<std::path::PathBuf, &'static str> {
     let name = run_bundle_check(
         std::process::Command::new("/usr/bin/plutil")
             .args([
@@ -278,16 +296,20 @@ fn verify_installed_shell(root: &std::path::Path, version: &str) -> Result<(), &
         return Err("installed_shell_path_invalid");
     }
     let receipt = run_bundle_check(
-        std::process::Command::new(canonical)
+        std::process::Command::new(&canonical)
             .arg(crate::update_shell_probe::ARGUMENT)
             // No inherited selected-home, loader overrides, or backend credentials.
             .env_clear()
             .current_dir(root),
     )?;
-    crate::update_shell_probe::validate(&receipt, version)
+    crate::update_shell_probe::validate(&receipt, version)?;
+    Ok(canonical)
 }
 #[cfg(not(target_os = "macos"))]
-fn verify_installed_shell(_: &std::path::Path, _: &str) -> Result<(), &'static str> {
+fn verify_installed_shell(
+    _: &std::path::Path,
+    _: &str,
+) -> Result<std::path::PathBuf, &'static str> {
     Err("installed_bundle_platform_unsupported")
 }
 

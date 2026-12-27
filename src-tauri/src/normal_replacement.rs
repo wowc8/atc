@@ -20,6 +20,15 @@ impl NativeAdapter {
         &mut self,
         generation: Generation,
     ) -> Result<(), &'static str> {
+        self.validate_installed_shell_transaction(generation)?;
+        // Staging admission is not backend ownership transfer or GUI readiness.
+        Err("installed_shell_continuation_unavailable")
+    }
+
+    pub(super) fn validate_installed_shell_transaction(
+        &mut self,
+        generation: Generation,
+    ) -> Result<(), &'static str> {
         if self.purpose != Some(Purpose::SignedUpdate)
             || self.rolled_back
             || self.current.0.checked_add(1) != Some(generation.0)
@@ -36,11 +45,7 @@ impl NativeAdapter {
             self.current,
             generation,
         )?;
-        // Remaining implementation MUST launch the accepted installed Tauri
-        // image, retain its child before fallible work, and prove a new shell's
-        // backend/private-channel custody. finish_normal transfers only a server
-        // into this OLD shell and therefore cannot satisfy this boundary.
-        Err("installed_shell_continuation_unavailable")
+        Ok(())
     }
 
     pub fn bind_runtime_ledger(&mut self, ledger: RuntimeLedger) {

@@ -38,3 +38,18 @@ cannot be reused unchanged while update intent exists. `finish_normal_bound`
 currently installs a server child/channel into the OLD shell; it is not this
 transfer. Validate crash/partial-transfer/rollback behavior before enabling either
 existing guard. No feature-delivered or installed-product claim is made.
+
+## Follow-up: abort-only installed-image staging
+
+The confirmed updater now calls `stage_installed_shell` before the still-explicit
+continuation refusal. This supersedes the earlier no-launch boundary only: the
+accepted installed executable runs a reserved pre-Tauri receiver with an inherited
+anonymous Unix channel and duplicate of the continuously retained home lease.
+Exclusive synced continuation and staged records bind exact generation, backend
+identity, version, image, canonical home and lease inode/device. These records are
+not replay/startup authority. Exact child custody is retained before fallible
+channel work; failed cleanup blocks rollback. The only supported command is abort.
+No Tauri runtime, backend adoption, ownership commit, GUI readiness or old-shell
+exit is implemented. Both guards remain false. Pure in-memory protocol tests and
+desktop compilation are not installed-runtime acceptance; process fixtures remain
+blocked by the existing approved-execution cleanup gate.

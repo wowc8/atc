@@ -30,6 +30,8 @@ pub type RuntimeLedger = std::sync::Arc<
         >,
     >,
 >;
+#[path = "installed_shell_stage.rs"]
+mod installed_shell_stage;
 #[path = "normal_replacement.rs"]
 mod normal_replacement;
 #[cfg(test)]
@@ -42,6 +44,7 @@ pub struct NativeAdapter {
     runtime_ledger: Option<RuntimeLedger>,
     normal_command: Option<(std::path::PathBuf, Vec<String>)>,
     replacement: Option<normal_replacement::Replacement>,
+    installed_shell: Option<(Generation, crate::owned_child::OwnedChild)>,
     // Retain unresolved generation groups across IPC errors; never report later
     // lifecycle success while cleanup remains unverified.
     generation_worker: Option<crate::owned_child::OwnedChild>,
@@ -117,6 +120,7 @@ impl NativeAdapter {
             runtime_ledger: None,
             normal_command: None,
             replacement: None,
+            installed_shell: None,
             generation_worker: None,
             restored_destination: None,
             restored_source: None,
@@ -702,6 +706,7 @@ impl Backend for NativeAdapter {
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
+        self.stop_installed_shell(generation)?;
         let source_restart = self.restored_destination.is_some() && self.rolled_back;
         if source_restart && self.current.0.checked_add(2) != Some(generation.0) {
             return Err("candidate_generation_mismatch");
@@ -794,6 +799,7 @@ impl Backend for NativeAdapter {
     fn rollback(&mut self) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
         if !self.stopped_candidate
+            || self.installed_shell.is_some()
             || self.candidate.is_some()
             || self.replacement.is_some()
             || self.restored_destination.is_some()

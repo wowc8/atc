@@ -41,9 +41,14 @@ rollback startup does not replay the new-image continuation. The production
 retained lease and update intent, then explicitly refuses with
 `installed_shell_continuation_unavailable`. This prevents backend-only success
 from being reported as desktop completion even if the existing guards are later
-changed. **Actual installed Tauri launch, private-channel/backend ownership
-transfer and GUI readiness are not implemented by this bounded change.** Both
-existing enablement guards remain false. See decision 051.
+changed. Before that refusal, the accepted installed executable now enters a
+reserved pre-Tauri staging mode over an inherited anonymous Unix channel while
+retaining the same home lease. Exclusive synced continuation/staged records bind
+version, image, home, lease and ready candidate identity. The receiver acknowledges
+only explicit abort; exact-child cleanup must succeed before rollback. Records
+are evidence, never startup or replay authority. **Tauri runtime startup,
+private-channel/backend ownership transfer and GUI readiness remain unimplemented.**
+Both existing enablement guards remain false. See decision 051.
 
 ## Current Settings activation integration (local, pending independent acceptance)
 

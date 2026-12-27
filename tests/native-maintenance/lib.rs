@@ -20,3 +20,5 @@ pub mod restore_confirmed;
 #[cfg(unix)]
 #[path = "../../src-tauri/src/review_activation.rs"]
 pub mod review_activation;
+#[path = "../../src-tauri/src/update_shell_stage.rs"]
+pub mod update_shell_stage;
