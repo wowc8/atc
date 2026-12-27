@@ -44,12 +44,18 @@ relaunch, guarded by an empty native child ledger, durable one-attempt reservati
 a bounded sidecar worker, exclusive selection publication and startup resolver.
 It preserves original-home blockers and refuses all session/helper rows. The
 private desktop store must be disjoint from the original homes. Legacy sources
-rooted at the entire user home can use an explicitly configured durable external
-`ATC_FRESH_RECOVERY_STORE`, shared by startup, preparation and relaunch. Explicit
-stores must already exist, be canonical/private/user-owned and remain configured
-on subsequent launches; invalid values never fall back to app-data. The override
-is validated before any app-data directory creation, avoiding recovery-store writes
-inside the preserved user home. Only a validated fresh selection launches its new
+rooted at the entire user home can select a durable external store in the shared
+Settings/startup recovery form. Registered `recovery_fresh_store_configure_confirmed`
+persists a write-once, private `launch-preferences/fresh-store.json` under the
+existing desktop app-data path, bound to the desktop anchor and store device/inode.
+This explicit settings write is inside the user home; it does not alter backend
+config, original routing or recovery blockers. The store must already exist, be
+empty, canonical/private/user-owned. No uncertain existing entries or earlier
+default-store state are adopted or migrated. Startup, preparation and relaunch
+read the same preference before creating default store directories. Missing media,
+invalid preferences, replaced directories and conflicting environment overrides
+fail closed. With no saved preference, the existing `ATC_FRESH_RECOVERY_STORE`
+override remains supported and is validated before app-data creation. Only a validated fresh selection launches its new
 backend child with HOME equal to its fresh runtime home, isolating config/provider
 home discovery and satisfying unchanged normal-home guards without admitting any
 old marker. Desktop anchor and ordinary startup HOME remain unchanged. Selection

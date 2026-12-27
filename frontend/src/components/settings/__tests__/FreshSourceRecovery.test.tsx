@@ -62,13 +62,54 @@ it("discloses the durable external-store layout without claiming populated-runti
     /existing private, canonical directory outside both originals on durable storage/,
   );
   expect(screen.getByText(/ATC_FRESH_RECOVERY_STORE/)).toHaveTextContent(
-    /Keep the same setting on every launch/,
+    /Finder launches reuse it without/,
   );
   expect(screen.getByText(/ATC_FRESH_RECOVERY_STORE/)).toHaveTextContent(
     /not full non-empty-runtime crash recovery/,
   );
   expect(invoke).toHaveBeenCalledExactlyOnceWith("recovery_transaction_status");
 });
+it("saves only explicitly through native IPC, without preparing or relaunching", async () => {
+  const user = await mount();
+  vi.mocked(invoke).mockResolvedValue("/private/durable");
+  await user.type(
+    screen.getByLabelText("Durable recovery store"),
+    "/private/durable",
+  );
+  const save = screen.getByRole("button", {
+    name: "Save durable store for future launches",
+  });
+  await user.click(save);
+  expect(await screen.findByText(/Saved durable store:/)).toBeVisible();
+  expect(invoke).toHaveBeenLastCalledWith(
+    "recovery_fresh_store_configure_confirmed",
+    { store: "/private/durable", confirmed: true },
+  );
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(save).toBeDisabled();
+});
+
+it("does not replay an uncertain store save or permit recovery afterwards", async () => {
+  const user = await mount();
+  vi.mocked(invoke).mockRejectedValue(new Error("publish_uncertain"));
+  await user.type(
+    screen.getByLabelText("Durable recovery store"),
+    "/private/durable",
+  );
+  const save = screen.getByRole("button", {
+    name: "Save durable store for future launches",
+  });
+  await user.click(save);
+  expect(await screen.findByText(/Configuration uncertain/)).toBeVisible();
+  expect(save).toBeDisabled();
+  expect(
+    screen.getByRole("button", {
+      name: "Prepare and select fresh paused home",
+    }),
+  ).toBeDisabled();
+  expect(invoke).toHaveBeenCalledTimes(2);
+});
+
 it("invokes preparation from the shared startup/Settings surface only after consent, and separately consents to relaunch", async () => {
   const user = await mount();
   const button = screen.getByRole("button", {

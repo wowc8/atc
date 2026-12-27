@@ -57,6 +57,98 @@ pub fn configured_store(path: &Path) -> Result<PathBuf, &'static str> {
     Ok(path.to_path_buf())
 }
 
+/// Native launch preference, separate from backend config and original routing.
+/// Write-once: no implicit switching, migration, or adoption of unknown entries.
+pub fn save_store_config(
+    config: &Path,
+    store: &Path,
+    anchor: &Path,
+    confirmed: bool,
+) -> Result<(), &'static str> {
+    if !confirmed {
+        return Err("explicit_confirmation_required");
+    }
+    let store = configured_store(store)?;
+    if fs::read_dir(&store)
+        .map_err(|_| "fresh_external_store_invalid")?
+        .next()
+        .is_some()
+    {
+        return Err("fresh_store_must_be_empty_no_migration");
+    }
+    let metadata = fs::metadata(&store).map_err(|_| "fresh_external_store_invalid")?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(config.join("fresh-store.json"))
+        .map_err(|_| "fresh_store_config_exists_or_invalid")?;
+    file.write_all(
+        &serde_json::to_vec(&json!({"version":1,"store":store,"anchor":anchor,
+        "device":metadata.dev(),"inode":metadata.ino()}))
+        .unwrap(),
+    )
+    .and_then(|_| file.sync_all())
+    .map_err(|_| "fresh_store_config_publish_uncertain")?;
+    fs::File::open(config)
+        .and_then(|f| f.sync_all())
+        .map_err(|_| "fresh_store_config_publish_uncertain")
+}
+
+pub fn load_store_config(config: &Path, anchor: &Path) -> Result<Option<PathBuf>, &'static str> {
+    match fs::symlink_metadata(config) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(_) => {
+            configured_store(config).map_err(|_| "fresh_store_config_invalid")?;
+        }
+        Err(_) => return Err("fresh_store_config_invalid"),
+    }
+    let path = config.join("fresh-store.json");
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Ok(meta)
+            if meta.is_file()
+                && meta.uid() == unsafe { libc::geteuid() }
+                && meta.mode() & 0o077 == 0 =>
+        {
+            ()
+        }
+        _ => return Err("fresh_store_config_invalid"),
+    }
+    configured_store(config).map_err(|_| "fresh_store_config_invalid")?;
+    let record = read(&path)?;
+    if record["version"] != 1 || record["anchor"].as_str() != anchor.to_str() {
+        return Err("fresh_store_config_invalid");
+    }
+    let store = configured_store(Path::new(
+        record["store"]
+            .as_str()
+            .ok_or("fresh_store_config_invalid")?,
+    ))?;
+    let meta = fs::metadata(&store).map_err(|_| "fresh_store_config_invalid")?;
+    if record["device"].as_u64() != Some(meta.dev()) || record["inode"].as_u64() != Some(meta.ino())
+    {
+        return Err("fresh_store_config_identity_changed");
+    }
+    Ok(Some(store))
+}
+
+/// Shared explicit configuration resolver, evaluated before any default-store writes.
+pub fn launch_store(
+    config: &Path,
+    anchor: &Path,
+    environment: Option<&Path>,
+) -> Result<Option<PathBuf>, &'static str> {
+    if let Some(saved) = load_store_config(config, anchor)? {
+        if environment.is_some_and(|path| path != saved) {
+            return Err("fresh_store_config_environment_conflict");
+        }
+        return Ok(Some(saved));
+    }
+    environment.map(configured_store).transpose()
+}
+
 /// A selected data-only recovery is a separate home namespace, not authority to
 /// ignore original-home blockers. Providers/config discovery must not use the
 /// preserved user's HOME. Never change the desktop anchor or ordinary launches.

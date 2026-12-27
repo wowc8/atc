@@ -82,7 +82,38 @@ entire user home, configure a durable **external** store before opening the
 desktop. No overlap rule is relaxed and neither original home is relocated or
 unblocked.
 
-### Supported external-store configuration
+### Persistent native selection (recommended for Finder)
+
+On the shared Settings/startup recovery surface, open **Recover into a fresh
+paused home**, enter the absolute canonical **Durable recovery store**, then click
+**Save durable store for future launches**. This is explicit consent to persist
+one desktop launch preference under the existing app-data directory:
+`launch-preferences/fresh-store.json` (0600 in a private 0700 directory). Unlike
+the environment-only method below, this deliberately writes small launch metadata
+inside your user home; it does not edit original backend config, routing, intent,
+leases or blockers. If preserving every byte beneath that home is required, use
+the environment-only method instead. No recovery/preparation/relaunch happens
+when saving; those require their own separate consent.
+
+The chosen store must already exist, be empty, canonical, private and owned by
+you. Provisioning/chmod is still an operator step; the app never takes ownership
+of uncertain entries. The native command refuses a retained desktop runtime,
+review/maintenance/quit activity, a configured environment override, a previous
+saved setting or any nonempty default recovery store. Switching and migration
+are intentionally unsupported. A failed/uncertain save is not automatically
+retried. Store/original-home overlap is still rejected before preparation writes
+any attempt or launches its worker.
+
+The saved setting is read by the SAME resolver on preparation, consented relaunch
+and ordinary Finder/login startup, without a shell variable. Anchor and store
+inode/device are checked every time. Missing/unmounted media, changed permissions,
+symlinks, replaced directories, malformed preferences and an environment override
+that disagrees with the saved path fail closed, never silently choose a new store.
+Reconnect the original media; do not delete configuration, attempts or blockers to
+force startup. Back up both the preference and external store; this is not an
+automatic media relocation or populated-runtime recovery feature.
+
+### Environment-only external-store configuration (unchanged fallback)
 
 1. Provision an existing directory outside BOTH original homes on durable local
    storage (for example `/Volumes/Recovery/ATC-501`). It must be owned by the

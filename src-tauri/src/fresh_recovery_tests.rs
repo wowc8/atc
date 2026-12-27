@@ -1,6 +1,92 @@
 use super::*;
 use std::collections::BTreeMap;
 
+#[test]
+fn durable_store_config_survives_launch_and_refuses_changed_identity() {
+    let f = Fixture::new();
+    let config = private_directory(&f.0.join("config")).unwrap();
+    let store = private_directory(&f.0.join("store")).unwrap();
+    assert_eq!(load_store_config(&config, &f.0), Ok(None));
+    assert_eq!(
+        save_store_config(&config, &store, &f.0, false),
+        Err("explicit_confirmation_required")
+    );
+    assert!(!config.join("fresh-store.json").exists());
+    save_store_config(&config, &store, &f.0, true).unwrap();
+    assert_eq!(load_store_config(&config, &f.0), Ok(Some(store.clone())));
+    // Ordinary launches have no environment override, including repeated cold reads.
+    for _ in 0..2 {
+        assert_eq!(launch_store(&config, &f.0, None), Ok(Some(store.clone())));
+    }
+    assert_eq!(
+        launch_store(&config, &f.0, Some(&store)),
+        Ok(Some(store.clone()))
+    );
+    assert_eq!(
+        launch_store(&config, &f.0, Some(&f.0)),
+        Err("fresh_store_config_environment_conflict")
+    );
+    assert!(save_store_config(&config, &store, &f.0, true).is_err());
+    fs::rename(&store, f.0.join("old-store")).unwrap();
+    private_directory(&store).unwrap();
+    assert_eq!(
+        load_store_config(&config, &f.0),
+        Err("fresh_store_config_identity_changed")
+    );
+}
+
+#[test]
+fn durable_store_config_never_adopts_entries_or_falls_back_on_bad_config() {
+    let f = Fixture::new();
+    let config = private_directory(&f.0.join("config")).unwrap();
+    let store = private_directory(&f.0.join("store")).unwrap();
+    fs::write(store.join("unknown"), b"untouched").unwrap();
+    assert_eq!(
+        save_store_config(&config, &store, &f.0, true),
+        Err("fresh_store_must_be_empty_no_migration")
+    );
+    assert!(!config.join("fresh-store.json").exists());
+    fs::write(config.join("fresh-store.json"), b"invalid").unwrap();
+    assert!(load_store_config(&config, &f.0).is_err());
+    assert_eq!(fs::read(store.join("unknown")).unwrap(), b"untouched");
+}
+
+#[test]
+fn durable_store_config_rejects_alias_permissions_missing_media_and_anchor() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let f = Fixture::new();
+    let config = private_directory(&f.0.join("config")).unwrap();
+    let store = private_directory(&f.0.join("store")).unwrap();
+    let alias = f.0.join("alias");
+    symlink(&store, &alias).unwrap();
+    assert_eq!(
+        save_store_config(&config, &alias, &f.0, true),
+        Err("fresh_external_store_invalid")
+    );
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        save_store_config(&config, &store, &f.0, true),
+        Err("fresh_external_store_invalid")
+    );
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    save_store_config(&config, &store, &f.0, true).unwrap();
+    assert_eq!(
+        load_store_config(&config, &store),
+        Err("fresh_store_config_invalid")
+    );
+    fs::rename(&store, f.0.join("unmounted")).unwrap();
+    assert_eq!(
+        load_store_config(&config, &f.0),
+        Err("fresh_external_store_invalid")
+    );
+    let config_alias = f.0.join("config-alias");
+    symlink(&config, &config_alias).unwrap();
+    assert_eq!(
+        load_store_config(&config_alias, &f.0),
+        Err("fresh_store_config_invalid")
+    );
+}
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {

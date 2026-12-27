@@ -283,6 +283,7 @@ pub fn run() {
                 recovery_transaction_status,
                 recovery_activate_confirmed,
                 recovery_source_rollback_confirmed,
+                fresh_recovery_commands::recovery_fresh_store_configure_confirmed,
                 fresh_recovery_commands::recovery_fresh_prepare_confirmed,
                 fresh_recovery_commands::recovery_fresh_launch_confirmed,
                 recovery_review_open,

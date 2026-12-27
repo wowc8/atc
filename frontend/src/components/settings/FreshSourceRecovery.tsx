@@ -15,6 +15,22 @@ export function FreshSourceRecovery({ available }: { available: boolean }) {
   const client = useQueryClient();
   const [open, setOpen] = useState(false);
   const [source, setSource] = useState("");
+  const [store, setStore] = useState("");
+  const configuring = useRef(false);
+  const configure = useMutation({
+    retry: false,
+    mutationFn: async () => {
+      if (configuring.current)
+        throw new Error("Do not retry uncertain configuration");
+      configuring.current = true;
+      const saved = await invoke<string>(
+        "recovery_fresh_store_configure_confirmed",
+        { store, confirmed: true },
+      );
+      if (saved !== store) throw new Error("Store configuration not verified");
+      return saved;
+    },
+  });
   const [operation, setOperation] = useState("");
   const [transaction, setTransaction] = useState("");
   const [consent, setConsent] = useState(false);
@@ -82,11 +98,15 @@ export function FreshSourceRecovery({ available }: { available: boolean }) {
         session/helper rows in the originals or checkpoint. Historical
         disconnected/error rows do not prove process exit and are refused. This
         is not full non-empty-runtime crash recovery. The private desktop store
-        must not overlap either original home. For a legacy source rooted at your
-        entire user home, launch the desktop with ATC_FRESH_RECOVERY_STORE set to
-        an existing private, canonical directory outside both originals on durable
-        storage. Keep the same setting on every launch; no original-home pointer
-        or automatic store migration is created.
+        must not overlap either original home. For a legacy source rooted at
+        your entire user home, select an existing private, canonical directory
+        outside both originals on durable storage below. Saving explicitly
+        writes a launch preference in desktop app-data (inside your user home),
+        not backend config or original recovery markers. Finder launches reuse
+        it without ATC_FRESH_RECOVERY_STORE. The store must be empty; existing
+        selections are not adopted or migrated. Missing media or changed
+        identity blocks startup, never falls back. Preparation still rejects
+        overlapping original homes and requires separate consent.
       </p>
       {!open && (
         <button disabled={!available} onClick={() => setOpen(true)}>
@@ -96,8 +116,44 @@ export function FreshSourceRecovery({ available }: { available: boolean }) {
       {open && (
         <>
           <fieldset
-            disabled={!available || attempted.current || prepare.isPending}
+            disabled={
+              !available ||
+              attempted.current ||
+              prepare.isPending ||
+              configure.isPending ||
+              !!configure.error
+            }
           >
+            <label>
+              Durable recovery store
+              <input
+                value={store}
+                onChange={(e) => setStore(e.target.value)}
+                disabled={configuring.current}
+              />
+            </label>
+            <button
+              disabled={
+                !store.startsWith("/") ||
+                configuring.current ||
+                configure.isPending
+              }
+              onClick={() => configure.mutate()}
+            >
+              Save durable store for future launches
+            </button>
+            {configure.data && (
+              <p role="status">
+                Saved durable store: {configure.data}. No recovery or relaunch
+                performed.
+              </p>
+            )}
+            {configure.error && (
+              <p role="alert">
+                {String(configure.error)} Configuration uncertain; do not retry
+                or remove recovery files.
+              </p>
+            )}
             <label>
               Preserved source home
               <input
