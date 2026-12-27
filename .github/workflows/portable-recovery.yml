@@ -13,6 +13,9 @@ on:
       - 'src/atc/state/**'
       - 'tests/unit/test_portable_restore.py'
       - 'tests/unit/test_recovery_review.py'
+      - 'tests/unit/test_universal_maintenance_intent.py'
+      - 'src/atc/server_main.py'
+      - 'src/atc/__main__.py'
       - 'tests/unit/test_recovery_wizard.py'
       - 'tests/unit/test_restore_activation_consent.py'
       - 'tests/unit/test_restored_generation.py'
@@ -43,7 +46,8 @@ jobs:
         run: >-
           python -m pytest tests/unit/test_portable_restore.py
           tests/unit/test_backup_staging.py tests/unit/test_backup_staging_durability.py
-          tests/unit/test_recovery_review.py tests/unit/test_backup_inspection.py
+          tests/unit/test_recovery_review.py tests/unit/test_universal_maintenance_intent.py
+          tests/unit/test_backup_inspection.py
           tests/unit/test_backup_inspection_api.py tests/unit/test_recovery_wizard.py
           tests/unit/test_restore_activation_consent.py
           tests/unit/test_restored_generation.py tests/unit/test_restored_runtime.py tests/unit/test_generation_worker.py

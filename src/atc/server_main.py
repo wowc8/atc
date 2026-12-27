@@ -55,6 +55,8 @@ if __name__ == "__main__":
         from atc.backup.restored_runtime import main
 
     else:
+        # The factory authenticates inherited replacement admission before any
+        # settings/resources; ordinary startup still refuses unresolved intent.
         from atc.api.app import main
 
     main()

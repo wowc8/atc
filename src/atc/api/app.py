@@ -25,6 +25,8 @@ from atc.terminal.pty_stream import PtyStreamPool
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+    from atc.core.home_ownership import HomeLease
+
 logger = logging.getLogger(__name__)
 
 
@@ -680,20 +682,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from atc.backup.review import create_review_app, review_home
     from atc.core.home_ownership import HomeLease, own_app
 
-    home = review_home()
-    if home is not None:
-        return create_review_app(home)
     home_path = Path(os.environ.get("ATC_HOME", os.getcwd()))
     inherited = os.environ.pop("ATC_REPLACEMENT_LEASE", None)
-    lease = (
-        HomeLease.inherited_replacement(
+    if inherited is None:
+        home = review_home()
+        if home is not None:
+            return create_review_app(home)
+        lease = HomeLease(home_path)
+    else:
+        lease = HomeLease.inherited_replacement(
             home_path, int(inherited), int(os.environ["ATC_REPLACEMENT_GENERATION"])
         )
-        if inherited is not None
-        else HomeLease(home_path)
-    )
+    replacement = lease if inherited is not None else None
     try:
-        if review_home() is not None:
+        if review_home(replacement=replacement) is not None:
             raise ValueError("Backend home changed to review mode during startup")
         if settings is None:
             settings = load_settings(lease.home)
@@ -706,17 +708,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ValueError("Database must be directly inside the owned backend home")
         settings = settings.model_copy(deep=True)
         settings.database.path = str(db_path)
-        return own_app(_create_app(settings), lease, mode="normal")
+        return own_app(_create_app(settings, replacement=replacement), lease, mode="normal")
     except BaseException:
         lease.close()
         raise
 
 
-def _create_app(settings: Settings | None = None) -> FastAPI:
+def _create_app(
+    settings: Settings | None = None, *, replacement: HomeLease | None = None
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     from atc.backup.review import create_review_app, review_home
 
-    home = review_home()
+    home = review_home(replacement=replacement)
     if home is not None:
         return create_review_app(home)
 
@@ -857,8 +861,6 @@ def main() -> None:
     """Entry point for the ATC server."""
     import sys
 
-    from atc.backup.review import create_review_app, review_home
-
     if sys.argv[1:2] == ["--maintenance-restored-candidate"]:
         from atc.backup.restored_runtime import main as restored_worker
 
@@ -872,13 +874,12 @@ def main() -> None:
         review_worker()
         return
 
-    home = review_home()
-    if home is not None:
+    app = create_app()
+    if not hasattr(app.state, "settings"):
         # Review transport uses safe fixed defaults, never restored source settings.
-        uvicorn.run(create_review_app(home), host="127.0.0.1", port=8420)
+        uvicorn.run(app, host="127.0.0.1", port=8420)
         return
 
-    app = create_app()
     settings = app.state.settings
     logging.basicConfig(level=getattr(logging, settings.logging.level))
 

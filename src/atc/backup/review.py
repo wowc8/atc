@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import stat
 from contextlib import asynccontextmanager, closing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -21,6 +22,8 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
+
+    from atc.core.home_ownership import HomeLease
 
 MARKER = ".atc-review.json"
 INCOMPLETE = ".atc-staging-incomplete.json"
@@ -50,11 +53,50 @@ def guard_incomplete(home: Path) -> None:
         raise ValueError(reason)
 
 
-def review_home() -> Path | None:
+def guard_maintenance_intent(home: Path, replacement: HomeLease | None = None) -> None:
+    """Consume native crash state without adopting, parsing or clearing it.
+
+    Native uses the user's home, independently of ATC_HOME/cwd. Check both so
+    choosing another Python working directory cannot evade that same blocker.
+    Only a validated inherited lease can admit its own exact runtime-home marker.
+    Environment values and unrelated native-home markers never grant admission.
+    """
+    for root in (Path.home(), home):
+        # Cleanup is never covered by replacement authority, even in its own home.
+        for name in ("maintenance-intent.cleanup-pending", "maintenance-intent.json"):
+            marker = root / ".atc" / name
+            if (
+                name == "maintenance-intent.json"
+                and replacement is not None
+                and root.resolve() == replacement.home
+            ):
+                replacement.validate_replacement()
+                continue
+            try:
+                try:
+                    marker.lstat()
+                except FileNotFoundError:
+                    # Missing is clear only if the parent is not a dangling link.
+                    try:
+                        parent_info = marker.parent.lstat()
+                    except FileNotFoundError:
+                        continue
+                    if stat.S_ISLNK(parent_info.st_mode):
+                        marker.parent.stat()
+                    continue
+            except OSError as exc:
+                raise ValueError("maintenance_recovery_required") from exc
+            raise ValueError("maintenance_recovery_required")
+
+
+def review_home(*, replacement: HomeLease | None = None) -> Path | None:
     """Check before settings; explicit homes must exist, including on restart."""
     home = Path(os.environ.get("ATC_HOME", os.getcwd())).absolute()
     from atc.backup.restored_runtime import authorized
 
+    if replacement is not None and home.resolve() != replacement.home:
+        raise ValueError("replacement_home_mismatch")
+    guard_maintenance_intent(home, replacement)
     if not authorized(home):
         guard_incomplete(home)
     if not home.is_dir():

@@ -83,6 +83,16 @@ contracts, not backend/session lifecycle changes. See
 
 ## Normal updater replacement — recovered draft, not enabled
 
+Ordinary Python/CLI/frozen startup still rejects unresolved native-home and
+runtime-home maintenance intent before configuration/resources. A restricted
+replacement factory path first validates the inherited canonical lease descriptor,
+already-retained exclusive flock and exact signed-update candidate/rollback native
+generation. Only that validated lease admits its own home marker; unrelated HOME
+intent, review/staging homes and cleanup-pending blockers remain refused. The
+validated lease is explicitly passed through repeated pre-resource checks, never
+inferred from owner environment alone. Intent is not removed or rewritten, and
+the replacement remains fenced through the existing private activation protocol.
+
 The normal-server diagnostic port preflight uses the same SO_REUSEADDR policy as
 Uvicorn, avoiding a false competing-owner refusal from an orderly shutdown's TCP
 TIME_WAIT. It does not reserve the port or bypass actual live-listener refusal;
@@ -114,7 +124,9 @@ are retained in exclusive `native-history-OLD-NEXT` directories, and only a new
 successfully reserved transaction resets rollback/readiness/checkpoint state.
 Journal cleanup opens the parent before unlink and syncs a hard-linked
 `maintenance-intent.cleanup-pending` blocker before removing intent. Both native
-and Python ordinary startup reject either blocker. The guard's final unlink is
+and Python ordinary startup reject either blocker in both native HOME and runtime
+home, even when those roots differ. Authenticated replacement authority admits
+only its own validated JSON intent, never a cleanup-pending blocker. The guard's final unlink is
 last (no fallible operation follows); a crash may conservatively resurrect it
 and require recovery, rather than permit startup after a reported cleanup error.
 This is not physical power-loss acceptance. PR391's early-Quit fix is included by ancestry.
@@ -122,6 +134,19 @@ A disposable source-level integration run is not a packaged installed
 application, release, or approval to resume agents.
 
 ## Offline recovery staging boundary
+
+The isolated PR401/PR378 integration keeps construction-scoped restored receipt
+authority distinct from authenticated signed-update intent. Both require the
+canonical retained lease; restored construction also refuses dual-root maintenance
+markers and preserves its staging blockers and receipt identity. See
+[design 034](design_logs/034-restored-universal-intent-integration.md). This is not
+full activation acceptance.
+
+The existing pre-settings recovery startup gate also consumes native maintenance
+intent for every supported Python server starter. It checks both the native user
+home and selected runtime home; inherited owned-channel identity never bypasses
+unresolved crash state. See [maintenance intent](native-maintenance-journal.md).
+This is a crash blocker, not a universal ownership lease or activation authority.
 
 Settings restricted-review controls now serialize explicit Open/Close/Reopen operations.
 A successful close clears displayed inventory; close failures retain the owned-review
