@@ -739,8 +739,16 @@ impl Backend for NativeAdapter {
                 // Reuse its canonical private fence/idle/shutdown/lease return
                 // before waiting for exact child and whole-group exit. Failure
                 // retains custody and blocks rollback; never fall back to kill.
-                replacement.adapter.fence(generation)?;
-                replacement.adapter.stop_owned(generation)?;
+                if self.restored_source.is_some() {
+                    // A staged cross-home destination has no maintenance intent:
+                    // the restore transaction belongs to the source home. Use
+                    // canonical Quit to reserve its own shutdown intent rather
+                    // than asking shutdown to accept an unjournaled transition.
+                    replacement.adapter.graceful_quit()?;
+                } else {
+                    replacement.adapter.fence(generation)?;
+                    replacement.adapter.stop_owned(generation)?;
+                }
             } else {
                 replacement
                     .child
