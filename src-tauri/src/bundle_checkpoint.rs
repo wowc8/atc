@@ -269,6 +269,27 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     {
         return Err(invalid());
     }
+    // ditto deliberately leaves existing directory metadata unchanged. The root
+    // was exclusively reserved above, so copy its metadata through the supported
+    // OS API as well. OS denial and any nonportable metadata still fail closed;
+    // the caller must compare the complete graphs after this copy.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let from = std::ffi::CString::new(source.as_os_str().as_bytes()).map_err(|_| invalid())?;
+        let to = std::ffi::CString::new(target.as_os_str().as_bytes()).map_err(|_| invalid())?;
+        if unsafe {
+            libc::copyfile(
+                from.as_ptr(),
+                to.as_ptr(),
+                std::ptr::null_mut(),
+                libc::COPYFILE_METADATA | libc::COPYFILE_NOFOLLOW,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
     fn sync(path: &Path) -> io::Result<()> {
         let m = fs::symlink_metadata(path)?;
         if !m.file_type().is_symlink() {
@@ -391,6 +412,91 @@ mod tests {
         ));
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
+    }
+    #[test]
+    fn reserved_root_metadata_roundtrip_and_refusal() {
+        let p = fixture();
+        let source = p.join("Synthetic.app");
+        let saved = p.join("Saved.app");
+        fs::create_dir_all(source.join("Contents")).unwrap();
+        fs::write(source.join("Contents/resource"), b"synthetic resource").unwrap();
+        symlink("resource", source.join("Contents/link")).unwrap();
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "com.atc.synthetic.root", "root metadata"])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("/bin/chmod")
+            .args(["+a", "everyone allow readattr"])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success());
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o750)).unwrap();
+        // Preflight the actual native no-follow observer, including missing-node refusal.
+        assert_eq!(fs::symlink_metadata(&source).unwrap().uid(), unsafe {
+            libc::geteuid()
+        });
+        let before = graph(&source).unwrap();
+        assert!(!before[0]["metadata"]["xattrs"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(!before[0]["metadata"]["acl"].as_array().unwrap().is_empty());
+        assert!(before.as_array().unwrap().iter().any(|e| {
+            e["path"] == "Contents/link" && e["kind"] == "symlink" && e["link"] == "resource"
+        }));
+        assert!(graph(&p.join("missing")).is_err());
+        copy(&source, &saved).unwrap();
+        let after = graph(&source).unwrap();
+        let copied = graph(&saved).unwrap();
+        // Opt-in evidence contains only synthetic graph metadata and digests.
+        if let Some(out) = std::env::var_os("ATC_SYNTHETIC_GRAPH_EVIDENCE") {
+            let out = std::path::PathBuf::from(out);
+            fs::create_dir(&out).unwrap();
+            for (name, value) in [
+                ("source-before", &before),
+                ("source-after", &after),
+                ("saved", &copied),
+            ] {
+                fs::write(
+                    out.join(format!("{name}.json")),
+                    serde_json::to_vec_pretty(value).unwrap(),
+                )
+                .unwrap();
+            }
+            fs::write(out.join("fixture-path.txt"), p.to_string_lossy().as_bytes()).unwrap();
+        }
+        assert_eq!(after, before, "copy changed source");
+        assert_eq!(copied, before, "reserved destination root lost metadata");
+        assert_eq!(verify_graphs(&source, &saved, &before), Ok(()));
+        assert!(copy(&source, &saved).is_err(), "existing graph must refuse");
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "com.atc.synthetic.root", "damaged"])
+            .arg(&saved)
+            .status()
+            .unwrap()
+            .success());
+        assert_eq!(
+            verify_graphs(&source, &saved, &before),
+            Err("maintenance_checkpoint_bundle_saved_graph_mismatch")
+        );
+        assert_eq!(graph(&source).unwrap(), before);
+        if let Some(out) = std::env::var_os("ATC_SYNTHETIC_GRAPH_EVIDENCE") {
+            let out = std::path::PathBuf::from(out);
+            fs::write(
+                out.join("saved-after-damage.json"),
+                serde_json::to_vec_pretty(&graph(&saved).unwrap()).unwrap(),
+            )
+            .unwrap();
+            fs::write(
+                out.join("refusal.txt"),
+                "maintenance_checkpoint_bundle_saved_graph_mismatch\nsource unchanged\nexisting target refused\n",
+            )
+            .unwrap();
+        }
+        fs::remove_dir_all(p).unwrap();
     }
     #[test]
     fn checkpoint_diagnostics_distinguish_copy_and_graph_failures_without_relaxing_equality() {

@@ -77,6 +77,18 @@ and signature equality checks and existing timeout bounds remain mandatory.
 An incomplete checkpoint remains retained and blocks mutation; stage diagnostics
 do not authorize retry, adoption, enablement or release.
 
+The bundle copier exclusively reserves its destination root before `ditto`.
+Because `ditto` leaves metadata of existing directories unchanged, a supported
+macOS `copyfile(COPYFILE_METADATA | COPYFILE_NOFOLLOW)` call copies root metadata
+after the tree copy and before timestamp restoration and sync. Native errors
+remain failures, and the complete source-before/source-after/saved graph checks
+remain mandatory. Synthetic root xattr/ACL/mode regressions demonstrate this
+correction; they do not establish portability of OS-managed `com.apple.macl` or
+the historical timing of a missing attribute. A protected or nonportable metadata
+mismatch still blocks checkpoint completion and maintenance mutation. Supporting
+such a bundle requires an independently reviewed, OS-supported recovery design;
+metadata exclusion or forcing a denied write is not an accepted substitute.
+
 ## Current Settings activation integration (local, pending independent acceptance)
 
 The staged Settings wizard now reviews an artifact/mapping-bound activation plan,
