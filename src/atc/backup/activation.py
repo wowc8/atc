@@ -52,6 +52,11 @@ def _read(home: Path, name: str, *, limit: int | None = None, digest_only: bool 
 
 def _document(home: Path) -> dict[str, Any]:
     guard_incomplete(home)
+    return _binding_document(home)
+
+
+def _binding_document(home: Path) -> dict[str, Any]:
+    """Revalidate bytes under custody; callers must enforce their transition guard."""
     receipt = json.loads(_read(home, "activation-receipt.json", limit=65536))
     if not isinstance(receipt, dict) or receipt.get("version") != 1:
         raise ValueError("Invalid activation receipt")
