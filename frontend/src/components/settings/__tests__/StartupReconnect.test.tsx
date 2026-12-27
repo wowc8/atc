@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { invoke } from "@tauri-apps/api/core";
 import { AppProvider } from "../../../context/AppContext";
 import { StartupGate } from "../../../App";
+import { initializeBackendEndpoint } from "../../../utils/backendEndpoint";
 
 vi.hoisted(() => { Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true, writable: true }); });
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn(), isTauri: () => true }));
@@ -17,6 +18,7 @@ describe("same-mount startup readiness recovery", () => {
     (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
     let recovered = false;
     vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "backend_public_port") return 18427;
       if (command === "backend_startup_error") return recovered ? null : "recovery required";
       if (command === "recovery_transaction_status") return { state: "recovery_required", recovery_required: true, activation_allowed: false, auto_resume: false, reason: "Recovery required" };
       if (command === "recovery_source_rollback_confirmed") {
@@ -27,6 +29,7 @@ describe("same-mount startup readiness recovery", () => {
     });
     const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ status: health })));
     vi.stubGlobal("fetch", fetch);
+    await initializeBackendEndpoint();
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AppProvider><StartupGate><p>Ordinary application</p></StartupGate></AppProvider></QueryClientProvider>);
     const user = userEvent.setup();
     const operation = await screen.findByLabelText("Recovery operation ID");

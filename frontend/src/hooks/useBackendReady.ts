@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-const BASE_URL =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
-    ? "http://127.0.0.1:8420"
-    : "";
+import { backendOrigin } from "../utils/backendEndpoint";
 
 const INITIAL_INTERVAL_MS = 1_000;
 const MAX_INTERVAL_MS = 5_000;
@@ -51,7 +48,7 @@ export function useBackendReady(enabled: boolean): BackendReadyState {
             return;
           }
         }
-        const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(4_000) });
+        const res = await fetch(`${backendOrigin()}/api/health`, { signal: AbortSignal.timeout(4_000) });
         if (res.ok) {
           const body = (await res.json()) as { status?: string };
           if (cancelled) return;

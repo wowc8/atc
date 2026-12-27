@@ -1,4 +1,58 @@
 use super::*;
+
+#[test]
+fn public_port_spawn_binding_is_explicit_not_readiness_default() {
+    for selected in [None, Some(18427)] {
+        let home =
+            std::env::temp_dir().join(format!("atc407-port-{}-{selected:?}", std::process::id()));
+        fs::create_dir_all(home.join(".atc")).unwrap();
+        let home = home.canonicalize().unwrap();
+        let mut adapter =
+            NativeAdapter::provision_owned_journaled(Generation(1), home.join(".atc/intent.json"))
+                .unwrap();
+        if let Some(port) = selected {
+            adapter.bind_public_port(port).unwrap();
+        }
+        use std::os::fd::AsRawFd;
+        let lease = fs::File::create(home.join("fixture.lock")).unwrap();
+        assert_eq!(
+            unsafe { libc::flock(lease.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        adapter
+            .owned
+            .as_mut()
+            .unwrap()
+            .inherit_retained(lease.as_raw_fd())
+            .unwrap();
+        adapter
+            .bind_normal_command(
+                "/bin/sh".into(),
+                vec![
+                    "-c".into(),
+                    "printf '%s' \"${ATC_SERVER_PORT-unset}\" > port-observed".into(),
+                ],
+            )
+            .unwrap();
+        adapter.start_normal(Generation(2)).unwrap();
+        let next = adapter.replacement.as_mut().unwrap();
+        next.child
+            .lock()
+            .unwrap()
+            .wait_natural(Duration::from_secs(2))
+            .unwrap();
+        assert_eq!(next.adapter.explicit_public_port, selected);
+        assert_eq!(next.adapter.port, selected.unwrap_or(8420));
+        assert_eq!(
+            fs::read_to_string(home.join("port-observed")).unwrap(),
+            selected
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "unset".into())
+        );
+        drop(adapter);
+        fs::remove_dir_all(home).unwrap();
+    }
+}
 use crate::maintenance::{Lifecycle, OwnedBackend};
 use std::{
     fs,

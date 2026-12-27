@@ -4,8 +4,7 @@
  * In Tauri: loaded from file://, so we need the absolute backend URL.
  */
 
-const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-const BASE = isTauri ? "http://127.0.0.1:8420/api" : "/api";
+import { backendOrigin } from "./backendEndpoint";
 
 /** Default request timeout in milliseconds (30 seconds). */
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -55,7 +54,7 @@ async function request<T>(
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const res = await fetch(`${BASE}${path}`, {
+    const res = await fetch(`${backendOrigin()}/api${path}`, {
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
@@ -106,7 +105,7 @@ export const api = {
 
   /** POST that returns a Blob (for zip downloads). */
   postBlob: async (path: string, body?: unknown): Promise<Blob> => {
-    const res = await fetch(`${BASE}${path}`, {
+    const res = await fetch(`${backendOrigin()}/api${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: body !== undefined ? JSON.stringify(body) : undefined,

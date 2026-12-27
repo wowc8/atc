@@ -56,6 +56,8 @@ impl NativeAdapter {
             .ok_or("normal_command_missing")?;
         let lease = self.owned.as_ref().unwrap().retained_fd()?;
         let mut next = NativeAdapter::provision(generation)?;
+        next.port = self.port;
+        next.explicit_public_port = self.explicit_public_port;
         next.journal = self.journal.clone();
         next.owned = Some(crate::owned_transport::OwnedTransport::create()?);
         next.owned
@@ -65,6 +67,12 @@ impl NativeAdapter {
         next.owned.as_mut().unwrap().inherit_retained(lease)?;
         let fd = next.owned.as_ref().unwrap().retained_fd()?;
         let mut command = Command::new(program);
+        // Only an explicit desktop selection overrides YAML. Unbound fixtures
+        // intentionally retain server.port=0; readiness defaults are not selection.
+        command.env_remove("ATC_SERVER_PORT");
+        if let Some(port) = self.explicit_public_port {
+            command.env("ATC_SERVER_PORT", port.to_string());
+        }
         // Never inherit caller-supplied source authority into ordinary replacements.
         for key in [
             "ATC_RESTORED_SOURCE_HOME",

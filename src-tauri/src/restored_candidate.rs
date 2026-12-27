@@ -464,6 +464,8 @@ impl NativeAdapter {
         // before normal settings/migrations. No ordinary startup guard is removed.
         std::fs::create_dir_all(home.join(".atc")).map_err(|_| "restore_metadata_failed")?;
         let mut destination = NativeAdapter::provision(self.current)?;
+        destination.port = self.port;
+        destination.explicit_public_port = self.explicit_public_port;
         destination.journal = Some(home.join(".atc/maintenance-intent.json"));
         destination.owned = Some(transport);
         destination

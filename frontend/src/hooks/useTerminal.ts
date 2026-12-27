@@ -1,4 +1,5 @@
 import { useEffect, useRef, useCallback } from "react";
+import { backendWebSocketUrl } from "../utils/backendEndpoint";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
@@ -300,15 +301,7 @@ export function useTerminal({ channel, enabled = true }: UseTerminalOptions) {
 
     function connect() {
       if (cancelled) return;
-      const isTauriEnv =
-        typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-      const protocol = isTauriEnv
-        ? "ws:"
-        : window.location.protocol === "https:"
-          ? "wss:"
-          : "ws:";
-      const host = isTauriEnv ? "127.0.0.1:8420" : window.location.host;
-      const ws = new WebSocket(`${protocol}//${host}/ws`);
+      const ws = new WebSocket(backendWebSocketUrl());
       wsRef.current = ws;
 
       ws.onopen = () => {

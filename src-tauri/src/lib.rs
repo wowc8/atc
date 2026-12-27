@@ -190,6 +190,7 @@ type ManagedChild = std::sync::Arc<Mutex<owned_child::OwnedChild>>;
 
 #[derive(Default)]
 struct BackendState {
+    public_port: native_adapter::backend_endpoint::Selection,
     error: Mutex<Option<String>>,
     quit_busy: std::sync::atomic::AtomicBool,
     quit_approved: std::sync::atomic::AtomicBool,
@@ -225,6 +226,11 @@ fn recovery_transaction_status(state: tauri::State<'_, BackendState>) -> serde_j
 #[tauri::command]
 fn backend_startup_error(state: tauri::State<'_, BackendState>) -> Option<String> {
     state.error.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn backend_public_port(state: tauri::State<'_, BackendState>) -> Result<u16, String> {
+    state.public_port.0.map_err(str::to_string)
 }
 
 // Do not fall back to the inherited cwd (Finder can launch from /), or silently
@@ -275,6 +281,7 @@ pub fn run() {
             .manage(signed_update::Candidates::default())
             .invoke_handler(tauri::generate_handler![
                 backend_startup_error,
+                backend_public_port,
                 updater_availability,
                 signed_update::updater_prepare,
                 signed_update::updater_cancel,
@@ -330,6 +337,8 @@ pub fn run() {
                     // Keep the window alive on setup failure so the startup gate can
                     // show a useful error instead of an invisible crash/spinner.
                     let start = || -> Result<(), Box<dyn std::error::Error>> {
+                        let public_port = app.state::<BackendState>().public_port.0
+                            .map_err(std::io::Error::other)?;
                         let source = runtime_home(app.path().home_dir()?)?.canonicalize()?;
                         let fresh_root = fresh_recovery_commands::selection_root(app.handle())
                             .map_err(std::io::Error::other)?;
@@ -384,6 +393,7 @@ pub fn run() {
                         #[cfg(unix)]
                         {
                             let executable = tauri::utils::platform::current_exe()?;
+                            adapter.bind_public_port(public_port).map_err(std::io::Error::other)?;
                             #[cfg(target_os = "macos")]
                             {
                                 let bundle = tauri_plugin_updater::extract_path_from_executable(
@@ -420,6 +430,7 @@ pub fn run() {
                         // until maintenance has a trusted owned-child transport.
                         let command = command
                             .env("ATC_HOME", &home)
+                            .env("ATC_SERVER_PORT", public_port.to_string())
                             .env("ATC_MAINTENANCE_TOKEN", "")
                             .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
                             .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());

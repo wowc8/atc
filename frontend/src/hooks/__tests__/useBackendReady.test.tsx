@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useBackendReady } from "../useBackendReady";
+import { initializeBackendEndpoint } from "../../utils/backendEndpoint";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -26,9 +27,12 @@ describe("desktop backend readiness", () => {
   it("still requires real health readiness when the sidecar has no failure", async () => {
     Object.assign(window, { __TAURI_INTERNALS__: {} });
     invoke.mockResolvedValue(null);
+    invoke.mockResolvedValueOnce(18427);
+    await initializeBackendEndpoint();
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ status: "ok" }) }));
     const { result } = renderHook(() => useBackendReady(true));
     await waitFor(() => expect(result.current.ready).toBe(true));
+    expect(fetch).toHaveBeenCalledWith("http://127.0.0.1:18427/api/health", expect.anything());
     expect(result.current.error).toBeNull();
   });
 

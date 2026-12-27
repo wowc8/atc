@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -158,4 +159,10 @@ def load_settings(config_dir: Path | None = None) -> Settings:
     # Removed UI-only controls had no runtime consumers. Ignore old local keys
     # without changing native provider subagents, helper audit, or token tracking.
     base.pop("provider_helpers", None)
+    # Desktop freezes this public loopback endpoint for every owned generation.
+    port = os.environ.get("ATC_SERVER_PORT")
+    if port is not None:
+        if not port or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+            raise ValueError("invalid_ATC_SERVER_PORT")
+        base.setdefault("server", {}).update(host="127.0.0.1", port=int(port))
     return Settings(**base)

@@ -14,6 +14,8 @@ mod restored_transaction;
 
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
+#[path = "backend_endpoint.rs"]
+pub mod backend_endpoint;
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
@@ -51,6 +53,7 @@ pub struct NativeAdapter {
     current: Generation,
     owned: Option<crate::owned_transport::OwnedTransport>,
     port: u16,
+    explicit_public_port: Option<u16>,
     identity: Option<(String, String)>,
     fenced: bool,
     destination_may_be_admitted: bool,
@@ -85,6 +88,18 @@ struct Status {
 }
 
 impl NativeAdapter {
+    pub fn bind_public_port(&mut self, port: u16) -> Result<(), &'static str> {
+        if port == 0
+            || self.explicit_public_port.is_some()
+            || self.managed_child.is_some()
+            || self.identity.is_some()
+        {
+            return Err("public_port_binding_invalid");
+        }
+        self.port = port;
+        self.explicit_public_port = Some(port);
+        Ok(())
+    }
     pub fn bind_managed_child(
         &mut self,
         child: std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>,
@@ -110,6 +125,7 @@ impl NativeAdapter {
             current,
             owned: None,
             port: 8420,
+            explicit_public_port: None,
             identity: None,
             fenced: false,
             destination_may_be_admitted: false,
