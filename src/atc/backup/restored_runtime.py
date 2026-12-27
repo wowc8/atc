@@ -46,7 +46,8 @@ def validate(home: Path, fd: int, transaction: str) -> dict[str, Any]:
             raise ValueError("restore_recovery_required")
     record = json.loads(_read(home, RECEIPT))
     if (
-        record["version"] != 1
+        not isinstance(record, dict)
+        or record["version"] != 1
         or record["state"] != "generation_materialized"
         or record["home"] != str(home)
         or record["transaction_id"] != transaction
