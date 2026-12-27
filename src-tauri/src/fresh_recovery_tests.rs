@@ -90,15 +90,57 @@ fn durable_store_config_rejects_alias_permissions_missing_media_and_anchor() {
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let root = std::env::temp_dir().join(format!(
-            "atc-fresh-native-{}-{}",
-            std::process::id(),
+        Self::at_time(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
-                .as_nanos()
-        ));
-        Self(private_directory(&root).unwrap())
+                .as_nanos(),
+        )
+    }
+
+    fn at_time(timestamp: u128) -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        loop {
+            let root = std::env::temp_dir().join(format!(
+                "atc-fresh-native-{}-{}-{}",
+                std::process::id(),
+                timestamp,
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            // Clock readings can coincide across test threads. Claim a new root
+            // exclusively; production private_directory deliberately permits reuse.
+            match fs::DirBuilder::new().mode(0o700).create(&root) {
+                Ok(()) => return Self(root.canonicalize().unwrap()),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(error) => panic!("create fixture {}: {error}", root.display()),
+            }
+        }
+    }
+}
+
+#[test]
+fn fixture_parallel_roots_are_disjoint_with_identical_clock_readings() {
+    use std::sync::{Arc, Barrier};
+    let barrier = Arc::new(Barrier::new(8));
+    let workers: Vec<_> = (0..8)
+        .map(|_| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                let fixture = Fixture::at_time(0);
+                fs::write(fixture.0.join("marker"), b"owned").unwrap();
+                fixture
+            })
+        })
+        .collect();
+    let mut fixtures: Vec<_> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+    let paths: std::collections::BTreeSet<_> = fixtures.iter().map(|f| f.0.clone()).collect();
+    assert_eq!(paths.len(), fixtures.len());
+    drop(fixtures.pop().unwrap());
+    for fixture in fixtures {
+        assert_eq!(fs::read(fixture.0.join("marker")).unwrap(), b"owned");
+        assert_eq!(fs::read_dir(&fixture.0).unwrap().count(), 1);
     }
 }
 impl Drop for Fixture {
