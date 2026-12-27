@@ -727,11 +727,27 @@ impl Backend for NativeAdapter {
         }
         if let Some(replacement) = self.replacement.as_mut() {
             replacement.adapter.check(generation)?;
-            replacement
-                .child
-                .lock()
-                .map_err(|_| "managed_child_poisoned")?
-                .terminate(Duration::from_secs(2))?;
+            if self.ready == Some(generation)
+                && !replacement
+                    .child
+                    .lock()
+                    .map_err(|_| "managed_child_poisoned")?
+                    .exited_without_reaping()?
+            {
+                // A ready normal server has opened the DB. Forced termination
+                // can leave WAL/SHM and cannot authorize checkpoint restoration.
+                // Reuse its canonical private fence/idle/shutdown/lease return
+                // before waiting for exact child and whole-group exit. Failure
+                // retains custody and blocks rollback; never fall back to kill.
+                replacement.adapter.fence(generation)?;
+                replacement.adapter.stop_owned(generation)?;
+            } else {
+                replacement
+                    .child
+                    .lock()
+                    .map_err(|_| "managed_child_poisoned")?
+                    .terminate(Duration::from_secs(2))?;
+            }
             replacement
                 .group
                 .as_ref()

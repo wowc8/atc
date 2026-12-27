@@ -85,6 +85,7 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         "restore_commit_io",
         "success",
         "delayed_success",
+        "shell_continuation",
         "rollback",
         "group",
         "ledger",
@@ -313,7 +314,10 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             fs::remove_dir_all(&home).unwrap();
             continue;
         }
-        if !matches!(case, "success" | "delayed_success" | "rollback") {
+        if !matches!(
+            case,
+            "success" | "delayed_success" | "rollback" | "shell_continuation"
+        ) {
             adapter.begin(generation, Purpose::SignedUpdate).unwrap();
             adapter.drain(generation).unwrap();
             adapter.stop_owned(generation).unwrap();
@@ -407,17 +411,43 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             continue;
         }
         let mut lifecycle = Lifecycle::new(generation);
-        let result = lifecycle.execute(&mut adapter, Purpose::SignedUpdate, || {
-            fs::write(&payload, b"new").unwrap();
-            Ok(())
-        });
-        if fault {
-            assert!(result.unwrap_err().rolled_back);
+        let result = lifecycle.execute_with_continuation(
+            &mut adapter,
+            Purpose::SignedUpdate,
+            || {
+                fs::write(&payload, b"new").unwrap();
+                Ok(())
+            },
+            |owner, next| {
+                if case == "shell_continuation" {
+                    assert_eq!(next, Generation(2));
+                    assert!(ledger.lock().unwrap().owns(generation));
+                    assert_eq!(owner.current_generation(), generation);
+                    assert_eq!(
+                        owner.continue_installed_shell(Generation(99)),
+                        Err("installed_shell_transaction_mismatch")
+                    );
+                    owner.continue_installed_shell(next)
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        if fault || case == "shell_continuation" {
+            let failure = result.unwrap_err();
+            assert!(failure.rolled_back);
+            if case == "shell_continuation" {
+                assert_eq!(failure.reason, "installed_shell_continuation_unavailable");
+            }
             assert_eq!(fs::read(&payload).unwrap(), b"old");
         } else {
             assert_eq!(result, Ok(Generation(2)));
         }
-        let selected = if fault { Generation(3) } else { Generation(2) };
+        let selected = if fault || case == "shell_continuation" {
+            Generation(3)
+        } else {
+            Generation(2)
+        };
         assert_eq!(adapter.current_generation(), selected);
         assert!(ledger.lock().unwrap().owns(selected));
         assert!(!ledger.lock().unwrap().owns(generation));

@@ -125,6 +125,22 @@ impl Lifecycle {
         purpose: Purpose,
         operation: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<Generation, Failure> {
+        self.execute_with_continuation(backend, purpose, operation, |_, _| Ok(()))
+    }
+
+    /// Run a transaction-bound, still-reversible continuation after candidate
+    /// readiness and BEFORE finish can transfer custody. The continuation must
+    /// retain any spawned child in Backend's stop_candidate custody before a
+    /// fallible step; it must not commit/activate or release the source owner.
+    /// Failure stops that exact candidate before checkpoint rollback. A rollback
+    /// restart never replays the new-image continuation.
+    pub(crate) fn execute_with_continuation<B: Backend>(
+        &mut self,
+        backend: &mut B,
+        purpose: Purpose,
+        operation: impl FnOnce() -> Result<(), &'static str>,
+        continuation: impl FnOnce(&mut B, Generation) -> Result<(), &'static str>,
+    ) -> Result<Generation, Failure> {
         if self.phase != Phase::Running {
             return Err(Failure {
                 reason: "maintenance_already_started",
@@ -153,7 +169,7 @@ impl Lifecycle {
             if !backend.readiness(next)?.accepts(next, purpose) {
                 return Err("readiness_mismatch");
             }
-            Ok(())
+            continuation(backend, next)
         });
         if let Err(reason) = attempt {
             return self.recover(backend, purpose, next, rollback, reason);

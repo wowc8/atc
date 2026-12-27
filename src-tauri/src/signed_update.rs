@@ -177,17 +177,22 @@ pub(crate) async fn updater_install_confirmed(
         adapter.preflight()?;
         let mut lifecycle = Lifecycle::new(adapter.current_generation());
         lifecycle
-            .execute(adapter, Purpose::SignedUpdate, || {
-                // install re-verifies these same bytes with this same Update object's key.
-                verified
-                    .update
-                    .install(&verified.bytes)
-                    .map_err(|_| "signed_install_failed")?;
-                // Still under the lifecycle's retained lease and checkpoint: failure
-                // enters rollback, never starts a backend from an unaccepted bundle.
-                verify_installed_bundle(&verified.install_root, &verified.update.version)?;
-                verify_installed_shell(&verified.install_root, &verified.update.version)
-            })
+            .execute_with_continuation(
+                adapter,
+                Purpose::SignedUpdate,
+                || {
+                    // install re-verifies these same bytes with this same Update object's key.
+                    verified
+                        .update
+                        .install(&verified.bytes)
+                        .map_err(|_| "signed_install_failed")?;
+                    // Still under the lifecycle's retained lease and checkpoint: failure
+                    // enters rollback, never starts a backend from an unaccepted bundle.
+                    verify_installed_bundle(&verified.install_root, &verified.update.version)?;
+                    verify_installed_shell(&verified.install_root, &verified.update.version)
+                },
+                |owner, generation| owner.continue_installed_shell(generation),
+            )
             .map(|_| ())
             .map_err(|failure| failure.reason)
     })

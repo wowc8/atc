@@ -32,6 +32,19 @@ uses the existing rollback path; neither this executable readiness receipt nor a
 backend restart replaces the running shell, transfers custody or refreshes the
 webview/version. See decisions 049 and 050.
 
+The production confirmed updater now uses `Lifecycle::execute_with_continuation`:
+its callback receives the retained adapter and exact candidate generation after
+paused backend readiness, but before `finish` can transfer custody or activate.
+Continuation failure goes through exact-candidate stop and checkpoint rollback;
+rollback startup does not replay the new-image continuation. The production
+`NativeAdapter::continue_installed_shell` validates the in-process transaction,
+retained lease and update intent, then explicitly refuses with
+`installed_shell_continuation_unavailable`. This prevents backend-only success
+from being reported as desktop completion even if the existing guards are later
+changed. **Actual installed Tauri launch, private-channel/backend ownership
+transfer and GUI readiness are not implemented by this bounded change.** Both
+existing enablement guards remain false. See decision 051.
+
 ## Current Settings activation integration (local, pending independent acceptance)
 
 The staged Settings wizard now reviews an artifact/mapping-bound activation plan,

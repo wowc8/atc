@@ -121,6 +121,105 @@ fn installed_payload_acceptance_failure_rolls_back_before_candidate_start() {
 }
 
 #[test]
+fn continuation_is_generation_bound_after_readiness_before_finish() {
+    let mut runtime = Runtime::default();
+    let mut lifecycle = coordinator();
+    let result = lifecycle.execute_with_continuation(
+        &mut runtime,
+        Purpose::SignedUpdate,
+        || Ok(()),
+        |owner, next| {
+            assert_eq!(next, Generation(41));
+            assert_eq!(owner.calls.last(), Some(&"ready"));
+            assert!(!owner.calls.contains(&"finish"));
+            owner.call("continuation")
+        },
+    );
+    assert_eq!(result, Ok(Generation(41)));
+    assert_eq!(
+        &runtime.calls[runtime.calls.len() - 3..],
+        ["ready", "continuation", "finish"]
+    );
+}
+
+#[test]
+fn continuation_failure_stops_candidate_before_rollback_without_replay() {
+    for cleanup_fails in [false, true] {
+        let mut runtime = Runtime {
+            fail: if cleanup_fails {
+                Some("stop_candidate")
+            } else {
+                None
+            },
+            ..Runtime::default()
+        };
+        let mut lifecycle = coordinator();
+        let mut calls = 0;
+        let failure = lifecycle
+            .execute_with_continuation(
+                &mut runtime,
+                Purpose::SignedUpdate,
+                || Ok(()),
+                |owner, next| {
+                    calls += 1;
+                    assert_eq!(next, Generation(41));
+                    owner.call("continuation")?;
+                    Err("shell_handoff_failed")
+                },
+            )
+            .unwrap_err();
+        assert_eq!(calls, 1);
+        assert_eq!(failure.rolled_back, !cleanup_fails);
+        let at = runtime
+            .calls
+            .iter()
+            .position(|c| *c == "continuation")
+            .unwrap();
+        assert_eq!(runtime.calls[at + 1], "stop_candidate");
+        if cleanup_fails {
+            assert_eq!(failure.reason, "stop_candidate");
+            assert!(!runtime.calls.contains(&"rollback"));
+            assert!(!runtime.calls.contains(&"finish"));
+        } else {
+            assert_eq!(failure.reason, "shell_handoff_failed");
+            assert_eq!(
+                &runtime.calls[at + 1..],
+                ["stop_candidate", "rollback", "start", "ready", "finish"]
+            );
+            assert_eq!(lifecycle.generation(), Generation(42));
+        }
+    }
+}
+
+#[test]
+fn continuation_is_not_called_when_install_or_readiness_fails() {
+    for apply_fails in [false, true] {
+        let mut runtime = Runtime {
+            wrong_ready: !apply_fails,
+            ..Runtime::default()
+        };
+        let mut called = false;
+        let result = coordinator().execute_with_continuation(
+            &mut runtime,
+            Purpose::SignedUpdate,
+            || {
+                if apply_fails {
+                    Err("install_failed")
+                } else {
+                    Ok(())
+                }
+            },
+            |_, _| {
+                called = true;
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert!(!called);
+    }
+}
+
+#[test]
 fn success_orders_fence_drain_exit_lease_checkpoint_apply_paused_restart_ready() {
     let mut runtime = Runtime::default();
     let mut lifecycle = coordinator();

@@ -13,6 +13,36 @@ pub(super) struct Replacement {
     pub group: Result<crate::process_group::OwnedProcessGroup, &'static str>,
 }
 impl NativeAdapter {
+    /// Production updater continuation, not backend-only completion. This runs
+    /// inside Lifecycle's reversible window with the canonical lease retained.
+    /// No disk receipt or executable probe can substitute for desktop custody.
+    pub(crate) fn continue_installed_shell(
+        &mut self,
+        generation: Generation,
+    ) -> Result<(), &'static str> {
+        if self.purpose != Some(Purpose::SignedUpdate)
+            || self.rolled_back
+            || self.current.0.checked_add(1) != Some(generation.0)
+            || self.ready != Some(generation)
+            || self.replacement.is_none()
+        {
+            return Err("installed_shell_transaction_mismatch");
+        }
+        self.acquire_home_lease()?;
+        crate::maintenance_journal::validate_update(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+            self.current,
+            generation,
+        )?;
+        // Remaining implementation MUST launch the accepted installed Tauri
+        // image, retain its child before fallible work, and prove a new shell's
+        // backend/private-channel custody. finish_normal transfers only a server
+        // into this OLD shell and therefore cannot satisfy this boundary.
+        Err("installed_shell_continuation_unavailable")
+    }
+
     pub fn bind_runtime_ledger(&mut self, ledger: RuntimeLedger) {
         self.runtime_ledger = Some(ledger);
     }
