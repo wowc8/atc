@@ -103,6 +103,9 @@ def review_home(*, replacement: HomeLease | None = None) -> Path | None:
         raise ValueError("replacement_home_mismatch")
     guard_maintenance_intent(home, replacement)
     if not authorized(home):
+        from atc.backup.destination_activation import guard_selection
+
+        guard_selection(home)
         guard_incomplete(home)
     if not home.is_dir():
         raise ValueError("ATC_HOME must be an existing directory")

@@ -10,7 +10,7 @@ use std::{
 };
 
 #[path = "restored_ready.rs"]
-mod restored_ready;
+pub(super) mod restored_ready;
 
 fn acquire(home: &Path) -> Result<std::fs::File, &'static str> {
     if home.canonicalize().map_err(|_| "restore_home_invalid")? != home {
@@ -384,6 +384,16 @@ impl NativeAdapter {
             serde_json::json!({"state":"source_rollback_committed", "native_generation":generation.0,
             "admission_fenced":false, "agents_paused":true, "auto_resume":false}),
         )
+    }
+
+    /// Trusted composed transaction caller. Not a production-enabled Settings gate.
+    pub fn activate_prepared_restore(
+        &mut self,
+        operation: &str,
+        transaction: &str,
+    ) -> Result<serde_json::Value, &'static str> {
+        self.stage_restored_candidate(operation, transaction)?;
+        self.activate_restored_destination(operation, transaction)
     }
 
     /// Internal composed continuation. Never registered as Settings activation.

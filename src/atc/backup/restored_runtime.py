@@ -91,6 +91,8 @@ def create_app() -> Any:
     source_token = _source.set(source)
     try:
         app = normal_app()
+        app.state.restored_construction = source
+        app.state.restored_receipt = record
         _bind_paused_inventory(app, record)
         return app
     finally:

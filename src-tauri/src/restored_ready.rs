@@ -2,7 +2,7 @@
 use crate::maintenance::Generation;
 use std::path::Path;
 
-pub(super) fn record(
+pub(in crate::native_adapter) fn record(
     checkpoint: &serde_json::Value,
     operation: &str,
     transaction: &str,

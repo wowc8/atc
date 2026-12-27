@@ -1,5 +1,10 @@
 //! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
+#[path = "destination_activation.rs"]
+mod destination_activation;
+#[cfg(test)]
+#[path = "destination_activation_tests.rs"]
+mod destination_activation_tests;
 #[path = "restored_candidate.rs"]
 mod restored_candidate;
 #[path = "restored_generation.rs"]

@@ -228,7 +228,9 @@ pub fn run() {
                     // Keep the window alive on setup failure so the startup gate can
                     // show a useful error instead of an invisible crash/spinner.
                     let start = || -> Result<(), Box<dyn std::error::Error>> {
-                        let home = runtime_home(app.path().home_dir()?)?;
+                        let source = runtime_home(app.path().home_dir()?)?.canonicalize()?;
+                        let home = native_adapter::NativeAdapter::resolve_runtime_home(&source)
+                            .map_err(std::io::Error::other)?;
                         let journal = home.join(".atc").join("maintenance-intent.json");
                         maintenance_journal::ensure_clear(&journal)
                             .map_err(std::io::Error::other)?;
@@ -308,6 +310,7 @@ pub fn run() {
                         // Do not inherit an operator capability or provision a bearer
                         // until maintenance has a trusted owned-child transport.
                         let command = command
+                            .env("ATC_HOME", &home)
                             .env("ATC_MAINTENANCE_TOKEN", "")
                             .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
                             .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());

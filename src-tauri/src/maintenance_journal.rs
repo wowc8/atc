@@ -95,6 +95,41 @@ pub fn finish_restore_rollback(
     clear_durably(path).map_err(|_| "restore_intent_uncertain")
 }
 
+/// Only called after the retained owner validated exact private activation,
+/// both leases and immutable source history. This is not disk replay authority.
+pub(crate) fn finish_destination_owned(
+    path: &Path,
+    old: Generation,
+    next: Generation,
+) -> Result<(), &'static str> {
+    let parent = path.parent().ok_or("maintenance_home_invalid")?;
+    let read = |path: &Path| -> Result<serde_json::Value, &'static str> {
+        serde_json::from_slice(&fs::read(path).map_err(|_| "destination_completion_invalid")?)
+            .map_err(|_| "destination_completion_invalid")
+    };
+    let intent = read(path)?;
+    let selection = read(&parent.join("selected-home.json"))?;
+    let ack = read(&parent.join("destination-activation-ack.json"))?;
+    let phase = read(&parent.join("transaction-state.json"))?;
+    let history = parent.join(format!("native-history-{}-{}", old.0, next.0));
+    if old.0.checked_add(1) != Some(next.0)
+        || intent["purpose"] != "restore_activation"
+        || intent["current_generation"] != old.0
+        || intent["candidate_generation"] != next.0
+        || selection["source_generation"] != old.0
+        || selection["native_generation"] != next.0
+        || selection["source_home"].as_str() != parent.parent().and_then(|p| p.to_str())
+        || ack
+            != serde_json::json!({"activated":true,"selection":selection,"agents_paused":true,"auto_resume":false})
+        || phase["phase"] != format!("restore_destination_handoff_committed_{}", next.0)
+        || read(&history.join("maintenance-intent.json"))? != intent
+        || read(&history.join("transaction-state.json"))? != phase
+    {
+        return Err("destination_completion_invalid");
+    }
+    clear_durably(path).map_err(|_| "destination_cleanup_uncertain")
+}
+
 pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
     validate_update(path, old, next)?;
     clear_durably(path).map_err(|_| "update_intent_uncertain")

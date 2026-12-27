@@ -54,7 +54,9 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                 ):
                     return
                 operation = request["operation"]
-                if operation == "identity" and request["identity"] is None:
+                if operation == "identity" and request["identity"] in (
+                    None, [gate.instance_id, gate.generation]
+                ):
                     response = {"instance_id": gate.instance_id, "generation": gate.generation}
                 else:
                     if request["identity"] != [gate.instance_id, gate.generation]:
@@ -67,9 +69,17 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         "shutdown",
                         "replacement_ready",
                         "replacement_activate",
+                        "destination_activate",
                     }:
                         return
-                    if operation in {"replacement_ready", "replacement_activate"}:
+                    if operation == "destination_activate":
+                        from atc.backup.destination_activation import activate
+
+                        status = await gate.drain(getattr(app.state, "db", None))
+                        if status["work"] != "idle":
+                            raise MaintenanceRefused("destination_not_ready")
+                        response = activate(app, owner)
+                    elif operation in {"replacement_ready", "replacement_activate"}:
                         lease = app.state.home_lease
                         status = await gate.drain(getattr(app.state, "db", None))
                         if (
