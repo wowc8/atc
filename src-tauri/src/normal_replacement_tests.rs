@@ -435,7 +435,17 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         );
         if fault || case == "shell_continuation" {
             let failure = result.unwrap_err();
-            assert!(failure.rolled_back);
+            assert!(
+                failure.rolled_back,
+                "case={case} failure={failure:?}; generation={:?}; replacement={}; ready={:?}; stopped_candidate={}; startup2={} startup3={} transaction={}",
+                adapter.current_generation(),
+                adapter.replacement.is_some(),
+                adapter.ready,
+                adapter.stopped_candidate,
+                fs::read_to_string(home.join(".atc/replacement-startup-2.log")).unwrap_or_else(|error| error.to_string()),
+                fs::read_to_string(home.join(".atc/replacement-startup-3.log")).unwrap_or_else(|error| error.to_string()),
+                fs::read_to_string(home.join(".atc/transaction-state.json")).unwrap_or_else(|error| error.to_string()),
+            );
             if case == "shell_continuation" {
                 assert_eq!(failure.reason, "installed_shell_continuation_unavailable");
             }
