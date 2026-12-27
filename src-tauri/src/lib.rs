@@ -2,6 +2,40 @@
 
 mod confirmed_maintenance;
 #[cfg(unix)]
+mod restore_confirmed;
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_activate_confirmed(
+    app: tauri::AppHandle,
+    operation: String,
+    transaction: String,
+    confirmed: bool,
+) -> Result<serde_json::Value, String> {
+    if !confirmed {
+        return Err("explicit_confirmation_required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        // Same lock order as review/materialization; keep review excluded through handoff.
+        let review = state.review.lock().map_err(|_| "review_busy")?;
+        if review.is_some() {
+            return Err("close_recovery_review_before_activation".to_string());
+        }
+        let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+        restore_confirmed::execute(
+            owner.as_mut().ok_or("maintenance_owner_missing")?,
+            confirmed,
+            &operation,
+            &transaction,
+        )
+        .map_err(str::to_string)
+    })
+    .await
+    .map_err(|_| "activation_worker_failed".to_string())?
+}
+
+#[cfg(unix)]
 mod review_activation;
 mod signed_update;
 
@@ -207,6 +241,7 @@ pub fn run() {
                 signed_update::updater_install_confirmed,
                 maintenance_confirmed,
                 recovery_transaction_status,
+                recovery_activate_confirmed,
                 recovery_review_open,
                 recovery_generation_materialize,
                 recovery_review_close

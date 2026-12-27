@@ -12,6 +12,7 @@ use std::{
 fn retained_destination_activation_transfers_routes_completes_and_quits() {
     for case in [
         "success",
+        "settings_success",
         "before_transfer",
         "after_transfer",
         "after_commit",
@@ -96,6 +97,31 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
             .unwrap();
         // Rendezvous before the intent so initial HomeLease startup cannot race.
         adapter.fence(old).unwrap();
+        if case == "settings_success" {
+            assert_eq!(
+                crate::restore_confirmed::execute(&mut adapter, false, operation, transaction),
+                Err("explicit_confirmation_required")
+            );
+            assert!(!home.join(".atc/restored-source-transaction.json").exists());
+            let activated =
+                crate::restore_confirmed::execute(&mut adapter, true, operation, transaction)
+                    .unwrap();
+            assert_eq!(activated["state"], "destination_activated");
+            assert_eq!(activated["agents_paused"], true);
+            assert_eq!(activated["auto_resume"], false);
+            assert!(ledger.lock().unwrap().owns(next));
+            let selected = NativeAdapter::resolve_runtime_home(&home).unwrap();
+            assert_eq!(activated["home"].as_str(), selected.to_str());
+            assert!(
+                crate::restore_confirmed::execute(&mut adapter, true, operation, transaction)
+                    .is_err()
+            );
+            adapter.graceful_quit().unwrap();
+            drop(adapter);
+            drop(ledger);
+            fs::remove_dir_all(home).unwrap();
+            continue;
+        }
         adapter
             .stage_restored_candidate(operation, transaction)
             .unwrap_or_else(|error| {

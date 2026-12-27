@@ -2,6 +2,25 @@
 
 > System architecture reference — single source of truth for ATC's structure.
 
+## Current Settings activation integration (local, pending independent acceptance)
+
+The staged Settings wizard now reviews an artifact/mapping-bound activation plan,
+requires fresh explicit consent, reserves that exact plan, and invokes registered
+`recovery_activate_confirmed` IPC. The command serializes against restricted review
+and uses the existing native owner's composed stage/activate transaction. This
+transfers the retained destination into the authoritative desktop ledger, commits
+selected-home routing, and obtains private activation acknowledgement without
+resuming agents. Cancellation before reservation performs no native mutation;
+uncertain reservation/acknowledgement is never automatically retried. Browser-only
+clients cannot reserve activation. Frontend mocks, composed native fixtures and
+Tauri compilation are separate evidence scopes, not installed-product acceptance.
+
+Lost-custody reconciliation after a crash is still incomplete. Read-only status is
+not recovery authority; abort/source-rollback helpers require retained live custody.
+No marker-based process adoption, automatic retry, or agent auto-resume is allowed.
+The historical preparation milestones below describe their original narrower scope;
+the current composed Settings path supersedes their “not exposed” statements.
+
 Restored-home activation preparation is an unfinished backend/native integration;
 ordinary Settings now queries read-only native recovery status on mount and explicit
 refresh. Missing/poisoned native ownership, startup errors and uncertain source

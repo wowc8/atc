@@ -5,6 +5,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RestoreWizard, validatePlan, validateStage } from "../RestoreWizard";
 import { validateInventory } from "../RestoreInventory";
 import { api } from "../../../utils/api";
+import { invoke } from "@tauri-apps/api/core";
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+  isTauri: () => true,
+}));
+const activationCalls = () =>
+  vi
+    .mocked(invoke)
+    .mock.calls.filter(
+      ([command]) => command === "recovery_activate_confirmed",
+    );
 
 vi.mock("../../../utils/api", () => ({ api: { post: vi.fn() } }));
 const inventory = {
@@ -56,7 +67,20 @@ const prepared = {
     },
   },
 };
-beforeEach(() => vi.resetAllMocks());
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "recovery_transaction_status")
+      return {
+        state: "ordinary",
+        recovery_required: false,
+        activation_allowed: false,
+        auto_resume: false,
+        reason: "No retained recovery transaction",
+      };
+    throw new Error(`Unexpected command: ${command}`);
+  });
+});
 afterEach(cleanup);
 function mount() {
   render(
@@ -86,6 +110,105 @@ async function choose(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("button", { name: "Create review home" });
 }
 describe("RestoreWizard", () => {
+  it.each(["cancel", "activate", "lost_ack"])(
+    "mounted staged Settings %s path",
+    async (action) => {
+      const identity = {
+        instance_id: "11111111-1111-4111-8111-111111111111",
+        generation: "22222222-2222-4222-8222-222222222222",
+        mode: "review",
+      };
+      const document = {
+        version: 1,
+        destination: prepared.destination,
+        identity,
+        archive_sha256: inventory.archive_sha256,
+        mapping_approval_sha256: prepared.document.approval.approval_sha256,
+        consent_sha256: "d".repeat(64),
+        projects: prepared.document.approval.plan.projects,
+        chosen_local_roots: request.roots,
+        agents_paused: true,
+        auto_resume: false,
+        runtime_enabled: false,
+      };
+      const transaction = "33333333-3333-4333-8333-333333333333";
+      vi.mocked(api.post)
+        .mockResolvedValueOnce(inventory)
+        .mockResolvedValueOnce(prepared)
+        .mockResolvedValueOnce({
+          version: 1,
+          home: prepared.destination,
+          state: "paused_review",
+          activation_allowed: false,
+          identity,
+          project_count: 2,
+        })
+        .mockResolvedValueOnce(document)
+        .mockResolvedValueOnce({
+          version: 1,
+          state: "activation_prepared",
+          transaction_id: transaction,
+          document,
+          agents_paused: true,
+          runtime_enabled: false,
+        });
+      vi.mocked(invoke).mockImplementation(async (command) => {
+        if (command === "recovery_transaction_status")
+          return {
+            state: "ordinary",
+            recovery_required: false,
+            activation_allowed: false,
+            auto_resume: false,
+            reason: "No retained recovery transaction",
+          };
+        if (command !== "recovery_activate_confirmed")
+          throw new Error(`Unexpected command: ${command}`);
+        if (action === "lost_ack") throw new Error("ack lost");
+        return {
+          state: "destination_activated",
+          home: "/isolated/normal",
+          agents_paused: true,
+          auto_resume: false,
+          native_generation: 2,
+        };
+      });
+      const user = mount();
+      await inspect(user);
+      await choose(user);
+      await user.click(
+        screen.getByLabelText(/I approve these project choices/),
+      );
+      await user.click(
+        screen.getByRole("button", { name: "Create review home" }),
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Review activation" }),
+      );
+      const activate = await screen.findByRole("button", {
+        name: "Activate with agents paused",
+      });
+      expect(activate).toBeDisabled();
+      if (action === "cancel") {
+        await user.click(
+          screen.getByRole("button", { name: "Cancel activation" }),
+        );
+        expect(api.post).toHaveBeenCalledTimes(4);
+        expect(activationCalls()).toEqual([]);
+      } else {
+        await user.click(screen.getByLabelText(/I consent to stop/));
+        await user.click(activate);
+        if (action === "lost_ack") await screen.findByRole("alert");
+        else await screen.findByText(/Restored home active/);
+        expect(activationCalls()).toEqual([
+          [
+            "recovery_activate_confirmed",
+            { operation: expect.any(String), transaction, confirmed: true },
+          ],
+        ]);
+        expect(activate).toBeDisabled();
+      }
+    },
+  );
   it("requires every decision including null repos, confirms exact roots/destination, stages once and never activates", async () => {
     vi.mocked(api.post)
       .mockResolvedValueOnce(inventory)
@@ -124,7 +247,7 @@ describe("RestoreWizard", () => {
       screen.getByRole("button", { name: "Create review home" }),
     );
     expect(
-      await screen.findByText(/Activation is not available/),
+      await screen.findByRole("button", { name: "Review activation" }),
     ).toBeVisible();
     expect(api.post).toHaveBeenNthCalledWith(3, "/backup/recovery/stage", {
       path: "/backup.atcb",
