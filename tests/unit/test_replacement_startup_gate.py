@@ -186,3 +186,108 @@ def test_unlocked_canonical_fd_is_not_inherited(tmp_path):
     finally:
         os.close(fd)
         owner.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "fault", [None, "phase", "identity", "transaction", "candidate", "resume", "receipt", "boolean"]
+)
+async def test_source_rollback_private_commit_unfences_only_exact_binding(tmp_path, fault):
+    import asyncio
+    import tempfile
+    from pathlib import Path
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from atc.core.maintenance import Admission
+    from atc.core.owned_transport import serve
+
+    gate = Admission("instance", "fresh-runtime")
+    gate.fenced = True
+    gate.drain = AsyncMock(return_value={"work": "idle"})
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            home_lease=SimpleNamespace(home=tmp_path, ready=True),
+            replacement_pending=True,
+        )
+    )
+    metadata = tmp_path / ".atc"
+    metadata.mkdir()
+    intent = {
+        "purpose": "restore_activation",
+        "current_generation": 1,
+        "candidate_generation": 2,
+        "rollback_generation": 3,
+    }
+    checkpoint = {
+        "operation_id": "operation",
+        "transaction_id": "transaction",
+        "destination": {"home": "retained"},
+        "source_generation": 1,
+        "state": "source_checkpointed",
+    }
+    receipt = dict(
+        checkpoint,
+        state="source_rollback_committed",
+        native_generation=3,
+        identity=[gate.instance_id, gate.generation],
+        agents_paused=True,
+        auto_resume=False,
+    )
+    phase = {"phase": "restore_source_handoff_committed_3"}
+    if fault == "phase":
+        phase["phase"] = "restore_source_ready_paused_3"
+    if fault == "identity":
+        receipt["identity"] = [gate.instance_id, "stale"]
+    if fault == "transaction":
+        receipt["transaction_id"] = "other"
+    if fault == "candidate":
+        intent["rollback_generation"] = 2
+    if fault == "resume":
+        receipt["auto_resume"] = True
+    if fault == "boolean":
+        intent["current_generation"] = True
+    for name, record in [
+        ("maintenance-intent.json", intent),
+        ("transaction-state.json", phase),
+        ("restored-source-checkpoint.json", checkpoint),
+    ]:
+        (metadata / name).write_text(json.dumps(record))
+    if fault != "receipt":
+        (metadata / "restored-source-rollback-commit.json").write_text(json.dumps(receipt))
+    with tempfile.TemporaryDirectory(prefix="atc-rollback-", dir="/tmp") as directory:
+        socket = str(Path(directory) / "owner.sock")
+        connections = asyncio.Queue()
+        server = await asyncio.start_unix_server(
+            lambda r, w: connections.put_nowait((r, w)), socket
+        )
+        async with server:
+            task = asyncio.create_task(serve(socket, 3, gate, app))
+            reader, writer = await asyncio.wait_for(connections.get(), 2)
+            try:
+                writer.write(
+                    json.dumps(
+                        {
+                            "protocol_version": 1,
+                            "owner": 3,
+                            "operation": "replacement_activate",
+                            "identity": [gate.instance_id, gate.generation],
+                        }
+                    ).encode()
+                    + b"\n"
+                )
+                await writer.drain()
+                reply = await asyncio.wait_for(reader.readline(), 2)
+                if fault is None:
+                    assert json.loads(reply) == {"activated": True}
+                    assert not gate.fenced
+                    assert not app.state.replacement_pending
+                else:
+                    assert reply == b""
+                    assert gate.fenced
+                    assert app.state.replacement_pending
+                assert (metadata / "maintenance-intent.json").is_file()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+                await asyncio.wait_for(task, 2)

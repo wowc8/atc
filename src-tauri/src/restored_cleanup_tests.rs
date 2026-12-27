@@ -60,12 +60,20 @@ fn restored_cleanup_real_child_and_abort_fault_boundaries() {
             .bind_checkpoint_sources(home.join("payload"), home.join("config.yaml"))
             .unwrap();
         source.checkpoint(Purpose::RestoreActivation).unwrap();
-        let old = Command::new("/bin/sh")
-            .args(["-c", "exit 0"])
+        // The pipe is a lifetime rendezvous: the leader cannot exit until its
+        // actual group has been captured. EOF also releases it if capture fails.
+        let mut old = Command::new("/bin/sh")
+            .args(["-c", "read release; exit 0"])
+            .stdin(std::process::Stdio::piped())
             .process_group(0)
             .spawn()
             .unwrap();
-        let old_group = crate::process_group::OwnedProcessGroup::capture(old.id()).unwrap();
+        let captured = crate::process_group::OwnedProcessGroup::capture(old.id());
+        drop(old.stdin.take());
+        if captured.is_err() {
+            let _ = old.wait();
+        }
+        let old_group = captured.unwrap();
         let old = Arc::new(Mutex::new(crate::owned_child::OwnedChild::new(old)));
         old.lock()
             .unwrap()

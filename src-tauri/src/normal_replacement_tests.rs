@@ -25,6 +25,10 @@ impl Drop for FixtureStderr {
 fn selected_normal_runtime_transfers_ledger_and_quits() {
     for case in [
         "restore_rollback",
+        "restore_after_transfer",
+        "restore_after_commit",
+        "restore_after_activation",
+        "restore_commit_io",
         "success",
         "delayed_success",
         "rollback",
@@ -116,7 +120,7 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
         adapter.fence(generation).unwrap();
         assert!(adapter.identity.is_some() && adapter.fenced);
         assert!(!home.join(".atc/maintenance-intent.json").exists());
-        if case == "restore_rollback" {
+        if case.starts_with("restore_") {
             adapter
                 .begin(generation, Purpose::RestoreActivation)
                 .unwrap();
@@ -152,8 +156,9 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             destination.start_normal(Generation(2)).unwrap();
             adapter.restored_destination = Some(Box::new(destination));
             fs::write(home.join(".atc/restored-source-checkpoint.json"),
-                serde_json::json!({"operation_id":"operation", "transaction_id":"transaction",
-                    "source_generation":1, "state":"source_checkpointed", "destination":{"home":destination_home}}).to_string()).unwrap();
+                serde_json::json!({"version":1, "operation_id":"operation", "transaction_id":"transaction",
+                    "source_generation":1, "state":"source_checkpointed", "runtime_enabled":false,
+                    "agents_paused":true, "auto_resume":false, "destination":{"home":destination_home}}).to_string()).unwrap();
             assert!(adapter
                 .restart_restored_source_paused("wrong", "transaction")
                 .is_err());
@@ -173,7 +178,83 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
                 adapter.stop_candidate(Generation(2)),
                 Err("candidate_generation_mismatch")
             );
-            adapter.stop_candidate(Generation(3)).unwrap();
+            assert!(adapter
+                .commit_restored_source_rollback("wrong", "transaction", Generation(3))
+                .is_err());
+            assert!(adapter
+                .commit_restored_source_rollback("operation", "transaction", Generation(2))
+                .is_err());
+            assert!(ledger.lock().unwrap().owns(generation));
+            if case != "restore_rollback" {
+                if case == "restore_commit_io" {
+                    fs::write(home.join(".atc/transaction-state.pending"), b"uncertain").unwrap();
+                }
+                let failure = adapter.commit_restored_source_with_hook(
+                    "operation",
+                    "transaction",
+                    Generation(3),
+                    |stage| {
+                        if case == format!("restore_{stage}") {
+                            Err("injected_restore_boundary")
+                        } else {
+                            Ok(())
+                        }
+                    },
+                );
+                assert!(failure.is_err(), "{case}");
+                assert!(ledger.lock().unwrap().owns(Generation(3)));
+                assert_eq!(adapter.current_generation(), Generation(3));
+                assert!(home.join(".atc/maintenance-intent.json").is_file());
+                assert!(adapter
+                    .commit_restored_source_rollback("operation", "transaction", Generation(3))
+                    .is_err());
+                if case != "restore_after_activation" {
+                    let ready: serde_json::Value = serde_json::from_slice(
+                        &adapter.owned_request("replacement_ready").unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(ready["admission_fenced"], true);
+                }
+                adapter
+                    .managed_child
+                    .as_ref()
+                    .unwrap()
+                    .lock()
+                    .unwrap()
+                    .terminate(Duration::from_secs(2))
+                    .unwrap();
+                drop(adapter);
+                drop(ledger);
+                fs::remove_dir_all(&home).unwrap();
+                continue;
+            }
+            let committed = adapter
+                .commit_restored_source_rollback("operation", "transaction", Generation(3))
+                .unwrap();
+            assert_eq!(committed["admission_fenced"], false);
+            assert_eq!(committed["auto_resume"], false);
+            assert!(ledger.lock().unwrap().owns(Generation(3)));
+            assert_eq!(adapter.current_generation(), Generation(3));
+            assert!(!home.join(".atc/maintenance-intent.json").exists());
+            assert!(home
+                .join(".atc/restored-source-rollback-commit.json")
+                .is_file());
+            assert!(home
+                .join(".atc/native-history-1-3/native-checkpoint")
+                .is_dir());
+            assert!(adapter
+                .restored_destination
+                .as_ref()
+                .unwrap()
+                .owned
+                .as_ref()
+                .unwrap()
+                .validate_retained_lease()
+                .is_ok());
+            assert!(adapter
+                .commit_restored_source_rollback("operation", "transaction", Generation(3))
+                .is_err());
+            adapter.graceful_quit().unwrap();
             drop(adapter);
             fs::remove_dir_all(&home).unwrap();
             continue;

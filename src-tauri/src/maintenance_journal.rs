@@ -46,6 +46,55 @@ pub fn validate_update(path: &Path, old: Generation, next: Generation) -> Result
     Ok(())
 }
 
+pub fn validate_restore_rollback(
+    path: &Path,
+    old: Generation,
+    next: Generation,
+) -> Result<(), &'static str> {
+    let record: serde_json::Value =
+        serde_json::from_slice(&fs::read(path).map_err(|_| "restore_intent_invalid")?)
+            .map_err(|_| "restore_intent_invalid")?;
+    if record["purpose"] != "restore_activation"
+        || record["current_generation"] != old.0
+        || old.0.checked_add(2) != Some(next.0)
+        || record["rollback_generation"] != next.0
+        || record["candidate_generation"] != old.0 + 1
+    {
+        return Err("restore_intent_mismatch");
+    }
+    Ok(())
+}
+
+pub fn finish_restore_rollback(
+    path: &Path,
+    old: Generation,
+    next: Generation,
+) -> Result<(), &'static str> {
+    validate_restore_rollback(path, old, next)?;
+    let parent = path.parent().ok_or("maintenance_home_invalid")?;
+    let receipt: serde_json::Value = serde_json::from_slice(
+        &fs::read(parent.join("restored-source-rollback-commit.json"))
+            .map_err(|_| "restore_commit_invalid")?,
+    )
+    .map_err(|_| "restore_commit_invalid")?;
+    let phase: serde_json::Value = serde_json::from_slice(
+        &fs::read(parent.join("transaction-state.json")).map_err(|_| "restore_commit_invalid")?,
+    )
+    .map_err(|_| "restore_commit_invalid")?;
+    if receipt["source_generation"] != old.0
+        || receipt["native_generation"] != next.0
+        || receipt["state"] != "source_rollback_committed"
+        || phase["phase"] != format!("restore_source_handoff_committed_{}", next.0)
+        || crate::native_adapter::NativeAdapter::validate_restore_history(
+            path, old, next, &receipt, &phase,
+        )
+        .is_err()
+    {
+        return Err("restore_commit_invalid");
+    }
+    clear_durably(path).map_err(|_| "restore_intent_uncertain")
+}
+
 pub fn finish_update(path: &Path, old: Generation, next: Generation) -> Result<(), &'static str> {
     validate_update(path, old, next)?;
     clear_durably(path).map_err(|_| "update_intent_uncertain")
