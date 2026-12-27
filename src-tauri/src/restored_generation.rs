@@ -82,6 +82,33 @@ impl Drop for NativeAdapter {
 }
 
 impl NativeAdapter {
+    /// Status only: retained Rust objects are not proof that a crashed peer can be adopted.
+    pub fn restored_recovery_status(&self, startup_error: Option<String>) -> serde_json::Value {
+        let parent = self.journal.as_ref().and_then(|path| path.parent());
+        let uncertain = parent.is_none_or(|parent| {
+            [
+                "maintenance-intent.json",
+                "restored-source-transaction.json",
+            ]
+            .iter()
+            .any(|name| match std::fs::symlink_metadata(parent.join(name)) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+                _ => true,
+            })
+        });
+        let recovery = uncertain || startup_error.is_some() || self.generation_worker.is_some();
+        serde_json::json!({
+            "state": if recovery { "recovery_required" } else { "no_pending_source_transaction" },
+            "recovery_required": recovery,
+            "activation_allowed": false, "auto_resume": false,
+            "reason": startup_error.unwrap_or_else(|| if recovery {
+                "Retained transaction needs explicit custody reconciliation; do not delete blockers or restart agents.".into()
+            } else {
+                "Activation remains unavailable until lost-custody recovery is implemented.".into()
+            })
+        })
+    }
+
     pub(super) fn ensure_generation_cleanup(&self) -> Result<(), &'static str> {
         if self.generation_worker.is_some() {
             return Err("generation_cleanup_pending");
@@ -332,6 +359,40 @@ mod tests {
             .unwrap();
         finish_cleanup(&mut custody, Instant::now()).unwrap();
         assert!(custody.is_none());
+    }
+
+    #[test]
+    fn recovery_status_never_grants_activation_or_clears_lost_custody() {
+        let base = std::env::temp_dir().join(format!("atc-recovery-status-{}", std::process::id()));
+        std::fs::create_dir_all(base.join(".atc")).unwrap();
+        let base = base.canonicalize().unwrap();
+        let adapter = NativeAdapter::provision_owned_journaled(
+            crate::maintenance::Generation(1),
+            base.join(".atc/maintenance-intent.json"),
+        )
+        .unwrap();
+        let clear = adapter.restored_recovery_status(None);
+        assert_eq!(clear["recovery_required"], false);
+        assert_eq!(clear["activation_allowed"], false);
+        let pending = base.join(".atc/restored-source-transaction.json");
+        std::fs::write(&pending, b"partial and untrusted").unwrap();
+        let blocked = adapter.restored_recovery_status(None);
+        assert_eq!(blocked["recovery_required"], true);
+        assert_eq!(blocked["auto_resume"], false);
+        assert_eq!(std::fs::read(&pending).unwrap(), b"partial and untrusted");
+        std::fs::remove_file(&pending).unwrap();
+        std::os::unix::fs::symlink(base.join("absent"), &pending).unwrap();
+        assert_eq!(
+            adapter.restored_recovery_status(None)["recovery_required"],
+            true
+        );
+        std::fs::remove_file(&pending).unwrap();
+        assert_eq!(
+            adapter.restored_recovery_status(Some("lost peer".into()))["recovery_required"],
+            true
+        );
+        drop(adapter);
+        std::fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

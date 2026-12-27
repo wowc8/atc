@@ -126,6 +126,28 @@ struct BackendState {
     maintenance: Mutex<Option<native_adapter::NativeAdapter>>,
 }
 
+/// Read-only recovery surface. Marker presence never grants process custody or replay.
+#[tauri::command]
+fn recovery_transaction_status(state: tauri::State<'_, BackendState>) -> serde_json::Value {
+    let startup_error = state.error.lock().ok().and_then(|error| error.clone());
+    let owner = state.maintenance.lock();
+    match owner {
+        Ok(owner) => match owner.as_ref() {
+            Some(owner) => owner.restored_recovery_status(startup_error),
+            None => serde_json::json!({
+                "state": "custody_unavailable", "recovery_required": true,
+                "activation_allowed": false, "auto_resume": false,
+                "reason": startup_error.unwrap_or_else(|| "maintenance_owner_missing".into())
+            }),
+        },
+        Err(_) => serde_json::json!({
+            "state": "custody_uncertain", "recovery_required": true,
+            "activation_allowed": false, "auto_resume": false,
+            "reason": "maintenance_owner_poisoned"
+        }),
+    }
+}
+
 #[tauri::command]
 fn backend_startup_error(state: tauri::State<'_, BackendState>) -> Option<String> {
     state.error.lock().unwrap().clone()
@@ -184,6 +206,7 @@ pub fn run() {
                 signed_update::updater_cancel,
                 signed_update::updater_install_confirmed,
                 maintenance_confirmed,
+                recovery_transaction_status,
                 recovery_review_open,
                 recovery_generation_materialize,
                 recovery_review_close

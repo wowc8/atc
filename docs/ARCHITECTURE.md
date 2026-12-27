@@ -3,6 +3,12 @@
 > System architecture reference — single source of truth for ATC's structure.
 
 Restored-home activation preparation is an unfinished backend/native integration;
+ordinary Settings now queries read-only native recovery status on mount and explicit
+refresh. Missing/poisoned native ownership, startup errors and uncertain source
+transaction evidence remain fail-closed; this status never authorizes replay,
+process adoption, activation or agent resume. It is not lost-custody recovery.
+The ordinary consent/cancel activation transaction and crash reconciliation still
+require implementation before enabling activation.
 see [decision 028](design_logs/028-restored-home-activation-preparation.md). Its
 durable consent reservation deliberately blocks review/restart until the future
 native recovery transaction resolves it. It does not enable normal activation.

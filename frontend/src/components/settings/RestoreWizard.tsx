@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { api } from "../../utils/api";
 import { validateInventory, type Inventory } from "./RestoreInventory";
 import { RecoveryActivation } from "./RecoveryActivation";
+import { RecoveryTransactionStatus } from "./RecoveryTransactionStatus";
 import "./RestoreWizard.css";
 
 interface Plan {
@@ -208,9 +209,12 @@ export function RestoreWizard() {
   }
   if (!open)
     return (
-      <button className="btn" onClick={() => setOpen(true)}>
-        Prepare review-only restore
-      </button>
+      <>
+        <RecoveryTransactionStatus />
+        <button className="btn" onClick={() => setOpen(true)}>
+          Prepare review-only restore
+        </button>
+      </>
     );
   return (
     <div
@@ -218,6 +222,7 @@ export function RestoreWizard() {
       data-testid="restore-wizard"
       className="restore-wizard"
     >
+      <RecoveryTransactionStatus />
       <p>
         Prepare a separate review home. Your current data and running agents
         stay unchanged.
