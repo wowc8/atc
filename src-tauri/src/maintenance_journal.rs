@@ -85,12 +85,10 @@ pub fn finish_restore_rollback(
         || receipt["native_generation"] != next.0
         || receipt["state"] != "source_rollback_committed"
         || phase["phase"] != format!("restore_source_handoff_committed_{}", next.0)
-        || !parent
-            .join(format!(
-                "native-history-{}-{}/native-checkpoint",
-                old.0, next.0
-            ))
-            .is_dir()
+        || crate::native_adapter::NativeAdapter::validate_restore_history(
+            path, old, next, &receipt, &phase,
+        )
+        .is_err()
     {
         return Err("restore_commit_invalid");
     }

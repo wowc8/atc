@@ -156,8 +156,9 @@ fn selected_normal_runtime_transfers_ledger_and_quits() {
             destination.start_normal(Generation(2)).unwrap();
             adapter.restored_destination = Some(Box::new(destination));
             fs::write(home.join(".atc/restored-source-checkpoint.json"),
-                serde_json::json!({"operation_id":"operation", "transaction_id":"transaction",
-                    "source_generation":1, "state":"source_checkpointed", "destination":{"home":destination_home}}).to_string()).unwrap();
+                serde_json::json!({"version":1, "operation_id":"operation", "transaction_id":"transaction",
+                    "source_generation":1, "state":"source_checkpointed", "runtime_enabled":false,
+                    "agents_paused":true, "auto_resume":false, "destination":{"home":destination_home}}).to_string()).unwrap();
             assert!(adapter
                 .restart_restored_source_paused("wrong", "transaction")
                 .is_err());

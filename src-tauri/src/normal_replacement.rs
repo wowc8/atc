@@ -261,7 +261,25 @@ impl NativeAdapter {
         // history slot before clearing intent. No checkpoint is deleted/reused.
         payload_checkpoint::retain_completed(journal.parent().unwrap(), old, generation)?;
         boundary("after_activation")?;
-        if restore.is_some() {
+        if let Some(receipt) = restore.as_ref() {
+            // Rebind final cleanup to immutable in-process checkpoint and the
+            // exact runtime just transferred, not only mutually coherent disk JSON.
+            let parent = journal.parent().unwrap();
+            let history = parent.join(format!("native-history-{}-{}", old.0, generation.0));
+            super::checkpoint_integrity::verify(
+                &history,
+                self.checkpoint_record
+                    .as_deref()
+                    .ok_or("restore_source_not_checkpointed")?,
+            )?;
+            let disk: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(parent.join("restored-source-rollback-commit.json"))
+                    .map_err(|_| "restore_commit_invalid")?,
+            )
+            .map_err(|_| "restore_commit_invalid")?;
+            if disk != *receipt || receipt["identity"] != serde_json::json!(self.identity) {
+                return Err("restore_commit_invalid");
+            }
             crate::maintenance_journal::finish_restore_rollback(&journal, old, generation)?;
         } else {
             crate::maintenance_journal::finish_update(&journal, old, generation)?;

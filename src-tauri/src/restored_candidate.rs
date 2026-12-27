@@ -42,6 +42,102 @@ fn acquire(home: &Path) -> Result<std::fs::File, &'static str> {
 }
 
 impl NativeAdapter {
+    /// Final cleanup validates preserved bytes, not merely a history pathname.
+    /// Trusted retained-lease directory; this is not crash-replay authority.
+    pub(crate) fn validate_restore_history(
+        journal: &Path,
+        old: Generation,
+        next: Generation,
+        receipt: &serde_json::Value,
+        phase: &serde_json::Value,
+    ) -> Result<(), &'static str> {
+        use std::fs;
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        let invalid = "restore_commit_invalid";
+        let read = |path: &Path| -> Result<Vec<u8>, &'static str> {
+            let mut file = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(path)
+                .map_err(|_| invalid)?;
+            if !file.metadata().map_err(|_| invalid)?.is_file() {
+                return Err(invalid);
+            }
+            let mut bytes = Vec::new();
+            file.read_to_end(&mut bytes).map_err(|_| invalid)?;
+            Ok(bytes)
+        };
+        let json = |path: &Path| -> Result<serde_json::Value, &'static str> {
+            serde_json::from_slice(&read(path)?).map_err(|_| invalid)
+        };
+        let parent = journal.parent().ok_or(invalid)?;
+        let history = parent.join(format!("native-history-{}-{}", old.0, next.0));
+        for dir in [&history, &history.join("native-checkpoint")] {
+            if !fs::symlink_metadata(dir).map_err(|_| invalid)?.is_dir() {
+                return Err(invalid);
+            }
+        }
+        let intent = read(journal)?;
+        if read(&history.join("maintenance-intent.json"))? != intent
+            || json(&history.join("transaction-state.json"))? != *phase
+            || json(&parent.join("restored-source-rollback-commit.json"))? != *receipt
+            || phase["version"] != 1
+            || phase["activation_allowed"] != false
+            || phase["automatic_replay_allowed"] != false
+        {
+            return Err(invalid);
+        }
+        let checkpoint = json(&parent.join("restored-source-checkpoint.json"))?;
+        let manifest_bytes = read(&history.join("native-checkpoint/complete.json"))?;
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&manifest_bytes).map_err(|_| invalid)?;
+        let nonempty = |v: &serde_json::Value| v.as_str().is_some_and(|s| !s.is_empty());
+        if receipt["version"] != 1
+            || !nonempty(&receipt["operation_id"])
+            || !nonempty(&receipt["transaction_id"])
+            || receipt["agents_paused"] != true
+            || receipt["auto_resume"] != false
+            || !receipt["identity"]
+                .as_array()
+                .is_some_and(|a| a.len() == 2 && a.iter().all(nonempty))
+            || checkpoint["version"] != 1
+            || checkpoint["state"] != "source_checkpointed"
+            || checkpoint["source_generation"] != old.0
+            || checkpoint["operation_id"] != receipt["operation_id"]
+            || checkpoint["transaction_id"] != receipt["transaction_id"]
+            || !receipt["destination"].is_object()
+            || !nonempty(&receipt["destination"]["home"])
+            || checkpoint["destination"] != receipt["destination"]
+            || checkpoint["runtime_enabled"] != false
+            || checkpoint["agents_paused"] != true
+            || checkpoint["auto_resume"] != false
+            || manifest["protocol_version"] != 1
+            || manifest["generation"] != old.0
+            || manifest["purpose"] != "restore_activation"
+            || manifest["mode"] != "review"
+            || manifest["activation_allowed"] != false
+            || manifest["home"].as_str() != parent.parent().and_then(|p| p.to_str())
+            || manifest["transaction"]["intent"] != serde_json::json!(intent)
+            || manifest["transaction"]["owner"][0] != receipt["identity"][0]
+            || !nonempty(&manifest["transaction"]["owner"][1])
+            || manifest["transaction"]["owner"][1] == receipt["identity"][1]
+        {
+            return Err(invalid);
+        }
+        let entries = manifest["entries"].as_array().ok_or(invalid)?;
+        if entries.len() != 3
+            || entries
+                .iter()
+                .zip(["payload", "config.yaml", "database"])
+                .any(|(entry, name)| entry["name"] != name)
+        {
+            return Err(invalid);
+        }
+        super::checkpoint_integrity::verify(&history, &manifest_bytes)?;
+        Ok(())
+    }
+
     /// Explicit in-process abort of an uncommitted restored candidate. The source
     /// was never overwritten: preserve its checkpoint, stop the destination and
     /// retain BOTH leases and all startup blockers for explicit recovery. This is
@@ -438,11 +534,129 @@ mod tests {
         .is_err());
         assert!(journal.is_file());
         std::fs::create_dir_all(root.join("native-history-7-9/native-checkpoint")).unwrap();
-        crate::maintenance_journal::finish_restore_rollback(&journal, Generation(7), Generation(9))
-            .unwrap();
-        assert!(!journal.exists());
+        assert!(crate::maintenance_journal::finish_restore_rollback(
+            &journal,
+            Generation(7),
+            Generation(9)
+        )
+        .is_err());
+        assert!(journal.exists());
+        assert!(crate::maintenance_journal::ensure_clear(&journal).is_err());
         assert!(root.join("restored-source-rollback-commit.json").is_file());
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn restore_cleanup_valid_history_and_each_damaged_boundary() {
+        use std::fs;
+        for case in [
+            "valid",
+            "operation",
+            "transaction",
+            "destination",
+            "identity",
+            "paused",
+            "manifest",
+            "payload",
+            "archive_intent",
+            "archive_phase",
+            "history_link",
+            "checkpoint_link",
+        ] {
+            let root = std::env::temp_dir().join(format!(
+                "atc-restore-boundary-{}-{}",
+                std::process::id(),
+                case
+            ));
+            fs::create_dir(&root).unwrap();
+            let journal = root.join("maintenance-intent.json");
+            crate::maintenance_journal::reserve(
+                &journal,
+                Generation(7),
+                Purpose::RestoreActivation,
+            )
+            .unwrap();
+            for name in ["payload", "config", "database"] {
+                fs::write(root.join(name), name).unwrap();
+            }
+            let identity = serde_json::json!({"owner":["instance","old-runtime"],"intent":fs::read(&journal).unwrap()});
+            super::super::payload_checkpoint::save_complete(
+                &root,
+                Generation(7),
+                Purpose::RestoreActivation,
+                &root.join("payload"),
+                &root.join("config"),
+                &root.join("database"),
+                &identity,
+            )
+            .unwrap();
+            let mut receipt = serde_json::json!({"version":1,"operation_id":"operation","transaction_id":"transaction",
+                "source_generation":7,"native_generation":9,"state":"source_rollback_committed",
+                "identity":["instance","fresh-runtime"],"destination":{"home":"/test-destination"},"agents_paused":true,"auto_resume":false});
+            let checkpoint = serde_json::json!({"version":1,"operation_id":"operation","transaction_id":"transaction",
+                "source_generation":7,"state":"source_checkpointed","destination":receipt["destination"],
+                "runtime_enabled":false,"agents_paused":true,"auto_resume":false});
+            fs::write(
+                root.join("restored-source-checkpoint.json"),
+                checkpoint.to_string(),
+            )
+            .unwrap();
+            super::super::transaction_files::phase(&root, "restore_source_handoff_committed_9")
+                .unwrap();
+            super::super::payload_checkpoint::retain_completed(&root, Generation(7), Generation(9))
+                .unwrap();
+            let history = root.join("native-history-7-9");
+            match case {
+                "operation" => receipt["operation_id"] = serde_json::json!("wrong"),
+                "transaction" => receipt["transaction_id"] = serde_json::json!("wrong"),
+                "destination" => receipt["destination"]["home"] = serde_json::json!("/wrong"),
+                "identity" => receipt["identity"][1] = serde_json::json!("old-runtime"),
+                "paused" => receipt["agents_paused"] = serde_json::json!(false),
+                "manifest" => {
+                    fs::write(history.join("native-checkpoint/complete.json"), b"{}").unwrap();
+                }
+                "payload" => {
+                    fs::write(history.join("native-checkpoint/payload"), b"changed").unwrap();
+                }
+                "archive_intent" => {
+                    fs::remove_file(history.join("maintenance-intent.json")).unwrap();
+                }
+                "archive_phase" => {
+                    fs::remove_file(history.join("transaction-state.json")).unwrap();
+                }
+                "history_link" => {
+                    fs::rename(&history, root.join("saved")).unwrap();
+                    std::os::unix::fs::symlink(root.join("saved"), &history).unwrap();
+                }
+                "checkpoint_link" => {
+                    fs::rename(history.join("native-checkpoint"), root.join("saved")).unwrap();
+                    std::os::unix::fs::symlink(
+                        root.join("saved"),
+                        history.join("native-checkpoint"),
+                    )
+                    .unwrap();
+                }
+                _ => {}
+            }
+            fs::write(
+                root.join("restored-source-rollback-commit.json"),
+                receipt.to_string(),
+            )
+            .unwrap();
+            let result = crate::maintenance_journal::finish_restore_rollback(
+                &journal,
+                Generation(7),
+                Generation(9),
+            );
+            assert_eq!(result.is_ok(), case == "valid", "{case}: {result:?}");
+            assert_eq!(
+                crate::maintenance_journal::ensure_clear(&journal).is_ok(),
+                case == "valid",
+                "{case}"
+            );
+            assert!(history.join("native-checkpoint").exists());
+            fs::remove_dir_all(&root).unwrap();
+        }
     }
 
     #[test]
