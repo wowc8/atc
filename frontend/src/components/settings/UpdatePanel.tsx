@@ -34,7 +34,8 @@ export function UpdatePanel() {
         {busy ? "Checking…" : "Check for updates"}
       </button>
       <InstallUpdateButton
-        canInstall={updater.canInstall && !!updater.updateInfo}
+        key={updater.signedCandidateId ?? "unprepared"}
+        canInstall={updater.canInstall}
         blocker={updater.installBlocker}
         onInstall={() => void updater.downloadAndInstall()}
       />
@@ -48,7 +49,7 @@ export function UpdatePanel() {
       </button>
       <button
         className="btn"
-        disabled={!updater.version}
+        disabled={!updater.version || updater.signedInstalling}
         onClick={() => void updater.cancelSignedUpdate()}
       >
         Discard signed candidate

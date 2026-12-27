@@ -8,12 +8,22 @@ before shutdown pending actual signed-fixture acceptance. See
 [activation handoff and exact remaining gates](../evidence/feedback-updater-activation.md).
 This does not yet provide an enabled one-click updater or shell restart.
 
-Settings and the update banner still share on-demand public GitHub release
-discovery, not an enabled installation path. The existing native Tauri updater
-plugin is registered with **check-only** permission. Native
-`updater_availability.available` and frontend `canInstall` remain false; no
-install/download permission, automatic polling, restart or lifecycle bypass is
-introduced here. The production maintenance adapter is a separate workstream.
+Settings and the update banner share on-demand public GitHub release discovery,
+which never grants installation authority. The shared controller now retains the
+native verified candidate ID/version and calls `updater_install_confirmed` only
+from explicit confirmation when BOTH native availability and candidate
+`install_enabled` permit it. Preparing/discarding invalidates prior confirmation;
+committing consumes frontend custody before IPC and serializes competing actions.
+Settings does not require unrelated public release metadata; the banner additionally
+requires its displayed version to match the signed candidate. The existing native
+Tauri updater plugin retains **check-only** frontend permission: no frontend plugin
+install/download or relaunch call is used.
+
+Native `updater_availability.available` and `SIGNED_FIXTURE_ACCEPTED` remain false,
+so current production installation is still unavailable. This caller integration
+does not claim signed-fixture acceptance, shell replacement/version refresh, or
+installed-native lifecycle validation. Failed/uncertain install IPC never promises
+unchanged files, replays the mutation, or automatically resumes agents.
 
 Dedicated updater signing provisioning is complete. The reviewed public key in
 `plugins.updater.pubkey` has minisign key ID `62878E407F561D75` and decoded public

@@ -97,9 +97,14 @@ class UpdaterUnavailableTests(unittest.TestCase):
         self.assertIn("cargo test --manifest-path src-tauri/Cargo.toml --locked --lib", workflow)
         self.assertNotIn("download_and_install", native)
 
-    def test_frontend_cannot_install_or_restart(self):
+    def test_frontend_requires_native_candidate_and_never_restarts(self):
         hook = (ROOT / "frontend/src/hooks/useUpdater.ts").read_text()
-        self.assertIn("canInstall: false", hook)
+        self.assertIn("native.data?.available === true", hook)
+        self.assertIn("result.install_enabled === true", hook)
+        self.assertIn("candidateRef.current !== candidate", hook)
+        self.assertIn('invoke("updater_install_confirmed", {', hook)
+        self.assertIn("confirmed: true", hook)
+        self.assertIn("candidateId: candidate.candidate_id", hook)
         for forbidden in (
             "@tauri-apps/plugin-updater",
             "@tauri-apps/plugin-process",

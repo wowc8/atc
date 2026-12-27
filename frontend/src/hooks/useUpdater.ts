@@ -29,6 +29,8 @@ export interface UseUpdaterReturn {
   version: string | null;
   channel: "stable" | "prerelease" | null;
   canInstall: boolean;
+  signedCandidateId: number | null;
+  signedVersion: string | null;
   bannerDismissed: boolean;
   installBlocker: string;
   checkForUpdates: () => Promise<void>;
@@ -36,6 +38,7 @@ export interface UseUpdaterReturn {
   dismissUpdate: () => void;
   signedState: string;
   signedBusy: boolean;
+  signedInstalling: boolean;
   prepareSignedUpdate: () => Promise<void>;
   cancelSignedUpdate: () => Promise<void>;
 }
@@ -44,6 +47,10 @@ interface UpdaterAvailability {
   reason: string;
   version: string;
   channel: "stable" | "prerelease";
+}
+interface SignedCandidate {
+  version: string;
+  candidate_id: number;
 }
 export const UPDATER_UNAVAILABLE =
   "Installation is unavailable: signed-fixture acceptance and installed-app lifecycle validation are pending.";
@@ -58,9 +65,17 @@ function useUpdaterController(): UseUpdaterReturn {
   const [signedState, setSignedState] = useState("Not prepared");
   const signedEpoch = useRef(0);
   const preparing = useRef<number | null>(null);
+  const installing = useRef(false);
   const [signedBusy, setSignedBusy] = useState(false);
+  const candidateRef = useRef<SignedCandidate | null>(null);
+  const [candidate, setCandidate] = useState<SignedCandidate | null>(null);
+  const forgetCandidate = () => {
+    candidateRef.current = null;
+    setCandidate(null);
+  };
   const prepareSignedUpdate = async () => {
-    if (preparing.current !== null) return;
+    if (!desktop || installing.current || preparing.current !== null) return;
+    forgetCandidate();
     const epoch = ++signedEpoch.current;
     preparing.current = epoch;
     setSignedBusy(true);
@@ -69,13 +84,31 @@ function useUpdaterController(): UseUpdaterReturn {
     );
     try {
       const { invoke } = await import("@tauri-apps/api/core");
-      const result = await invoke<{ version: string | null; state: string }>(
-        "updater_prepare",
-      );
+      const result = await invoke<{
+        version: string | null;
+        state: string;
+        install_enabled: boolean;
+        candidate_id: number;
+      }>("updater_prepare");
       if (epoch !== signedEpoch.current) return;
+      if (
+        result.state === "verified" &&
+        result.install_enabled === true &&
+        typeof result.version === "string" &&
+        result.version.length > 0 &&
+        Number.isSafeInteger(result.candidate_id) &&
+        result.candidate_id > 0
+      ) {
+        const prepared = {
+          version: result.version,
+          candidate_id: result.candidate_id,
+        };
+        candidateRef.current = prepared;
+        setCandidate(prepared);
+      }
       setSignedState(
         result.state === "verified"
-          ? `Signature verified for ${result.version}. Installation awaits signed-fixture acceptance; nothing installed.`
+          ? `Signature verified for ${result.version}. ${result.install_enabled === true ? "Prepared; explicit confirmation is required. Nothing installed." : "Installation awaits signed-fixture acceptance; nothing installed."}`
           : "No newer signed update on this channel.",
       );
     } catch {
@@ -91,6 +124,8 @@ function useUpdaterController(): UseUpdaterReturn {
     }
   };
   const cancelSignedUpdate = async () => {
+    if (!desktop || installing.current) return;
+    forgetCandidate();
     const epoch = ++signedEpoch.current;
     preparing.current = null;
     setSignedBusy(false);
@@ -104,7 +139,7 @@ function useUpdaterController(): UseUpdaterReturn {
     } catch {
       if (epoch !== signedEpoch.current) return;
       setSignedState(
-        "Cancellation could not be confirmed. Nothing installed by this build.",
+        "Cancellation could not be confirmed. Candidate cannot be installed from this controller.",
       );
     }
   };
@@ -119,6 +154,46 @@ function useUpdaterController(): UseUpdaterReturn {
       return invoke<UpdaterAvailability>("updater_availability");
     },
   });
+  const canInstall =
+    desktop &&
+    native.data?.available === true &&
+    candidate !== null &&
+    !signedBusy;
+  // ConfirmPopover captures this render's candidate. A stale confirmation must
+  // never authorize a newer preparation, even before React renders a busy state.
+  const downloadAndInstall = async () => {
+    if (installing.current) return;
+    if (!canInstall || !candidate || candidateRef.current !== candidate) {
+      setAttemptedInstall(true);
+      return;
+    }
+    installing.current = true;
+    ++signedEpoch.current;
+    forgetCandidate();
+    setSignedBusy(true);
+    setSignedState(
+      "Installing verified candidate through native maintenance; do not quit ATC…",
+    );
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      await invoke("updater_install_confirmed", {
+        confirmed: true,
+        candidateId: candidate.candidate_id,
+      });
+      setSignedState(
+        "Native update transaction completed. Agents remain paused; no automatic shell restart was requested.",
+      );
+    } catch {
+      // IPC failure may follow mutation. Do not promise unchanged files, retry,
+      // relaunch, or replace the authoritative native recovery decision.
+      setSignedState(
+        "Installation did not complete or could not be confirmed. Check native recovery status before another attempt; agents will not resume automatically.",
+      );
+    } finally {
+      installing.current = false;
+      setSignedBusy(false);
+    }
+  };
   const releases = useQuery({
     queryKey: ["updater", "releases"],
     enabled: false,
@@ -168,15 +243,23 @@ function useUpdaterController(): UseUpdaterReturn {
     progress: 0,
     version: native.data?.version ?? null,
     channel: native.data?.channel ?? null,
-    // Even a native flag must not bypass signature/feed/lifecycle provisioning.
-    canInstall: false,
-    installBlocker: UPDATER_UNAVAILABLE,
+    // Public GitHub metadata never grants candidate custody or admission.
+    canInstall,
+    signedCandidateId: candidate?.candidate_id ?? null,
+    signedVersion: candidate?.version ?? null,
+    installBlocker:
+      native.data?.available === true
+        ? signedBusy
+          ? "A signed update operation is in progress."
+          : candidate
+            ? `Signature verified for ${candidate.version}; confirm to install.`
+            : "Prepare and verify a signed candidate before installation."
+        : UPDATER_UNAVAILABLE,
     checkForUpdates,
-    downloadAndInstall: async () => {
-      setAttemptedInstall(true);
-    },
+    downloadAndInstall,
     signedState,
     signedBusy,
+    signedInstalling: installing.current,
     prepareSignedUpdate,
     cancelSignedUpdate,
     dismissUpdate: () => setDismissed(true),

@@ -133,12 +133,16 @@ function Layout() {
         (updater.status === "available" || updater.status === "downloading") &&
         updater.updateInfo && (
           <UpdateBanner
+            key={updater.signedCandidateId ?? "unprepared"}
             updateInfo={updater.updateInfo}
             status={updater.status}
             progress={updater.progress}
             onInstall={updater.downloadAndInstall}
             onDismiss={updater.dismissUpdate}
-            canInstall={updater.canInstall}
+            canInstall={
+              updater.canInstall &&
+              updater.signedVersion === updater.updateInfo.version
+            }
             installBlocker={updater.installBlocker}
           />
         )}

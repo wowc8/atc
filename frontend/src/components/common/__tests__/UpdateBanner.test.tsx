@@ -35,7 +35,7 @@ describe("UpdateBanner", () => {
     );
     expect(onInstall).not.toHaveBeenCalled();
     await userEvent.click(
-      screen.getByRole("button", { name: "Install and restart" }),
+      screen.getByRole("button", { name: "Install verified update" }),
     );
     expect(onInstall).toHaveBeenCalledOnce();
   });

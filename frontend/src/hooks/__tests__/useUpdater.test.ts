@@ -44,16 +44,164 @@ describe("shared signed updater controller", () => {
     desktop();
     const { result } = renderHook(useUpdater, { wrapper });
     await waitFor(() => expect(result.current.version).not.toBeNull());
-    invoke.mockResolvedValueOnce({ state: "verified", version: "2.0.0", install_enabled: false });
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "2.0.0",
+      install_enabled: false,
+    });
     await act(() => result.current.prepareSignedUpdate());
     expect(invoke).toHaveBeenCalledWith("updater_prepare");
-    expect(result.current.signedState).toContain("Signature verified for 2.0.0");
+    expect(result.current.signedState).toContain(
+      "Signature verified for 2.0.0",
+    );
     expect(result.current.canInstall).toBe(false);
     await act(() => result.current.cancelSignedUpdate());
     expect(invoke).toHaveBeenCalledWith("updater_cancel");
     expect(result.current.signedState).toContain("Cancelled");
     expect(check).not.toHaveBeenCalled();
     expect(relaunch).not.toHaveBeenCalled();
+  });
+  it("commits only the prepared native candidate, once, and blocks competing operations", async () => {
+    desktop();
+    const { result } = renderHook(useUpdater, { wrapper });
+    await waitFor(() => expect(result.current.version).not.toBeNull());
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "2.0.0",
+      install_enabled: true,
+      candidate_id: 42,
+    });
+    await act(() => result.current.prepareSignedUpdate());
+    expect(result.current.canInstall).toBe(true);
+    let finish!: () => void;
+    invoke.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    let pending!: Promise<void>;
+    act(() => {
+      pending = result.current.downloadAndInstall();
+    });
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("updater_install_confirmed", {
+        confirmed: true,
+        candidateId: 42,
+      }),
+    );
+    const calls = invoke.mock.calls.length;
+    await act(async () => {
+      await result.current.downloadAndInstall();
+      await result.current.cancelSignedUpdate();
+      await result.current.prepareSignedUpdate();
+    });
+    expect(invoke).toHaveBeenCalledTimes(calls);
+    expect(result.current.signedBusy).toBe(true);
+    await act(async () => {
+      finish();
+      await pending;
+    });
+    expect(result.current.canInstall).toBe(false);
+    expect(result.current.signedBusy).toBe(false);
+    expect(relaunch).not.toHaveBeenCalled();
+  });
+  it("does not allow a stale confirmation to install a replacement candidate", async () => {
+    desktop();
+    const { result } = renderHook(useUpdater, { wrapper });
+    await waitFor(() => expect(result.current.version).not.toBeNull());
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "2.0.0",
+      install_enabled: true,
+      candidate_id: 1,
+    });
+    await act(() => result.current.prepareSignedUpdate());
+    const oldConfirmation = result.current.downloadAndInstall;
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "3.0.0",
+      install_enabled: true,
+      candidate_id: 2,
+    });
+    await act(() => result.current.prepareSignedUpdate());
+    await act(() => oldConfirmation());
+    expect(
+      invoke.mock.calls.some(
+        ([command]) => command === "updater_install_confirmed",
+      ),
+    ).toBe(false);
+    expect(result.current.canInstall).toBe(true);
+  });
+  it("requires both native gates and a safe candidate identity, then consumes failed attempts", async () => {
+    desktop();
+    const { result } = renderHook(useUpdater, { wrapper });
+    await waitFor(() => expect(result.current.version).not.toBeNull());
+    for (const candidate of [
+      {
+        state: "verified",
+        version: "2",
+        install_enabled: false,
+        candidate_id: 1,
+      },
+      {
+        state: "up_to_date",
+        version: null,
+        install_enabled: true,
+        candidate_id: 2,
+      },
+      {
+        state: "verified",
+        version: "2",
+        install_enabled: true,
+        candidate_id: Number.MAX_SAFE_INTEGER + 1,
+      },
+      { state: "verified", version: "2", install_enabled: true },
+    ]) {
+      invoke.mockResolvedValueOnce(candidate);
+      await act(() => result.current.prepareSignedUpdate());
+      expect(result.current.canInstall).toBe(false);
+      await act(() => result.current.downloadAndInstall());
+    }
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "2.0.0",
+      install_enabled: true,
+      candidate_id: 5,
+    });
+    await act(() => result.current.prepareSignedUpdate());
+    invoke.mockRejectedValueOnce(new Error("checkpoint_failed"));
+    await act(() => result.current.downloadAndInstall());
+    expect(result.current.canInstall).toBe(false);
+    expect(result.current.signedState).toContain("recovery");
+    const calls = invoke.mock.calls.length;
+    await act(() => result.current.downloadAndInstall());
+    expect(invoke).toHaveBeenCalledTimes(calls);
+  });
+  it("native availability refusal wins over a prepared candidate", async () => {
+    desktop();
+    invoke.mockResolvedValueOnce({
+      available: false,
+      version: "1.0.0",
+      channel: "stable",
+      reason: "gated",
+    });
+    const { result } = renderHook(useUpdater, { wrapper });
+    await waitFor(() => expect(result.current.version).not.toBeNull());
+    invoke.mockResolvedValueOnce({
+      state: "verified",
+      version: "2.0.0",
+      install_enabled: true,
+      candidate_id: 1,
+    });
+    await act(() => result.current.prepareSignedUpdate());
+    await act(() => result.current.downloadAndInstall());
+    expect(result.current.canInstall).toBe(false);
+    expect(
+      invoke.mock.calls.some(
+        ([command]) => command === "updater_install_confirmed",
+      ),
+    ).toBe(false);
   });
   it("does not fetch or use native plugins in browser mode", async () => {
     const fetch = vi.fn();
@@ -66,14 +214,12 @@ describe("shared signed updater controller", () => {
   });
   it("checks newer GitHub releases but never trusts metadata to install", async () => {
     desktop();
-    const fetch = vi
-      .fn()
-      .mockResolvedValue({
-        ok: true,
-        json: async () => [
-          { tag_name: "v1.0.0-rc.10", draft: false, prerelease: true },
-        ],
-      });
+    const fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [
+        { tag_name: "v1.0.0-rc.10", draft: false, prerelease: true },
+      ],
+    });
     vi.stubGlobal("fetch", fetch);
     const { result } = renderHook(useUpdater, { wrapper });
     await waitFor(() => expect(result.current.version).toBe("1.0.0-rc.9"));

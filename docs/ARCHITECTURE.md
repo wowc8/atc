@@ -2,6 +2,21 @@
 
 > System architecture reference — single source of truth for ATC's structure.
 
+## Signed updater confirmation caller (installation still gated)
+
+The shared updater controller retains native verified candidate identity/version
+and passes that exact ID to registered `updater_install_confirmed` only after
+explicit confirmation. Both native availability and per-candidate install
+permission are required; public GitHub metadata never authorizes installation.
+Preparation/discard invalidates old confirmations and commit consumes frontend
+custody before IPC, serializing prepare/cancel/install without replacing native
+lifecycle authority. Settings needs no unrelated release-discovery result; the
+banner must match its displayed release to the candidate. The native acceptance
+flag and availability remain false. Real signed installed-app acceptance, shell
+replacement/version refresh and independent review remain unfinished; no frontend
+plugin install/relaunch, auto-retry or auto-resume is introduced. See
+[signed updater](signed-updater.md) for the remaining production gates.
+
 ## Current Settings activation integration (local, pending independent acceptance)
 
 The staged Settings wizard now reviews an artifact/mapping-bound activation plan,
