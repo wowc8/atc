@@ -175,6 +175,16 @@ pub(crate) async fn updater_install_confirmed(
     if !SIGNED_FIXTURE_ACCEPTED || !cfg!(target_os = "macos") {
         return Err("signed_fixture_acceptance_required".into());
     }
+    commit_prepared(app, candidate_id).await
+}
+
+/// Shared native transaction. Admission belongs to the caller: shipping IPC
+/// above always checks install_gate first. The separate Cargo test executable
+/// supplies its own disposable-root authority; no acceptance IPC ships.
+pub(crate) async fn commit_prepared(
+    app: tauri::AppHandle,
+    candidate_id: u64,
+) -> Result<(), String> {
     let verified = {
         let candidates = app.state::<Candidates>();
         let mut slot = candidates.0.try_lock().map_err(|_| "updater_busy")?;

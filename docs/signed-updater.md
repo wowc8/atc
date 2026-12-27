@@ -60,9 +60,74 @@ ownership, without private signing-key access or a webview override.
 This is an additional production-invoked acceptance gate, not shell replacement
 completion. Deep/strict validity alone does not establish Developer-ID identity or
 notarization. Shell relaunch/ownership transfer, refreshed webview/native version,
-crash-safe cross-shell continuation and installed signed-payload acceptance remain
-unfinished. The fixture test uses a disposable **ad-hoc** signed bundle, not the
+crash-safe cross-shell continuation are implemented behind the unchanged guard;
+actual installed signed-payload acceptance remains pending. The fixture test uses a disposable **ad-hoc** signed bundle, not the
 updater key or a release. Both existing enablement flags remain false.
+
+## Separate disposable acceptance executable
+
+`cargo test --manifest-path src-tauri/Cargo.toml --locked --test
+signed_update_acceptance -- --self-test` builds an explicit, nonshipping Cargo
+integration executable. Ordinary Cargo/Tauri app builds do not link its commands,
+root authority or fault injection. It includes the real desktop startup,
+continuation and awaited Quit implementation, and invokes the same
+`commit_prepared` transaction used AFTER the production command's false guard.
+Neither a runtime environment flag nor a frontend argument enables shipping
+installation. Normal shipping IPC still refuses before candidate consumption,
+journal, fence or shutdown.
+
+The target creates a private native-owned `/private/tmp/atc-signed-acceptance-*`
+root only with explicit disposable consent. Both shells validate the exact
+contained install/home roots, private ownership/modes and the controller's held
+reservation. The normal backend/private channel and transferred canonical home
+lease remain the sole runtime authority. An occupied selected ephemeral port is a
+refusal; the driver never signals another process. The new shell receives real
+continuation descriptors and actual frontend readiness; injected script does not
+supply the frontend acknowledgement. Probe rejection for rollback is confined to
+the test executable, after genuine signed installation, without altering the
+production verifier or transaction.
+
+`scripts/packaged_update_fixture.py build` accepts a preserved donor bundle,
+frontend dist, dedicated Cargo cache, Developer-ID signing identity and a staged
+HTTPS manifest URL. It uses `TAURI_CONFIG` overlays to compile two genuinely
+separate stable versions (defaults `0.1.1` -> `0.1.2`), copies each executable into
+its own bundle, binds the plist version, signs locally and verifies exact embedded
+context/plist equality. It preserves the pinned public key and
+`requireSignedVersion:true`. The candidate archive is then ready for the existing
+authorized signing owner to sign with its exact app-version and stage alongside a
+manifest on trusted HTTPS. No key provisioning, private-key handling, uploads or
+public feed promotion occur in this controller. A locally signed fixture is not
+notarization or final release acceptance.
+
+Use `build --help` and `run --help` for explicit required artifact/provenance paths.
+`run` requires the exact candidate archive, two Developer-ID artifacts with their
+provenance, matching embedded HTTPS endpoint, and
+`--consent-disposable-signed-update`. HTTPS redirects cannot downgrade to HTTP;
+manifest version, local archive bytes and downloaded bytes must agree. Before
+executing even a describe command, the controller rejects normal shipping images
+by checking for the separate target's entrypoints. The real updater still checks
+and verifies the staged manifest/payload and re-verifies during install.
+
+Success is observed in the NEW shell: new compiled version, generation 2, changed
+backend generation/PID, matching instance, live private readiness, exact accepted
+continuation/lease identity, old-shell exit, retained data and zero sessions/helper
+runs. The controller samples lease exclusion before allowing commit, awaits normal
+exact-PID native Quit, checks owned-path processes/listener/private tmux sockets,
+and separately cold-launches and quits the installed image. `run --rollback`
+injects test-only installed-probe rejection and requires restored baseline bytes,
+old-shell generation 3 readiness and ordinary cold restart. No old-webview
+`installed` IPC completion is required. Evidence and roots remain retained on
+uncertainty; no forced cleanup counts as success.
+
+The old guard-rewriting/HTTP harness has been replaced and must not be recovered
+as acceptance evidence. Target/controller unit checks and two compiled-version
+probes are lower-level evidence only. Actual staged signed-app success and rollback
+must be run and independently reviewed. Invalid/missing/wrong-key/wrong-version
+signatures, cancellation, active/unknown work and the complete crash/timeout/I/O
+matrix remain separate actual-app gates. Empty disabled-agent fixtures do not
+prove populated-runtime pause persistence, portable restore, ordinary production
+UI consent or final notarized downloaded-release acceptance. Both production
+availability and install guards stay false until those prerequisites are met.
 
 ## Candidate build path
 
@@ -140,9 +205,9 @@ to prerelease or bypass signed-fixture acceptance to make a candidate discoverab
 ## Remaining activation and acceptance gates
 
 This is real release/config/feed plumbing, **not a working one-click updater**.
-Keep installation unavailable until the maintenance owner integrates authoritative
-admission/drain, complete owned process/DB shutdown, exclusive home lease,
-checkpoint/rollback and paused generation-bound readiness. A generic healthy
+Keep installation unavailable until independent installed acceptance proves the
+integrated authoritative admission/drain, complete owned process/DB shutdown,
+exclusive home lease, checkpoint/rollback and paused generation-bound readiness. A generic healthy
 listener or frontend session count is not enough. Restore must retain persistent
 REVIEW MODE and must not resume transplanted runtime identities.
 

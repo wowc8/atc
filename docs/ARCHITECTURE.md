@@ -55,6 +55,18 @@ Both existing enablement guards remain false: compile and disposable protocol/
 backend tests do not establish signed installed-app or GUI acceptance. See
  decisions 051 and 052.
 
+The explicit Cargo `signed_update_acceptance` integration executable now reuses
+that same verified-candidate transaction, desktop command handler, startup,
+continuation and awaited Quit. Its root validation, consent, fault injection and
+additional commands compile only in the test target. The shipping command still
+runs its unchanged false guard before calling the shared transaction; no runtime
+switch enables installation. The replacement packaged controller requires two
+genuine embedded versions and HTTPS-staged exact signed bytes, observes NEW-shell
+readiness/old-shell exit, and retains uncertainty. This is acceptance infrastructure,
+not actual signed install, portable restore, production UI or release acceptance.
+See [decision 053](design_logs/053-nonshipping-signed-update-acceptance.md) and
+[signed updater](signed-updater.md) for the remaining gates.
+
 ## Current Settings activation integration (local, pending independent acceptance)
 
 The staged Settings wizard now reviews an artifact/mapping-bound activation plan,

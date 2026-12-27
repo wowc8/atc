@@ -5,7 +5,7 @@ fn main() {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     #[cfg(unix)]
     if let Some(result) = atc_lib::shell_continuation::accept(&arguments, || {
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let context: tauri::Context<tauri::Wry> = atc_lib::embedded_context();
         context.package_info().version.to_string()
     }) {
         match result {
@@ -16,7 +16,7 @@ fn main() {
     }
     #[cfg(unix)]
     if let Some(result) = atc_lib::update_shell_stage::dispatch(&arguments, || {
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let context: tauri::Context<tauri::Wry> = atc_lib::embedded_context();
         context.package_info().version.to_string()
     }) {
         // Reserved staging never falls through to ordinary HOME/backend startup.
@@ -25,7 +25,7 @@ fn main() {
     if let Some(response) = atc_lib::update_shell_probe::response(&arguments, || {
         // The release workflow overrides Tauri's version without rewriting Cargo.toml.
         // Read the NEW image's embedded context, never the old process or disk plist.
-        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        let context: tauri::Context<tauri::Wry> = atc_lib::embedded_context();
         context.package_info().version.to_string()
     }) {
         use std::io::Write;

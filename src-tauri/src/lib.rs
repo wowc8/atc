@@ -287,36 +287,54 @@ pub fn run_continuation(session: shell_continuation::Session) {
     run_with_continuation(Some(session))
 }
 
+/// Construct the embedded package context once per image. Repeated macOS macro
+/// expansions emit duplicate Info.plist symbols when building executable targets.
+pub fn embedded_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 fn run_with_continuation(session: Option<shell_continuation::Session>) {
+    let app = desktop_builder(session)
+        .build(embedded_context())
+        .expect("error while building tauri application");
+    run_desktop(app);
+}
+
+fn desktop_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        backend_startup_error,
+        backend_public_port,
+        shell_desktop::update_shell_ui_ready,
+        updater_availability,
+        signed_update::updater_prepare,
+        signed_update::updater_cancel,
+        signed_update::updater_install_confirmed,
+        maintenance_confirmed,
+        recovery_transaction_status,
+        recovery_activate_confirmed,
+        recovery_source_rollback_confirmed,
+        fresh_recovery_commands::recovery_fresh_store_configure_confirmed,
+        fresh_recovery_commands::recovery_fresh_prepare_confirmed,
+        fresh_recovery_commands::recovery_fresh_launch_confirmed,
+        recovery_review_open,
+        recovery_generation_materialize,
+        recovery_review_close
+    ]
+}
+
+// Also reused by the nonshipping Cargo integration target. All startup and
+// awaited Quit behavior stays shared with the ordinary desktop.
+fn desktop_builder(session: Option<shell_continuation::Session>) -> tauri::Builder<tauri::Wry> {
     let continuation = shell_desktop::DesktopContinuation::new(session);
     let mut backend_state = BackendState::default();
     if let Some(port) = continuation.public_port() {
         backend_state.public_port = native_adapter::backend_endpoint::Selection(Ok(port));
     }
-    let app =
-        tauri::Builder::default()
+    tauri::Builder::default()
             .manage(backend_state)
             .manage(continuation)
             .manage(signed_update::Candidates::default())
-            .invoke_handler(tauri::generate_handler![
-                backend_startup_error,
-                backend_public_port,
-                shell_desktop::update_shell_ui_ready,
-                updater_availability,
-                signed_update::updater_prepare,
-                signed_update::updater_cancel,
-                signed_update::updater_install_confirmed,
-                maintenance_confirmed,
-                recovery_transaction_status,
-                recovery_activate_confirmed,
-                recovery_source_rollback_confirmed,
-                fresh_recovery_commands::recovery_fresh_store_configure_confirmed,
-                fresh_recovery_commands::recovery_fresh_prepare_confirmed,
-                fresh_recovery_commands::recovery_fresh_launch_confirmed,
-                recovery_review_open,
-                recovery_generation_materialize,
-                recovery_review_close
-            ])
+            .invoke_handler(desktop_handler())
             .on_menu_event(|handle, event| {
                 if event.id().as_ref() == "atc-awaited-quit" {
                     // Route menu and Cmd-Q through the preventable ExitRequested path.
@@ -585,8 +603,9 @@ fn run_with_continuation(session: Option<shell_continuation::Session>) {
                 }
                 Ok(())
             })
-            .build(tauri::generate_context!())
-            .expect("error while building tauri application");
+}
+
+fn run_desktop(app: tauri::App<tauri::Wry>) {
     app.run(|handle, event| {
         if let tauri::RunEvent::ExitRequested { api, .. } = event {
             use std::sync::atomic::Ordering;

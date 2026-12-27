@@ -1,289 +1,662 @@
 #!/usr/bin/env python3
-"""Opt-in disposable Wry/registered-IPC acceptance variant; never production enablement.
+"""Explicit nonshipping signed-update acceptance; never rewrites production source.
 
-Generated source only is modified. Requires explicit prior artifact, provenance,
-existing authorized signer custody, and private/reusable unoccupied Cargo cache.
+Build two embedded versions with `build`, have the authorized artifact owner sign
+and stage the candidate on trusted HTTPS, then use `run`. No public feed needed.
+A successful fixture is NOT production updater or portable restore acceptance.
 """
+
 from __future__ import annotations
+
 import argparse
+import fcntl
 import hashlib
-import http.server
 import json
 import os
-from pathlib import Path
+import plistlib
+import re
+import select
 import shutil
 import socket
-import stat
+import sqlite3
 import subprocess
 import tarfile
-import tempfile
 import threading
 import time
+import urllib.parse
 import urllib.request
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from uuid import NAMESPACE_URL, uuid5
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '9.0.0'
+CONSENT = "--consent-disposable-signed-update"
+TARGET = "signed_update_acceptance"
+SAFE_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-def snapshot(root):
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in sorted(root.rglob('*')) if p.is_file()}
 
-def run(args, **kw):
+def snapshot(root: Path) -> dict[str, str]:
+    return {
+        str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in sorted(root.rglob("*"))
+        if p.is_file()
+    }
+
+
+def command(args: Sequence[str | Path], **kw: Any) -> subprocess.CompletedProcess[Any]:
     return subprocess.run([str(a) for a in args], check=True, **kw)
 
-def replace(path, old, new):
-    text = path.read_text()
-    assert text.count(old) == 1, (path, old)
-    path.write_text(text.replace(old, new))
 
-def main():
-    p = argparse.ArgumentParser()
-    p.add_argument('--frontend-dist', type=Path)
-    p.add_argument('--app', type=Path, required=True)
-    p.add_argument('--provenance', type=Path, required=True)
-    p.add_argument('--target', type=Path, required=True)
-    p.add_argument('--output', type=Path, required=True)
-    p.add_argument('--custody', type=Path, required=True)
-    p.add_argument('--config', type=Path, required=True)
-    p.add_argument('--run', action='store_true')
-    p.add_argument('--rollback', action='store_true', help='Inject candidate generation-2 startup refusal in generated acceptance source only')
-    a = p.parse_args()
-    # Cross-checkout acceptance serialization; a bind probe alone is not a lock.
-    import fcntl
-    exclusive = open('/private/tmp/atc-packaged-update-8420.acceptance.lock', 'a')
-    fcntl.flock(exclusive.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    a.output.mkdir(parents=True, exist_ok=True)
-    assert snapshot(a.app) == json.loads(a.provenance.read_text()), 'prior artifact mismatch'
-    production = ROOT / 'src-tauri/src/signed_update.rs'
-    production_before = production.read_bytes()
-    assert b'const SIGNED_FIXTURE_ACCEPTED: bool = false;' in production_before
-    for name, mode in [('', 0o700), ('updater.key', 0o600), ('password', 0o600), ('updater.key.pub', 0o600)]:
-        f = a.custody / name
-        assert not f.is_symlink() and f.stat().st_uid == os.getuid()
-        assert stat.S_IMODE(f.stat().st_mode) == mode
-    # Refuse a competing backend; never stop another owner.
+def https_url(value: str) -> str:
+    u = urllib.parse.urlsplit(value)
+    if u.scheme != "https" or not u.hostname or u.username or u.password or u.fragment:
+        raise ValueError("credential-free HTTPS URL required")
+    return value
+
+
+class HTTPSRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str
+    ) -> urllib.request.Request | None:
+        https_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def fetch(url: str, limit: int) -> bytes:
+    opener = urllib.request.build_opener(HTTPSRedirect())
+    with opener.open(https_url(url), timeout=60) as response:
+        https_url(response.url)
+        data = response.read(limit + 1)
+    if not isinstance(data, bytes):
+        raise ValueError("invalid HTTPS response body")
+    if len(data) > limit:
+        raise ValueError("staged artifact exceeds acceptance size bound")
+    return data
+
+
+def stable_version(value: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", value):
+        raise ValueError("acceptance fixture requires a stable SemVer")
+    return tuple(map(int, value.split(".")))
+
+
+def validate_versions(baseline: str, candidate: str) -> None:
+    if not (stable_version(candidate) > stable_version(baseline) >= (0, 1, 0)):
+        raise ValueError("candidate must be genuinely newer than stable baseline >=0.1.0")
+
+
+def image_info(app: Path) -> tuple[Path, str, str]:
+    app = app.resolve(strict=True)
+    with (app / "Contents/Info.plist").open("rb") as f:
+        plist = plistlib.load(f)
+    name = plist["CFBundleExecutable"]
+    if Path(name).name != name or name in (".", ".."):
+        raise ValueError("invalid bundle executable")
+    exe = app / "Contents/MacOS" / name
+    if exe.is_symlink():
+        raise ValueError("bundle executable must be a regular owned image")
+    # A normal shipping image ignores unknown CLI arguments and would launch.
+    # Prove the nonshipping entrypoint exists BEFORE executing any supplied image.
+    data = exe.read_bytes()
+    if not all(
+        marker in data
+        for marker in (
+            b"--atc-acceptance-describe",
+            b"--initialize-owned-fixture",
+            b"acceptance_install",
+        )
+    ):
+        raise ValueError("nonshipping acceptance executable required; no image launched")
+    info = json.loads(
+        command(
+            [exe, "--atc-acceptance-describe"],
+            capture_output=True,
+            text=True,
+            env={"PATH": SAFE_PATH},
+            timeout=20,
+        ).stdout
+    )
+    if (
+        info.get("nonshipping_acceptance") is not True
+        or info["version"] != plist["CFBundleShortVersionString"]
+    ):
+        raise ValueError("nonshipping target and plist version must agree")
+    pinned = json.loads((ROOT / "src-tauri/tauri.conf.json").read_text())["plugins"]["updater"]
+    updater = info["updater"]
+    if (
+        updater.get("pubkey") != pinned["pubkey"]
+        or updater.get("requireSignedVersion") is not True
+        or updater.get("dangerousInsecureTransportProtocol", False)
+    ):
+        raise ValueError("pinned signature and secure transport configuration required")
+    if len(updater["endpoints"]) != 1:
+        raise ValueError("one exact fixture HTTPS endpoint required")
+    https_url(updater["endpoints"][0])
+    return exe, info["version"], updater["endpoints"][0]
+
+
+def verify_codesign(app: Path) -> None:
+    command(["/usr/bin/codesign", "--verify", "--deep", "--strict", app], capture_output=True)
+    detail = command(
+        ["/usr/bin/codesign", "--display", "--verbose=4", app], capture_output=True, text=True
+    )
+    if "Authority=Developer ID Application:" not in detail.stderr or "runtime" not in detail.stderr:
+        raise ValueError(
+            "Developer-ID hardened-runtime artifacts required; ad-hoc is only a unit gate"
+        )
+
+
+def build(a: argparse.Namespace) -> None:
+    """Config overlays only: no generated-source guard/TLS substitutions."""
+    https_url(a.manifest_url)
+    validate_versions(a.baseline_version, a.candidate_version)
+    a.output.mkdir(parents=True, exist_ok=False)
+    a.target.mkdir(parents=True, exist_ok=True)
+    # The caller dedicates this cache; lock serializes this controller's builds.
+    with (a.target / "acceptance-build.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        production_before = snapshot(ROOT / "src-tauri/src")
+        donor_before = snapshot(a.donor_app)
+        for label, version in [
+            ("baseline", a.baseline_version),
+            ("candidate", a.candidate_version),
+        ]:
+            overlay = {
+                "version": version,
+                "build": {"frontendDist": str(a.frontend_dist.resolve(strict=True))},
+                "bundle": {"active": False, "externalBin": []},
+                "plugins": {"updater": {"endpoints": [a.manifest_url]}},
+            }
+            env = {
+                k: v
+                for k, v in os.environ.items()
+                if not k.startswith(("TAURI_SIGNING_", "TAURI_PRIVATE_"))
+            }
+            env["TAURI_CONFIG"] = json.dumps(overlay)
+            with (a.output / f"{label}-build.stderr.log").open("w") as err:
+                result = command(
+                    [
+                        "cargo",
+                        "test",
+                        "--manifest-path",
+                        ROOT / "src-tauri/Cargo.toml",
+                        "--locked",
+                        "--test",
+                        TARGET,
+                        "--no-run",
+                        "--message-format=json",
+                        "--target-dir",
+                        a.target,
+                    ],
+                    env=env,
+                    stdout=subprocess.PIPE,
+                    stderr=err,
+                    text=True,
+                    timeout=600,
+                )
+            (a.output / f"{label}-build.jsonl").write_text(result.stdout)
+            artifacts = [
+                r["executable"]
+                for line in result.stdout.splitlines()
+                if (r := json.loads(line)).get("reason") == "compiler-artifact"
+                and r["target"]["name"] == TARGET
+                and r.get("executable")
+            ]
+            if len(artifacts) != 1:
+                raise ValueError("exact acceptance executable not produced")
+            app = a.output / label / "ATC.app"
+            shutil.copytree(a.donor_app, app)
+            with (app / "Contents/Info.plist").open("rb") as f:
+                plist = plistlib.load(f)
+            exe = app / "Contents/MacOS" / plist["CFBundleExecutable"]
+            shutil.copy2(artifacts[0], exe)
+            plist.update(CFBundleShortVersionString=version, CFBundleVersion=version)
+            with (app / "Contents/Info.plist").open("wb") as f:
+                plistlib.dump(plist, f)
+            command(
+                [
+                    "/usr/bin/codesign",
+                    "--force",
+                    "--deep",
+                    "--options",
+                    "runtime",
+                    "--entitlements",
+                    ROOT / "src-tauri/entitlements.plist",
+                    "--sign",
+                    a.signing_identity,
+                    app,
+                ],
+                capture_output=True,
+                timeout=120,
+            )
+            verify_codesign(app)
+            if image_info(app)[1] != version:
+                raise ValueError("compiled native version override failed")
+            (a.output / f"{label}-provenance.json").write_text(json.dumps(snapshot(app), indent=2))
+        archive = a.output / "candidate.tar.gz"
+        with tarfile.open(archive, "w:gz") as t:
+            t.add(a.output / "candidate/ATC.app", arcname="ATC.app")
+        assert snapshot(ROOT / "src-tauri/src") == production_before
+        assert snapshot(a.donor_app) == donor_before
+    (a.output / "build-result.json").write_text(
+        json.dumps(
+            {
+                "complete": False,
+                "versions_built": True,
+                "baseline_version": a.baseline_version,
+                "candidate_version": a.candidate_version,
+                "archive": str(archive),
+                "manifest_url": a.manifest_url,
+                "source_head": subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+                ).strip(),
+                "source_native_hashes": production_before,
+                "donor_hashes": donor_before,
+                "next": (
+                    "authorized owner signs exact candidate.tar.gz with candidate app-version "
+                    "and stages HTTPS manifest/payload; then run"
+                ),
+            },
+            indent=2,
+        )
+    )
+
+
+def records(root: Path) -> list[dict[str, Any]]:
+    p = root / "receipts.jsonl"
+    if not p.exists():
+        return []
+    # A concurrent append may leave only the final line incomplete.
+    return [
+        json.loads(line) for line in p.read_text().splitlines(keepends=True) if line.endswith("\n")
+    ]
+
+
+def wait_record(
+    root: Path, predicate: Callable[[dict[str, Any]], bool], timeout: float = 100, start: int = 0
+) -> dict[str, Any]:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        rows = records(root)[start:]
+        for row in rows:
+            if predicate(row):
+                return row
+        if any(r["stage"] in ("error", "install_error") for r in rows):
+            raise RuntimeError("fixture refused; inspect retained receipts")
+        time.sleep(0.2)
+    raise TimeoutError("acceptance receipt timeout; retained fixture is not cleaned by signals")
+
+
+def quit_pid(pid: int) -> None:
+    # Exact PID, never a process-name-wide keyboard event or a signal. This uses
+    # the ordinary native awaited Quit menu path shared with production.
+    command(
+        [
+            "/usr/bin/osascript",
+            "-e",
+            (
+                'tell application "System Events" to tell '
+                f"(first application process whose unix id is {int(pid)}) "
+                'to click menu item "Quit ATC" of menu 1 of menu bar item "ATC" of menu bar 1'
+            ),
+        ],
+        capture_output=True,
+        timeout=15,
+    )
+
+
+def quit_and_wait(pid: int) -> None:
+    # Capture this exact process lifetime before sending its menu action.
+    queue = select.kqueue()
+    try:
+        queue.control(
+            [
+                select.kevent(
+                    int(pid),
+                    filter=select.KQ_FILTER_PROC,
+                    flags=select.KQ_EV_ADD | select.KQ_EV_ONESHOT,
+                    fflags=select.KQ_NOTE_EXIT,
+                )
+            ],
+            0,
+        )
+        quit_pid(pid)
+        if not queue.control(None, 1, 35):
+            raise TimeoutError("normal Quit did not exit exact shell lifetime")
+    finally:
+        queue.close()
+
+
+def tmux_servers(root: Path) -> list[str]:
+    live = []
+    for path in (root / "tmux").rglob("*"):
+        if path.is_socket():
+            result = subprocess.run(
+                ["/opt/homebrew/bin/tmux", "-S", str(path), "list-sessions"],
+                capture_output=True,
+                env={"PATH": SAFE_PATH},
+                timeout=5,
+            )
+            if result.returncode == 0:
+                live.append(str(path))
+    return live
+
+
+class LeaseSampler:
+    def __init__(self, root: Path) -> None:
+        self.root, self.stop = root, threading.Event()
+        self.samples, self.gaps = 0, 0
+        self.errors: list[str] = []
+        self.thread = threading.Thread(target=self.sample, daemon=True)
+
+    def sample(self) -> None:
+        while not self.stop.is_set():
+            try:
+                self.samples += 1
+                self.gaps += int(lease_available(self.root))
+            except (OSError, ValueError) as error:
+                self.errors.append(type(error).__name__)
+            self.stop.wait(0.005)
+
+    def finish(self) -> dict[str, Any]:
+        self.stop.set()
+        self.thread.join(timeout=2)
+        if self.thread.is_alive() or not self.samples or self.gaps or self.errors:
+            raise AssertionError("home lease observation gap or uncertainty")
+        return {"samples": self.samples, "observed_gaps": self.gaps, "errors": self.errors}
+
+
+def process_rows(root: Path) -> list[str]:
+    result = command(["/bin/ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True)
+    return [line.strip() for line in result.stdout.splitlines() if str(root) in line]
+
+
+def listener(port: int) -> bool:
     with socket.socket() as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(('127.0.0.1', 8420))
-    work = Path(tempfile.mkdtemp(prefix='atc-pu-', dir='/private/tmp')).resolve()
-    result = {'production_gate': False, 'work': str(work), 'source_head': subprocess.check_output(['git','rev-parse','HEAD'], cwd=ROOT, text=True).strip(), 'prior_app': str(a.app), 'prior_manifest_verified': True, 'complete': False}
-    (a.output / 'result.json').write_text(json.dumps(result, indent=2))
-    source = work / 'source'
-    source.mkdir()
-    # Copy only native sources; no edits or mutable cache links to the author checkout.
-    shutil.copytree(ROOT / 'src-tauri', source / 'src-tauri', ignore=shutil.ignore_patterns('target', 'binaries'))
-    cfgpath = source / 'src-tauri/tauri.conf.json'
-    cfg = json.loads(cfgpath.read_text())
-    assert cfg['plugins']['updater']['pubkey'].strip() == (a.custody / 'updater.key.pub').read_text().strip()
-    dist = a.frontend_dist or a.app.parents[5] / 'frontend/dist'
-    assert dist.is_dir(), dist
-    cfg['build']['frontendDist'] = str(dist)
-    cfg['bundle']['externalBin'] = []
-    cfg['bundle']['active'] = False
-    cfg['plugins']['updater']['dangerousInsecureTransportProtocol'] = True
-    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), lambda *args, **kw: http.server.SimpleHTTPRequestHandler(*args, directory=str(work), **kw))
-    url = f'http://127.0.0.1:{server.server_port}'
-    cfg['plugins']['updater']['endpoints'] = [url + '/feed.json']
-    cfgpath.write_text(json.dumps(cfg, indent=2))
-    su = source / 'src-tauri/src/signed_update.rs'
-    # The false production constant remains present even in generated source.
-    replace(su, 'SIGNED_FIXTURE_ACCEPTED && cfg!', 'true && cfg!')
-    text = su.read_text().replace('!SIGNED_FIXTURE_ACCEPTED || !cfg!', 'false || !cfg!')
-    text = text.replace('update.download_url.scheme() != "https"', 'update.download_url.scheme() != "http" || update.download_url.host_str() != Some("127.0.0.1")')
-    text = text.replace('.https_only(true)', '.https_only(false)')
-    text = text.replace('.map_err(|_| "updater_configuration_invalid")?', '.map_err(|e| { eprintln!("fixture updater builder: {e}"); "updater_configuration_invalid" })?')
-    text = text.replace('.map_err(|_| "signed_install_failed")', '.map_err(|_| "signed_install_failed").inspect(|_| { if let Ok(home) = std::env::var("ATC_HOME") { let _ = std::fs::write(std::path::Path::new(&home).join(".atc/fixture-signed-installed"), b"verified installer returned success"); } })')
-    su.write_text(text)
-    lib = source / 'src-tauri/src/lib.rs'
-    replace(lib, 'pub fn run() {', '''pub fn run() {''')
-    # Actual Wry page invokes existing registered commands, not direct Rust calls.
-    js = r'''if (!window.__ATC_ACCEPTANCE_STARTED__) { window.__ATC_ACCEPTANCE_STARTED__ = true; setTimeout(async () => {
-      const invoke = window.__TAURI_INTERNALS__.invoke;
-      const record = async (stage, value) => invoke('acceptance_record', {stage, value: JSON.stringify(value)});
-      try {
-        await record('startup_error', await invoke('backend_startup_error'));
-        let baseline = null;
-        for (let n = 0; n < 60; n++) {
-          try { baseline = await invoke('acceptance_baseline'); break; }
-          catch(e) { if(n === 59) throw e; await new Promise(r => setTimeout(r, 500)); }
-        }
-        await record('baseline_ready', baseline);
-        if (window.__ATC_RESTART_ONLY__) { await record('restart_ready', baseline); return; }
-        const prepared = await invoke('updater_prepare'); await record('prepared', prepared);
-        try { await invoke('updater_install_confirmed', {confirmed:false,candidateId:prepared.candidate_id}); throw Error('unconfirmed accepted'); }
-        catch(e) { if(String(e)!=='maintenance_confirmation_required') throw e; await record('confirmation_rejected', String(e)); }
-        try { await invoke('updater_install_confirmed', {confirmed:true,candidateId:prepared.candidate_id+1}); throw Error('stale accepted'); }
-        catch(e) { if(String(e)!=='updater_candidate_changed') throw e; await record('stale_rejected',String(e)); }
-        try { await invoke('updater_install_confirmed', {confirmed:true,candidateId:prepared.candidate_id}); await record('installed',true); }
-        catch(e) { await record('install_error',String(e)); }
-      } catch(e) { await record('error',String(e)); }
-    }, 8000); }'''
-    replace(lib, 'pub fn run() {', '''pub fn run() {''')
-    replace(lib, '                backend_startup_error,', '                acceptance_record,\n                acceptance_baseline,\n                backend_startup_error,')
-    adapter_source = source / 'src-tauri/src/native_adapter.rs'
-    replace(adapter_source, '        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,', '''        if let Ok(home) = std::env::var("ATC_HOME") {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&home).join("owned-operations.txt")) { let _ = writeln!(f, "{operation}"); }
-        }
-        let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,''')
-    with adapter_source.open('a') as f:
-        f.write('''\nimpl NativeAdapter {\n pub fn acceptance_private_ready(&mut self) -> Result<(), &'static str> {\n   self.owned_request("identity").map(|_| ())\n }\n}\n''')
-    with lib.open('a') as f:
-        f.write('''\n#[tauri::command]\nasync fn acceptance_baseline(app: tauri::AppHandle) -> Result<serde_json::Value, String> {\n let health = reqwest::Client::new().get("http://127.0.0.1:8420/api/health").send().await.map_err(|_| "fixture_health_unready")?.error_for_status().map_err(|_| "fixture_health_failed")?.text().await.map_err(|_| "fixture_health_body")?;\n let state = app.state::<BackendState>();\n let mut owner = state.maintenance.lock().map_err(|_| "fixture_owner_busy")?;\n let adapter = owner.as_mut().ok_or("fixture_owner_missing")?;\n adapter.acceptance_private_ready()?;\n Ok(serde_json::json!({"health": health, "private_channel_ready": true, "generation": adapter.current_generation().0}))\n}\n''')
-    replace(lib, '            .setup(|app| {', '            .on_page_load(|window, _| { if std::env::var_os("ATC_FIXTURE_RESTART").is_some() { let _ = window.eval("window.__ATC_RESTART_ONLY__ = true;"); } let _ = window.eval(' + json.dumps(js) + '); })\n            .setup(|app| {')
-    # Capture the first actual native refusal synchronously, not a guessed timeout.
-    replace(lib, '                    Err(reason) => {\n                        *state.error.lock().unwrap() =', '''                    Err(reason) => {
-                        if let Ok(home) = std::env::var("ATC_HOME") {
-                            use std::io::Write;
-                            if let Ok(mut f) = std::fs::OpenOptions::new().create_new(true).write(true).open(std::path::Path::new(&home).join("first-quit-refusal.txt")) {
-                                let _ = writeln!(f, "{reason}");
-                            }
-                        }
-                        *state.error.lock().unwrap() =''')
-    text = lib.read_text()
-    text += '''\n#[tauri::command]\nfn acceptance_record(app: tauri::AppHandle, stage: String, value: String) -> Result<(), String> {\n use std::io::Write;\n let generation = app.state::<BackendState>().maintenance.lock().ok().and_then(|owner| owner.as_ref().map(|adapter| adapter.current_generation().0));\n let home = std::env::var("ATC_HOME").map_err(|_| "fixture_home_missing")?;\n let mut f = std::fs::OpenOptions::new().create(true).append(true).open(std::path::Path::new(&home).join("ipc.jsonl")).map_err(|_| "fixture_record_failed")?;\n writeln!(f, "{}", serde_json::json!({"stage":stage,"value":value,"generation":generation})).map_err(|_| "fixture_record_failed".into())\n}\n'''
-    lib.write_text(text)
-    if a.rollback:
-        replace(source / 'src-tauri/src/normal_replacement.rs',
-                "    pub(super) fn start_normal(&mut self, generation: Generation) -> Result<(), &'static str> {",
-                "    pub(super) fn start_normal(&mut self, generation: Generation) -> Result<(), &'static str> {\n        if generation.0 == 2 { return Err(\"fixture_candidate_start_refused\"); }")
-    if not a.run:
-        result['prepared_only'] = True
-        (a.output / 'result.json').write_text(json.dumps(result, indent=2))
-        server.server_close()
-        return
-    with (a.output / 'build.log').open('w') as log:
-        run(['cargo','build','--locked','--manifest-path',source/'src-tauri/Cargo.toml','--target-dir',a.target], stdout=log, stderr=subprocess.STDOUT, timeout=240)
-    installed = work / 'installed/ATC.app'
-    shutil.copytree(a.app, installed)
-    shutil.copy2(a.target / 'debug/atc', installed / 'Contents/MacOS/atc')
-    run(['/usr/bin/codesign','--force','--deep','--sign','-',installed], capture_output=True)
-    baseline = snapshot(installed)
-    candidate = work / 'candidate/ATC.app'
-    shutil.copytree(installed, candidate)
-    (candidate / 'Contents/Resources/signed-fixture.txt').write_text('Real ATC packaged candidate fixture\n')
-    run(['/usr/bin/codesign','--force','--deep','--sign','-',candidate], capture_output=True)
-    candidate_snapshot = snapshot(candidate)
-    archive = work / 'candidate.tar.gz'
-    with tarfile.open(archive,'w:gz') as t:
-        t.add(candidate, arcname='ATC.app')
-    env = {k:v for k,v in os.environ.items() if not k.startswith(('TAURI_SIGNING_', 'TAURI_PRIVATE_'))}
-    env['TAURI_SIGNING_PRIVATE_KEY_PATH'] = str(a.custody/'updater.key')
-    env['TAURI_SIGNING_PRIVATE_KEY_PASSWORD'] = (a.custody/'password').read_text()
-    signed = subprocess.run([str(a.custody/'tooling/node_modules/.bin/tauri'),'signer','sign','--app-version',VERSION,str(archive)], env=env, capture_output=True, timeout=90)
-    del env['TAURI_SIGNING_PRIVATE_KEY_PASSWORD']
-    assert signed.returncode == 0, 'authorized signer failed; output suppressed'
-    feed = {'version':VERSION,'platforms':{'darwin-aarch64':{'url':url+'/candidate.tar.gz','signature':Path(str(archive)+'.sig').read_text().strip()}}}
-    (work/'feed.json').write_text(json.dumps(feed))
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    home = work/'home'
-    home.mkdir()
-    shutil.copy2(a.config, home/'config.local.yaml')
-    # Checkpoint config must exist at the authoritative production path.
-    (home/'config.yaml').write_text('{}\n')
-    (home/'retained-byte-sentinel').write_bytes(bytes(range(256)) * 4)
-    retained = {name: (home/name).read_bytes() for name in ('config.local.yaml', 'config.yaml', 'retained-byte-sentinel')}
-    tmux = work/'tmux'
-    tmux.mkdir()
-    with (a.output/'native.log').open('w') as log:
-        app = subprocess.Popen([str(installed/'Contents/MacOS/atc')], cwd='/', env={'HOME':str(home),'ATC_HOME':str(home),'TMUX_TMPDIR':str(tmux),'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin'}, stdout=log, stderr=subprocess.STDOUT)
-        result['pid'] = app.pid
-        try:
-            for _ in range(180):
-                receipt = home/'ipc.jsonl'
-                records = [json.loads(x) for x in receipt.read_text().splitlines()] if receipt.exists() else []
-                if any(x['stage'] in ('installed','install_error','error') for x in records):
-                    break
-                if app.poll() is not None:
-                    raise RuntimeError('app exited before IPC receipt')
-                time.sleep(.5)
-            else:
-                raise RuntimeError('registered IPC receipt timeout')
-            result['ipc'] = records
-            result['candidate_files_match'] = snapshot(installed) == candidate_snapshot
-            run(['/usr/bin/codesign','--verify','--deep','--strict',installed],capture_output=True)
-            result['codesign'] = True
-            try:
-                result['health'] = json.load(urllib.request.urlopen('http://127.0.0.1:8420/api/health',timeout=3))
-            except OSError:
-                result['health'] = None
-        finally:
-            # Normal native Quit only; no success via signal or shutdown endpoint.
-            quit_result = subprocess.run(['/usr/bin/osascript','-e',f'tell application "System Events" to tell process "atc" to set frontmost to true','-e','tell application "System Events" to keystroke "q" using command down'], capture_output=True)
-            result['quit_event_rc'] = quit_result.returncode
-            try:
-                result['native_exit'] = app.wait(timeout=35)
-            except subprocess.TimeoutExpired:
-                result['native_exit'] = None
-            result['normal_restart_ready'] = False
-            if result['native_exit'] == 0 and not (home/'.atc/maintenance-intent.json').exists():
-                restart_env = {'HOME':str(home),'ATC_HOME':str(home),'TMUX_TMPDIR':str(tmux),'PATH':'/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin','ATC_FIXTURE_RESTART':'1'}
-                restarted = subprocess.Popen([str(installed/'Contents/MacOS/atc')], cwd='/', env=restart_env, stdout=log, stderr=subprocess.STDOUT)
-                for _ in range(80):
-                    restart_records = [json.loads(x) for x in (home/'ipc.jsonl').read_text().splitlines()]
-                    if any(x['stage']=='restart_ready' for x in restart_records):
-                        result['normal_restart_ready'] = True
-                        break
-                    if restarted.poll() is not None:
-                        break
-                    time.sleep(.5)
-                subprocess.run(['/usr/bin/osascript','-e', 'tell application "System Events" to tell process "atc" to set frontmost to true','-e','tell application "System Events" to keystroke "q" using command down'], capture_output=True)
-                try:
-                    result['restart_quit_exit'] = restarted.wait(timeout=35)
-                except subprocess.TimeoutExpired:
-                    result['restart_quit_exit'] = None
-            refusal = home/'first-quit-refusal.txt'
-            result['first_quit_refusal'] = refusal.read_text().strip() if refusal.exists() else None
-            result['retained_home_bytes_match'] = all((home/name).read_bytes() == data for name, data in retained.items())
-            result['journal_remaining'] = (home/'.atc/maintenance-intent.json').exists()
-            processes = subprocess.check_output(['/bin/ps', '-axo', 'pid=,command='], text=True)
-            result['owned_processes_remaining'] = [line.strip() for line in processes.splitlines() if str(work) in line]
-            with socket.socket() as probe:
-                result['backend_listener_remaining'] = probe.connect_ex(('127.0.0.1', 8420)) == 0
-            import fcntl
-            lease_path = work / '.atc-backend-home.lock'
-            result['home_lease_released'] = False
-            if lease_path.exists():
-                with lease_path.open('a') as lease:
-                    try:
-                        fcntl.flock(lease.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                        result['home_lease_released'] = True
-                        fcntl.flock(lease.fileno(), fcntl.LOCK_UN)
-                    except BlockingIOError:
-                        pass
-            else:
-                result['home_lease_released'] = True
-            server.shutdown()
-            server.server_close()
-            assert production.read_bytes() == production_before
-            assert snapshot(a.app) == json.loads(a.provenance.read_text())
-            result['production_source_unchanged'] = True
-            result['prior_artifact_unchanged'] = True
-            result['complete'] = bool(result.get('candidate_files_match') and result.get('health') and result.get('native_exit') == 0 and any(x['stage']=='installed' for x in result.get('ipc',[])))
-            if a.rollback:
-                result['original_files_restored'] = snapshot(installed) == baseline
-                result['rollback_injection'] = 'generated acceptance source refuses candidate generation 2 before spawning; real frozen backend rollback startup'
-                result['signed_install_returned_success'] = (home/'.atc/fixture-signed-installed').is_file()
-                result['complete'] = bool(result['original_files_restored'] and result['signed_install_returned_success'] and result.get('health') and result.get('native_exit') == 0 and any(x['stage']=='install_error' and x['generation']==3 for x in result.get('ipc', [])))
-            expected_generation = 3 if a.rollback else 2
-            terminal = next((x for x in result.get('ipc', []) if x['stage'] in ('installed', 'install_error')), {})
-            result['selected_generation_verified'] = terminal.get('generation') == expected_generation
-            result['complete'] = bool(result['complete'] and result['selected_generation_verified']
-                                      and result['normal_restart_ready']
-                                      and result.get('restart_quit_exit') == 0
-                                      and result['retained_home_bytes_match']
-                                      and not result['journal_remaining']
-                                      and not result['owned_processes_remaining']
-                                      and not result['backend_listener_remaining']
-                                      and result['home_lease_released']
-                                      and any(x['stage'] == 'baseline_ready' for x in result.get('ipc', [])))
-            if result['complete']:
-                shutil.rmtree(work)
-                result['temporary_root_removed'] = not work.exists()
-                result['complete'] = result['temporary_root_removed']
-            (a.output/'result.json').write_text(json.dumps(result,indent=2))
-    assert result['complete'], 'acceptance incomplete; inspect result.json'
+        return s.connect_ex(("127.0.0.1", port)) == 0
 
-if __name__ == '__main__':
+
+def lease_available(root: Path) -> bool:
+    p = root / ".atc-backend-home.lock"
+    if not p.is_file():
+        raise ValueError("canonical home lease evidence missing")
+    with p.open("r+") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        fcntl.flock(f, fcntl.LOCK_UN)
+        return True
+
+
+def run_fixture(a: argparse.Namespace) -> None:
+    for app in (a.baseline_app, a.candidate_app):
+        verify_codesign(app)
+    baseline_exe, baseline_version, baseline_feed = image_info(a.baseline_app)
+    candidate_exe, candidate_version, candidate_feed = image_info(a.candidate_app)
+    if (
+        baseline_feed != a.manifest_url
+        or candidate_feed != a.manifest_url
+        or baseline_exe.name != candidate_exe.name
+    ):
+        raise ValueError("both images must embed this exact fixture manifest and executable name")
+    validate_versions(baseline_version, candidate_version)
+    production_before = snapshot(ROOT / "src-tauri/src")
+    inputs_before = [
+        (a.baseline_app, snapshot(a.baseline_app)),
+        (a.candidate_app, snapshot(a.candidate_app)),
+    ]
+    for app, provenance in [
+        (a.baseline_app, a.baseline_provenance),
+        (a.candidate_app, a.candidate_provenance),
+    ]:
+        if snapshot(app) != json.loads(provenance.read_text()):
+            raise ValueError("artifact provenance mismatch")
+    manifest = json.loads(fetch(a.manifest_url, 1024 * 1024))
+    if manifest["version"] != candidate_version:
+        raise ValueError("manifest must match genuine candidate embedded version")
+    platform = manifest["platforms"][a.platform]
+    if not platform.get("signature", "").strip():
+        raise ValueError("signed candidate required")
+    if (
+        hashlib.sha256(fetch(platform["url"], 128 * 1024 * 1024)).digest()
+        != hashlib.sha256(a.candidate_archive.read_bytes()).digest()
+    ):
+        raise ValueError("HTTPS bytes must equal exact authorized local signed archive")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    init: list[str | Path] = [baseline_exe, "--initialize-owned-fixture", str(port), CONSENT]
+    if a.rollback:
+        init.append("--reject-installed-probe")
+    root = Path(command(init, capture_output=True, text=True, timeout=20).stdout.strip())
+    if root.parent != Path("/private/tmp") or not root.name.startswith("atc-signed-acceptance-"):
+        raise ValueError("native-owned root required")
+    a.output.mkdir(parents=True, exist_ok=False)
+    result: dict[str, Any] = {
+        "complete": False,
+        "root": str(root),
+        "port": port,
+        "baseline_version": baseline_version,
+        "candidate_version": candidate_version,
+        "rollback_injection": "test-only installed image probe rejection" if a.rollback else None,
+    }
+
+    def save() -> None:
+        (a.output / "result.json").write_text(json.dumps(result, indent=2))
+
+    save()
+    with (root / "driver.lock").open("x+") as lock, (a.output / "native.log").open("w") as log:
+        os.chmod(root / "driver.lock", 0o600)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        installed = root / "installed/ATC.app"
+        shutil.copytree(a.baseline_app, installed)
+        exe = installed / "Contents/MacOS" / baseline_exe.name
+        home = root / "home"
+        safe_config = {
+            "tower": {"enabled": False, "auto_start": False},
+            "qa_loop": {"enabled": False},
+            "heartbeat": {"enabled": False},
+            "backup": {"auto_backup_enabled": False},
+            "token_tracker": {"codex_enabled": False},
+            "database": {"path": "atc.db"},
+        }
+        (home / "config.yaml").write_text(json.dumps(safe_config))
+        (home / "retained-byte-sentinel").write_bytes(bytes(range(256)) * 4)
+        retained = {n: (home / n).read_bytes() for n in ("config.yaml", "retained-byte-sentinel")}
+        env = {
+            "PATH": SAFE_PATH,
+            "HOME": str(home),
+            "ATC_HOME": str(home),
+            "ATC_SERVER_PORT": str(port),
+            "TMUX_TMPDIR": str(root / "tmux"),
+        }
+        old = subprocess.Popen(
+            [str(exe), CONSENT], cwd="/", env=env, stdout=log, stderr=subprocess.STDOUT
+        )
+        result["old_pid"] = old.pid
+        save()
+        sampler = None
+        try:
+            baseline = wait_record(root, lambda r: r["stage"] == "ready" and r["pid"] == old.pid)
+            result["baseline"] = baseline
+            assert baseline["version"] == baseline_version
+            assert baseline["value"]["generation"] == 1
+            assert baseline["value"]["identity"]["instance_id"] == str(
+                uuid5(NAMESPACE_URL, home.as_uri())
+            )
+            assert baseline["value"]["backend_pid"] is not None
+            sampler = LeaseSampler(root)
+            sampler.thread.start()
+            lease = (root / ".atc-backend-home.lock").stat()
+            (root / "controller-ready").write_text("controller sampling lease before commit\n")
+            os.chmod(root / "controller-ready", 0o600)
+            if a.rollback:
+                terminal = wait_record(root, lambda r: r["stage"] == "install_error")
+                status = terminal["value"]["status"]
+                assert (
+                    status["generation"] == 3
+                    and terminal["value"]["reason"] == "installed_bundle_check_failed"
+                )
+                assert snapshot(installed) == snapshot(a.baseline_app)
+                current_pid = old.pid
+            else:
+                terminal = wait_record(
+                    root,
+                    lambda r: (
+                        r["stage"] == "ready"
+                        and r["pid"] != old.pid
+                        and r["version"] == candidate_version
+                    ),
+                )
+                status = terminal["value"]
+                assert old.wait(timeout=10) == 0
+                assert status["generation"] == 2 and status["pending"] is False
+                assert (
+                    status["identity"]["instance_id"]
+                    == baseline["value"]["identity"]["instance_id"]
+                )
+                assert (
+                    status["identity"]["generation"] != baseline["value"]["identity"]["generation"]
+                )
+                assert status["backend_pid"] != baseline["value"]["backend_pid"]
+                assert snapshot(installed) == snapshot(a.candidate_app)
+                ready = json.loads((home / ".atc/installed-shell-2-accepted.json").read_text())
+                assert ready["agents_paused"] is True and ready["ui_ready"] is True
+                assert ready["identity"] == [
+                    status["identity"]["instance_id"],
+                    status["identity"]["generation"],
+                ]
+                current_pid = terminal["pid"]
+            result["terminal"] = terminal
+            result["lease_observation"] = sampler.finish()
+            sampler = None
+            final_lease = (root / ".atc-backend-home.lock").stat()
+            assert (lease.st_dev, lease.st_ino) == (final_lease.st_dev, final_lease.st_ino)
+            if not a.rollback:
+                c = ready["continuation"]
+                assert c["lease_device"] == lease.st_dev and c["lease_inode"] == lease.st_ino
+            assert not lease_available(root), "new/rollback shell must continuously own home"
+            assert all((home / n).read_bytes() == data for n, data in retained.items())
+            assert not (home / ".atc/maintenance-intent.json").exists()
+            with sqlite3.connect(f"file:{home / 'atc.db'}?mode=ro", uri=True) as db:
+                assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
+                assert db.execute("SELECT count(*) FROM provider_helper_runs").fetchone()[0] == 0
+            quit_and_wait(current_pid)
+            if a.rollback:
+                assert old.wait(timeout=5) == 0
+            end = time.monotonic() + 35
+            while process_rows(root) and time.monotonic() < end:
+                time.sleep(0.2)
+            assert (
+                not process_rows(root)
+                and not listener(port)
+                and lease_available(root)
+                and not tmux_servers(root)
+            )
+            if old.poll() is None:
+                assert old.wait(timeout=5) == 0
+            # Separate cold ordinary startup; no old webview receipt assumption.
+            restart_start = len(records(root))
+            restart = subprocess.Popen(
+                [str(exe), "--observe-disposable", CONSENT],
+                cwd="/",
+                env=env,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+            )
+            restarted = wait_record(
+                root,
+                lambda r: r["stage"] == "ready" and r["pid"] == restart.pid,
+                start=restart_start,
+            )
+            assert restarted["version"] == (baseline_version if a.rollback else candidate_version)
+            assert all((home / n).read_bytes() == data for n, data in retained.items())
+            quit_and_wait(restart.pid)
+            assert restart.wait(timeout=35) == 0
+            end = time.monotonic() + 10
+            while process_rows(root) and time.monotonic() < end:
+                time.sleep(0.2)
+            result.update(
+                receipts=records(root),
+                normal_restart=restarted,
+                owned_processes_remaining=process_rows(root),
+                listener_remaining=listener(port),
+                lease_released=lease_available(root),
+                tmux_servers_remaining=tmux_servers(root),
+            )
+            assert (
+                not result["owned_processes_remaining"]
+                and not result["listener_remaining"]
+                and result["lease_released"]
+                and not result["tmux_servers_remaining"]
+            )
+            for stage in ("production_guard_rejected", "confirmation_rejected", "stale_rejected"):
+                assert any(r["stage"] == stage for r in result["receipts"])
+            result["complete"] = True
+        finally:
+            # Uncertainty is retained for the owner; never kill an unowned PID or
+            # claim timeout cleanup. Normal exact-PID Quit is the only stop path.
+            if sampler is not None:
+                sampler.stop.set()
+                sampler.thread.join(timeout=2)
+                result["lease_observation_incomplete"] = {
+                    "samples": sampler.samples,
+                    "gaps": sampler.gaps,
+                    "errors": sampler.errors,
+                }
+            result["receipts"] = records(root)
+            result["old_exit"] = old.poll()
+            result["source_unchanged"] = snapshot(ROOT / "src-tauri/src") == production_before
+            result["input_artifacts_unchanged"] = all(
+                snapshot(app) == before for app, before in inputs_before
+            )
+            result["complete"] = bool(
+                result["complete"]
+                and result["source_unchanged"]
+                and result["input_artifacts_unchanged"]
+            )
+            save()
+    # Retain evidence/root even on success; no deletion while custody is uncertain.
+    assert result["complete"]
+
+
+def main() -> None:
+    if not __debug__:
+        raise RuntimeError("acceptance requires enabled assertions; do not run Python with -O")
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="action", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("--donor-app", type=Path, required=True)
+    b.add_argument("--frontend-dist", type=Path, required=True)
+    b.add_argument("--target", type=Path, required=True)
+    b.add_argument("--signing-identity", required=True)
+    b.add_argument("--baseline-version", default="0.1.1")
+    b.add_argument("--candidate-version", default="0.1.2")
+    r = sub.add_parser("run")
+    for arg in (
+        "baseline-app",
+        "candidate-app",
+        "baseline-provenance",
+        "candidate-provenance",
+        "candidate-archive",
+    ):
+        r.add_argument("--" + arg, type=Path, required=True)
+    r.add_argument("--platform", default="darwin-aarch64")
+    r.add_argument("--rollback", action="store_true")
+    r.add_argument("--consent-disposable-signed-update", action="store_true", required=True)
+    for parser in (b, r):
+        parser.add_argument("--manifest-url", type=https_url, required=True)
+        parser.add_argument("--output", type=Path, required=True)
+    a = p.parse_args()
+    if a.action == "build":
+        build(a)
+    else:
+        run_fixture(a)
+
+
+if __name__ == "__main__":
     main()
