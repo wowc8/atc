@@ -1,5 +1,8 @@
 //! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
+#[path = "restored_generation.rs"]
+mod restored_generation;
+
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
 use std::{
