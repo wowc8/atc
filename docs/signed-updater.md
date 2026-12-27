@@ -87,7 +87,18 @@ supply the frontend acknowledgement. Probe rejection for rollback is confined to
 the test executable, after genuine signed installation, without altering the
 production verifier or transaction.
 
-`scripts/packaged_update_fixture.py build` accepts a preserved donor bundle,
+`scripts/packaged_update_fixture.py build` and `run` currently **refuse before
+building, signing or executing an app**. The existing `build_sidecar.sh`,
+`build_app.sh` and release recipes do not retain a source-origin contract binding
+the donor's frozen backend and frontend inputs to the reviewed source. Neither a
+caller-supplied HEAD, Developer-ID signature nor a freshly generated bundle hash
+inventory establishes that origin. Old and unproven donors are therefore refused,
+even if their bytes match an inventory. Removing this gate requires a separately
+reviewed build-origin contract and retained evidence for backend, frontend and
+acceptance target inputs; current checkout/native hashes alone are insufficient.
+No exact-source signed acceptance can be claimed through this path meanwhile.
+
+The gated `build` implementation takes a preserved donor bundle,
 frontend dist, dedicated Cargo cache, Developer-ID signing identity and a staged
 HTTPS manifest URL. It uses `TAURI_CONFIG` overlays to compile two genuinely
 separate stable versions (defaults `0.1.1` -> `0.1.2`), copies each executable into
@@ -99,9 +110,10 @@ manifest on trusted HTTPS. No key provisioning, private-key handling, uploads or
 public feed promotion occur in this controller. A locally signed fixture is not
 notarization or final release acceptance.
 
-Use `build --help` and `run --help` for explicit required artifact/provenance paths.
-`run` requires the exact candidate archive, two Developer-ID artifacts with their
-provenance, matching embedded HTTPS endpoint, and
+Use `build --help` and `run --help` for artifact paths; the source-origin refusal
+applies to both commands regardless of supplied inventories. Beyond that pending
+prerequisite, `run` requires the exact candidate archive, two Developer-ID artifacts
+with their preservation inventories, matching embedded HTTPS endpoint, and
 `--consent-disposable-signed-update`. HTTPS redirects cannot downgrade to HTTP;
 manifest version, local archive bytes and downloaded bytes must agree. Before
 executing even a describe command, the controller rejects normal shipping images
@@ -113,7 +125,10 @@ backend generation/PID, matching instance, live private readiness, exact accepte
 continuation/lease identity, old-shell exit, retained data and zero sessions/helper
 runs. The controller samples lease exclusion before allowing commit, awaits normal
 exact-PID native Quit, checks owned-path processes/listener/private tmux sockets,
-and separately cold-launches and quits the installed image. `run --rollback`
+using Unix socket connections rather than session counts. A live empty server
+still blocks cleanup; only connection refusal establishes no listener on a retained
+socket. Permission errors, timeouts and other ambiguous inspections abort completion.
+It then separately cold-launches and quits the installed image. `run --rollback`
 injects test-only installed-probe rejection and requires restored baseline bytes,
 old-shell generation 3 readiness and ordinary cold restart. No old-webview
 `installed` IPC completion is required. Evidence and roots remain retained on

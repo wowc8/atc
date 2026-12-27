@@ -4,11 +4,14 @@
 Build two embedded versions with `build`, have the authorized artifact owner sign
 and stage the candidate on trusted HTTPS, then use `run`. No public feed needed.
 A successful fixture is NOT production updater or portable restore acceptance.
+Build/run currently refuse: donor backend/frontend source-origin evidence is not
+retained by the packaging recipes. Bundle hash inventories cannot replace it.
 """
 
 from __future__ import annotations
 
 import argparse
+import errno
 import fcntl
 import hashlib
 import json
@@ -19,6 +22,7 @@ import select
 import shutil
 import socket
 import sqlite3
+import stat
 import subprocess
 import tarfile
 import threading
@@ -30,7 +34,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterator, Sequence
 
 ROOT = Path(__file__).resolve().parents[1]
 CONSENT = "--consent-disposable-signed-update"
@@ -149,8 +153,23 @@ def verify_codesign(app: Path) -> None:
         )
 
 
+def require_donor_source_provenance() -> None:
+    """Refuse exact-source acceptance until packaging retains build origin.
+
+    The existing packaging recipes do not emit a retained sidecar/frontend
+    source-origin contract. A fresh inventory, caller-supplied HEAD or signature
+    cannot supply that missing evidence. Do not let either entrypoint mint an
+    acceptance artifact/receipt from an arbitrary preserved donor meanwhile.
+    """
+    raise ValueError(
+        "donor backend/frontend reviewed-source build provenance unavailable; "
+        "exact-source acceptance refused (hash inventories are preservation only)"
+    )
+
+
 def build(a: argparse.Namespace) -> None:
     """Config overlays only: no generated-source guard/TLS substitutions."""
+    require_donor_source_provenance()
     https_url(a.manifest_url)
     validate_versions(a.baseline_version, a.candidate_version)
     a.output.mkdir(parents=True, exist_ok=False)
@@ -330,17 +349,35 @@ def quit_and_wait(pid: int) -> None:
         queue.close()
 
 
+def tmux_socket_paths(directory: Path) -> Iterator[Path]:
+    # scandir/stat failures must propagate, unlike glob's best-effort traversal.
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            if entry.is_symlink():
+                raise ValueError("unexpected symlink in private tmux directory")
+            if entry.is_dir(follow_symlinks=False):
+                yield from tmux_socket_paths(Path(entry.path))
+            elif stat.S_ISSOCK(entry.stat(follow_symlinks=False).st_mode):
+                yield Path(entry.path)
+
+
 def tmux_servers(root: Path) -> list[str]:
+    """Observe server sockets, including servers kept alive without sessions.
+
+    Only kernel connection refusal proves a retained socket has no listener.
+    Session-list failures, timeouts and permission errors cannot prove closure.
+    Never send tmux commands that might start a server during cleanup inspection.
+    """
     live = []
-    for path in (root / "tmux").rglob("*"):
-        if path.is_socket():
-            result = subprocess.run(
-                ["/opt/homebrew/bin/tmux", "-S", str(path), "list-sessions"],
-                capture_output=True,
-                env={"PATH": SAFE_PATH},
-                timeout=5,
-            )
-            if result.returncode == 0:
+    for path in tmux_socket_paths(root / "tmux"):
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            probe.settimeout(5)
+            try:
+                probe.connect(str(path))
+            except OSError as error:
+                if error.errno != errno.ECONNREFUSED:
+                    raise RuntimeError(f"tmux socket inspection incomplete: {path}") from error
+            else:
                 live.append(str(path))
     return live
 
@@ -393,6 +430,7 @@ def lease_available(root: Path) -> bool:
 
 
 def run_fixture(a: argparse.Namespace) -> None:
+    require_donor_source_provenance()
     for app in (a.baseline_app, a.candidate_app):
         verify_codesign(app)
     baseline_exe, baseline_version, baseline_feed = image_info(a.baseline_app)

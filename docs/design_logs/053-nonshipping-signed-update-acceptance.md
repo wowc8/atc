@@ -20,13 +20,24 @@ code-signature/version/probe checks and the live continuation remain unchanged.
 Test-only installed-probe rejection exercises the real post-install rollback path.
 Actual frontend readiness is required; the driver does not inject its acknowledgement.
 
-The controller builds separate embedded stable versions with config-only overrides,
-requires Developer-ID bundles and matching provenance, and compares the exact
+The controller's build/run entrypoints are now gated: existing packaging does not
+retain source-origin evidence for the donor backend/frontend. Both refuse before
+build, signing or app execution until a separately reviewed build-origin contract
+exists. Hash inventories prove preservation only; current native hashes or a HEAD
+claim cannot establish donor origin. Previously built artifacts are not accepted
+through the old flat inventory files. This explicitly leaves exact-source
+acceptance unavailable rather than manufacturing provenance.
+
+The gated implementation builds separate embedded stable versions with config-only
+overrides, requires Developer-ID bundles and preservation inventories, and compares the exact
 local candidate archive with trusted HTTPS bytes. Existing authorized signing/staging
 remains with its owner; no private-key handling or public feed promotion is added.
 It observes the NEW shell's version/backend identity and old-shell exit, samples
 lease exclusion, retains data and checks ordinary Quit, cold restart and cleanup.
-It refuses shipping images before executing unknown CLI arguments.
+It refuses shipping images before executing unknown CLI arguments. Cleanup observes
+Unix socket liveness independently of tmux session count: an empty live server is
+still live, connection refusal establishes no listener, and inspection errors or
+timeouts retain incomplete acceptance.
 
 Unit/controller/version-probe results are prerequisites only. Independently inspect
 actual signed-app success and rollback, invalid/missing/wrong-key/wrong-version

@@ -1,8 +1,11 @@
 """Nonshipping acceptance admission, artifact isolation and receipt regressions."""
 
+import argparse
+import errno
 import importlib.util
 import json
 import plistlib
+import socket
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,6 +21,108 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    def test_unreadable_socket_directory_cannot_prove_cleanup(self) -> None:
+        with (
+            patch.object(fixture.os, "scandir", side_effect=PermissionError("denied")),
+            self.assertRaises(PermissionError),
+        ):
+            fixture.tmux_servers(Path("/fixture"))
+
+    def test_real_empty_unix_listener_blocks_cleanup_until_closed(self) -> None:
+        # Model exit-empty=off without launching tmux or a child: an empty server
+        # still listens on its Unix socket, irrespective of list-sessions status.
+        with tempfile.TemporaryDirectory(dir="/private/tmp", prefix="atc-socket-") as d:
+            root = Path(d)
+            (root / "tmux").mkdir()
+            path = root / "tmux/default"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(str(path))
+                server.listen(1)
+                self.assertEqual(fixture.tmux_servers(root), [str(path)])
+            self.assertEqual(fixture.tmux_servers(root), [])
+
+    def test_unproven_and_stale_donors_refused_before_build_or_execution(self) -> None:
+        # Neither an old HEAD nor a claim of this checkout's HEAD establishes
+        # where the preserved backend/frontend were built. Existing flat hash
+        # inventories are deliberately insufficient even when bytes match.
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            donor = root / "ATC.app"
+            donor.mkdir()
+            (donor / "atc-server").write_bytes(b"compatible but unproven backend")
+            for claimed_head in ("stale-reviewed-head", "current-reviewed-head", None):
+                inventory = root / "provenance.json"
+                inventory.write_text(
+                    json.dumps(
+                        {
+                            "source_head": claimed_head,
+                            "source_native_hashes": fixture.snapshot(
+                                fixture.ROOT / "src-tauri/src"
+                            ),
+                            "donor_hashes": fixture.snapshot(donor),
+                        }
+                    )
+                )
+                args = argparse.Namespace(
+                    donor_app=donor,
+                    baseline_app=donor,
+                    candidate_app=donor,
+                    baseline_provenance=inventory,
+                    candidate_provenance=inventory,
+                    output=root / "output",
+                )
+                for entrypoint in (fixture.build, fixture.run_fixture):
+                    with (
+                        self.subTest(head=claimed_head, entrypoint=entrypoint.__name__),
+                        patch.object(fixture, "command") as execute,
+                        patch.object(fixture, "verify_codesign") as verify,
+                        self.assertRaisesRegex(ValueError, "reviewed-source.*unavailable"),
+                    ):
+                        entrypoint(args)
+                    execute.assert_not_called()
+                    verify.assert_not_called()
+                    self.assertFalse(args.output.exists())
+
+    def test_failed_socket_inspection_is_incomplete(self) -> None:
+        with (
+            patch.object(fixture, "tmux_socket_paths", return_value=[Path("/fixture/tmux/socket")]),
+            patch.object(fixture.socket, "socket") as socket_factory,
+        ):
+            probe = socket_factory.return_value.__enter__.return_value
+            for error in (
+                PermissionError(errno.EACCES, "denied"),
+                TimeoutError(),
+                FileNotFoundError(errno.ENOENT, "raced"),
+            ):
+                probe.connect.side_effect = error
+                with (
+                    self.subTest(error=error),
+                    self.assertRaisesRegex(RuntimeError, "inspection incomplete"),
+                ):
+                    fixture.tmux_servers(Path("/fixture"))
+
+    def test_empty_live_server_remains_live_despite_failed_session_query(self) -> None:
+        with (
+            patch.object(fixture, "tmux_socket_paths", return_value=[Path("/fixture/tmux/socket")]),
+            patch.object(fixture.socket, "socket") as socket_factory,
+            patch.object(fixture.subprocess, "run") as session_query,
+        ):
+            session_query.return_value.returncode = 1  # no sessions, server still alive
+            probe = socket_factory.return_value.__enter__.return_value
+            probe.connect.return_value = None
+            self.assertEqual(fixture.tmux_servers(Path("/fixture")), ["/fixture/tmux/socket"])
+            socket_factory.assert_called_once_with(socket.AF_UNIX, socket.SOCK_STREAM)
+            session_query.assert_not_called()
+
+    def test_refused_socket_connection_positively_observes_no_listener(self) -> None:
+        with (
+            patch.object(fixture, "tmux_socket_paths", return_value=[Path("/fixture/tmux/socket")]),
+            patch.object(fixture.socket, "socket") as socket_factory,
+        ):
+            probe = socket_factory.return_value.__enter__.return_value
+            probe.connect.side_effect = ConnectionRefusedError(errno.ECONNREFUSED, "closed")
+            self.assertEqual(fixture.tmux_servers(Path("/fixture")), [])
+
     def test_staged_transport_rejects_http_credentials_and_downgrade(self) -> None:
         for url in (
             "http://127.0.0.1/feed",
