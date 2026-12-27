@@ -6,6 +6,11 @@ Restored-home activation preparation is an unfinished backend/native integration
 see [decision 028](design_logs/028-restored-home-activation-preparation.md). Its
 durable consent reservation deliberately blocks review/restart until the future
 native recovery transaction resolves it. It does not enable normal activation.
+A separate offline normal-generation database can now be materialized from exact
+prepared consent under two offline leases; see [decision 029](design_logs/029-restored-normal-generation.md).
+It persists disconnected/interrupted work without changing the staged rollback
+artifacts, but retains startup blockers and does not yet start or select a normal
+runtime. Native live-source custody, routing and ordinary UI acceptance remain open.
 
 ## Overview
 
