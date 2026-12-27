@@ -3,9 +3,13 @@
 import argparse
 import errno
 import importlib.util
+import io
 import json
 import plistlib
 import socket
+import subprocess
+import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -41,47 +45,170 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
                 self.assertEqual(fixture.tmux_servers(root), [str(path)])
             self.assertEqual(fixture.tmux_servers(root), [])
 
-    def test_unproven_and_stale_donors_refused_before_build_or_execution(self) -> None:
-        # Neither an old HEAD nor a claim of this checkout's HEAD establishes
-        # where the preserved backend/frontend were built. Existing flat hash
-        # inventories are deliberately insufficient even when bytes match.
+    def test_unproven_donor_refused_before_execution(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            donor = root / "ATC.app"
-            donor.mkdir()
-            (donor / "atc-server").write_bytes(b"compatible but unproven backend")
-            for claimed_head in ("stale-reviewed-head", "current-reviewed-head", None):
-                inventory = root / "provenance.json"
-                inventory.write_text(
-                    json.dumps(
-                        {
-                            "source_head": claimed_head,
-                            "source_native_hashes": fixture.snapshot(
-                                fixture.ROOT / "src-tauri/src"
-                            ),
-                            "donor_hashes": fixture.snapshot(donor),
-                        }
+            args = argparse.Namespace(build_root=root, reviewed_head="a" * 40)
+            with (
+                patch.object(fixture, "reviewed_source", return_value=b"not a receipt"),
+                patch.object(fixture, "command") as execute,
+                patch.object(fixture, "verify_codesign") as verify,
+                self.assertRaisesRegex(ValueError, "provenance unavailable"),
+            ):
+                fixture.run_fixture(args)
+            execute.assert_not_called()
+            verify.assert_not_called()
+
+    def test_stale_and_dirty_source_refused_before_build_effects(self) -> None:
+        head = "a" * 40
+        for current, dirty in (("b" * 40, b""), (head, b" M src/atc/app.py")):
+            with (
+                patch.object(fixture, "git_output", side_effect=[current.encode(), dirty]),
+                self.assertRaisesRegex(ValueError, "stale|dirty"),
+            ):
+                fixture.build(argparse.Namespace(reviewed_head=head))
+
+    @staticmethod
+    def source_archive() -> bytes:
+        output = io.BytesIO()
+        with tarfile.open(fileobj=output, mode="w") as tar:
+            for name, data in {
+                "src/atc/server_main.py": b"reviewed backend",
+                "frontend/src/main.ts": b"reviewed frontend",
+                "src-tauri/tests/signed_update_acceptance.rs": b"reviewed shell",
+                "scripts/build_sidecar.sh": b"reviewed recipe",
+            }.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return output.getvalue()
+
+    def simulated_build(self, root: Path, mutate_source: bool = False) -> argparse.Namespace:
+        args = argparse.Namespace(
+            reviewed_head="a" * 40,
+            output=root / "build",
+            manifest_url="https://stage.example.test/exact.json",
+            baseline_version="0.1.1",
+            candidate_version="0.1.2",
+            build_python=sys.executable,
+            signing_identity=None,
+        )
+
+        def tool(argv: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
+            command = list(map(str, argv))  # type: ignore[call-overload]
+            source = args.output / "source"
+            stdout = "tool output"
+            if command[0] == "bash":
+                binary = source / "src-tauri/binaries/atc-server-aarch64-apple-darwin"
+                binary.parent.mkdir(parents=True)
+                binary.write_bytes(b"fresh reviewed backend")
+            if command[:3] == ["npm", "run", "build"]:
+                dist = source / "frontend/dist"
+                dist.mkdir(parents=True)
+                (dist / "index.html").write_bytes(b"fresh reviewed frontend")
+            if command[0] == "cargo":
+                if mutate_source:
+                    (source / "src/atc/server_main.py").write_bytes(b"changed during build")
+                binary = source / "src-tauri/target/acceptance"
+                binary.parent.mkdir(parents=True, exist_ok=True)
+                binary.write_bytes(str(kwargs["env"]).encode())
+                stdout = json.dumps(
+                    {
+                        "reason": "compiler-artifact",
+                        "target": {"name": fixture.TARGET},
+                        "executable": str(binary),
+                    }
+                )
+            return subprocess.CompletedProcess(command, 0, stdout, "")
+
+        with patch.object(fixture, "command", side_effect=tool) as execute:
+            fixture.build(args)
+        self.assertFalse(any("codesign" in str(call) for call in execute.call_args_list))
+        self.assertEqual(execute.call_count, 7)
+        return args
+
+    def test_actual_controller_build_chain_and_retained_validation(self) -> None:
+        # Only external tool execution is simulated. Real extraction, retention,
+        # copy/assembly, command recording and validation all run on disk.
+        archive = self.source_archive()
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(fixture, "reviewed_source", return_value=archive),
+        ):
+            args = self.simulated_build(Path(d))
+            receipt = fixture.validate_build(args.output, args.reviewed_head)
+            self.assertTrue(receipt["origin_complete"])
+            self.assertFalse(receipt["signed"])
+            self.assertFalse(receipt["complete"])
+            self.assertNotEqual(receipt["apps"]["baseline"], receipt["apps"]["candidate"])
+            self.assertEqual(receipt["source_inputs"], fixture.archive_inputs(archive))
+            with (
+                patch.object(fixture, "verify_codesign") as verify,
+                patch.object(fixture, "command") as execute,
+                self.assertRaisesRegex(ValueError, "signed source-built"),
+            ):
+                fixture.run_fixture(
+                    argparse.Namespace(
+                        build_root=args.output,
+                        reviewed_head=args.reviewed_head,
+                        manifest_url=args.manifest_url,
                     )
                 )
-                args = argparse.Namespace(
-                    donor_app=donor,
-                    baseline_app=donor,
-                    candidate_app=donor,
-                    baseline_provenance=inventory,
-                    candidate_provenance=inventory,
-                    output=root / "output",
-                )
-                for entrypoint in (fixture.build, fixture.run_fixture):
-                    with (
-                        self.subTest(head=claimed_head, entrypoint=entrypoint.__name__),
-                        patch.object(fixture, "command") as execute,
-                        patch.object(fixture, "verify_codesign") as verify,
-                        self.assertRaisesRegex(ValueError, "reviewed-source.*unavailable"),
-                    ):
-                        entrypoint(args)
-                    execute.assert_not_called()
-                    verify.assert_not_called()
-                    self.assertFalse(args.output.exists())
+            verify.assert_not_called()
+            execute.assert_not_called()
+            extra = args.output / "source/src/atc/injected.py"
+            extra.write_bytes(b"unreviewed addition")
+            with self.assertRaisesRegex(ValueError, "source/step identity"):
+                fixture.validate_build(args.output, args.reviewed_head)
+            extra.unlink()
+            steps = receipt["steps"]
+            self.assertIn("build_sidecar.sh", str(steps[2]["argv"]))
+            self.assertEqual(steps[3]["argv"], ["npm", "ci", "--ignore-scripts"])
+            self.assertEqual(steps[4]["argv"], ["npm", "run", "build"])
+            self.assertIn("--locked", steps[5]["argv"])
+            for path in (
+                args.output / "source/src/atc/server_main.py",
+                args.output / "source/frontend/dist/index.html",
+                args.output / "origin/atc-server",
+                args.output / "baseline/ATC.app/Contents/MacOS/atc-server",
+                args.output / "logs/sidecar.stdout.log",
+                args.output / "steps.json",
+            ):
+                before = path.read_bytes()
+                path.write_bytes(b"stale or changed")
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    fixture.validate_build(args.output, args.reviewed_head)
+                path.write_bytes(before)
+            # Rewriting the claimed input inventory cannot change archived origin.
+            path = args.output / "build-result.json"
+            receipt["source_inputs"]["src/atc/server_main.py"] = "invented"
+            fixture.save_json(path, receipt)
+            with self.assertRaisesRegex(ValueError, "source/step identity"):
+                fixture.validate_build(args.output, args.reviewed_head)
+
+    def test_source_changed_during_build_never_issues_origin_receipt(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(fixture, "reviewed_source", return_value=self.source_archive()),
+        ):
+            root = Path(d)
+            with self.assertRaisesRegex(ValueError, "source changed during build"):
+                self.simulated_build(root, mutate_source=True)
+            self.assertFalse((root / "build/build-result.json").exists())
+
+    def test_failed_build_retains_invocation_but_no_origin_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with (
+                patch.object(
+                    fixture, "command", side_effect=subprocess.CalledProcessError(1, "tool")
+                ),
+                self.assertRaises(subprocess.CalledProcessError),
+            ):
+                fixture.build_step(root, [], "sidecar", ["bash", "recipe"], root, {})
+            steps = json.loads((root / "steps.json").read_text())
+            self.assertFalse(steps[0]["complete"])
+            self.assertFalse((root / "build-result.json").exists())
 
     def test_failed_socket_inspection_is_incomplete(self) -> None:
         with (

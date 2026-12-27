@@ -87,38 +87,73 @@ supply the frontend acknowledgement. Probe rejection for rollback is confined to
 the test executable, after genuine signed installation, without altering the
 production verifier or transaction.
 
-`scripts/packaged_update_fixture.py build` and `run` currently **refuse before
-building, signing or executing an app**. The existing `build_sidecar.sh`,
-`build_app.sh` and release recipes do not retain a source-origin contract binding
-the donor's frozen backend and frontend inputs to the reviewed source. Neither a
-caller-supplied HEAD, Developer-ID signature nor a freshly generated bundle hash
-inventory establishes that origin. Old and unproven donors are therefore refused,
-even if their bytes match an inventory. Removing this gate requires a separately
-reviewed build-origin contract and retained evidence for backend, frontend and
-acceptance target inputs; current checkout/native hashes alone are insufficient.
-No exact-source signed acceptance can be claimed through this path meanwhile.
+`scripts/packaged_update_fixture.py build` now creates its own disposable bundles;
+there is no external donor-app or frontend-dist input. It requires a full exact
+`--reviewed-head` matching current HEAD and refuses tracked dirty state. This
+argument identifies the intended reviewed input; it does not attest independent
+review approval. Retained `source.tar` comes from `git archive` of that commit, so
+untracked/ignored working files (including old build outputs) never enter it.
+The extracted source, recipes and dependency locks are retained with the build.
 
-The gated `build` implementation takes a preserved donor bundle,
-frontend dist, dedicated Cargo cache, Developer-ID signing identity and a staged
-HTTPS manifest URL. It uses `TAURI_CONFIG` overlays to compile two genuinely
-separate stable versions (defaults `0.1.1` -> `0.1.2`), copies each executable into
-its own bundle, binds the plist version, signs locally and verifies exact embedded
-context/plist equality. It preserves the pinned public key and
-`requireSignedVersion:true`. The candidate archive is then ready for the existing
-authorized signing owner to sign with its exact app-version and stage alongside a
-manifest on trusted HTTPS. No key provisioning, private-key handling, uploads or
-public feed promotion occur in this controller. A locally signed fixture is not
-notarization or final release acceptance.
+The controller invokes the existing `build_sidecar.sh`, `npm ci --ignore-scripts`
+and established `npm run build` recipe there, then compiles each separate
+`signed_update_acceptance` target with locked Cargo and config-only stable-version
+and HTTPS-endpoint overlays. It assembles each bundle from those fresh shell and
+sidecar outputs, never a preserved backend from another app. The frontend is
+embedded by the acceptance shell build. The pinned public key,
+`requireSignedVersion:true`, production guard source and transport policy remain
+unchanged. Defaults are `0.1.1` -> `0.1.2`.
 
-Use `build --help` and `run --help` for artifact paths; the source-origin refusal
-applies to both commands regardless of supplied inventories. Beyond that pending
-prerequisite, `run` requires the exact candidate archive, two Developer-ID artifacts
-with their preservation inventories, matching embedded HTTPS endpoint, and
-`--consent-disposable-signed-update`. HTTPS redirects cannot downgrade to HTTP;
-manifest version, local archive bytes and downloaded bytes must agree. Before
-executing even a describe command, the controller rejects normal shipping images
-by checking for the separate target's entrypoints. The real updater still checks
-and verifies the staged manifest/payload and re-verifies during install.
+Preparation is unsigned by default and never executes an app, even describe.
+Use the build interpreter that passes `scripts/check_sidecar_dependencies.py`:
+
+```sh
+python scripts/packaged_update_fixture.py build \
+  --reviewed-head <full-reviewed-commit> \
+  --build-python /private/tmp/atc-sol-package-venv/bin/python \
+  --manifest-url https://<authorized-trusted-host>/<exact-manifest> \
+  --output /private/tmp/atc-reviewed-unsigned
+python scripts/packaged_update_fixture.py validate \
+  --reviewed-head <full-reviewed-commit> \
+  --build-root /private/tmp/atc-reviewed-unsigned
+```
+
+After independent review and existing signing authorization, repeat `build` in a
+NEW private output directory with `--signing-identity '<authorized Developer ID
+Application identity>'`. This explicitly invokes codesign and verifies the
+Developer-ID hardened-runtime signatures. No updater private-key handling,
+uploads, public feed promotion or notarization is added. The authorized artifact
+owner must sign the exact candidate archive with its exact app-version and stage
+manifest/payload using trusted HTTPS. No signed build or launch is authorized by
+an unsigned preparation result.
+
+`steps.json` records each actual argv, cwd, sanitized environment and completion;
+failed steps retain their invocation and cannot issue a complete origin receipt.
+The receipt binds the exact archive, extracted source inputs, frontend output,
+retained shell/sidecar outputs, tool paths/identities/versions, installed Python
+package versions, invocation logs, final bundles and archive. Source consistency
+is checked after compilation and again by validation. Generated directories are
+excluded from source comparison; all other added or changed sources refuse.
+
+`validate` and `run` check this retained chain against the exact current commit
+before donor consumption, codesign verification, describe, network or launch.
+Stale HEADs, dirty tracked source, missing origin records, changed source/build
+logs/outputs, arbitrary donor paths and old flat inventories refuse. `run` also
+requires a signed build, exact candidate archive, matching embedded HTTPS endpoint,
+and `--consent-disposable-signed-update`. Use `run --help` for paths, including
+`--build-root`, baseline/candidate apps and inventories in that same retained root.
+HTTPS redirects cannot downgrade to HTTP; manifest version, local archive bytes
+and downloaded bytes must agree. Normal shipping images are rejected before
+executing unknown CLI arguments. The updater verifies staged metadata/payload
+and re-verifies during install.
+
+This is local build-custody evidence from the reviewed producer and its private
+owned output root, not a signed remote build attestation or hermetic/reproducible
+build claim. Toolchains, installed Python dependencies, Cargo/npm registries and
+the exclusive build owner remain trusted. Hashes preserve identities within that
+observed build chain; a caller-written inventory or HEAD alone proves no origin.
+Retain the entire build root and its logs. `origin_complete:true` means the build
+chain completed; `complete:false` still means actual installed acceptance pending.
 
 Success is observed in the NEW shell: new compiled version, generation 2, changed
 backend generation/PID, matching instance, live private readiness, exact accepted

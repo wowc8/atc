@@ -4,8 +4,8 @@
 Build two embedded versions with `build`, have the authorized artifact owner sign
 and stage the candidate on trusted HTTPS, then use `run`. No public feed needed.
 A successful fixture is NOT production updater or portable restore acceptance.
-Build/run currently refuse: donor backend/frontend source-origin evidence is not
-retained by the packaging recipes. Bundle hash inventories cannot replace it.
+Build retains exact reviewed Git inputs and invokes the existing sidecar/frontend
+recipes before compiling each acceptance shell. Unsigned by default; no app launch.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import argparse
 import errno
 import fcntl
 import hashlib
+import io
 import json
 import os
 import plistlib
@@ -24,6 +25,7 @@ import socket
 import sqlite3
 import stat
 import subprocess
+import sys
 import tarfile
 import threading
 import time
@@ -43,6 +45,8 @@ SAFE_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
 
 def snapshot(root: Path) -> dict[str, str]:
+    if any(p.is_symlink() for p in root.rglob("*")):
+        raise ValueError("symlink in retained inputs/artifacts refused")
     return {
         str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
         for p in sorted(root.rglob("*"))
@@ -153,89 +157,299 @@ def verify_codesign(app: Path) -> None:
         )
 
 
-def require_donor_source_provenance() -> None:
-    """Refuse exact-source acceptance until packaging retains build origin.
+def git_output(*args: str) -> bytes:
+    output = command(["git", *args], cwd=ROOT, capture_output=True).stdout
+    if not isinstance(output, bytes):
+        raise ValueError("invalid Git output")
+    return output
 
-    The existing packaging recipes do not emit a retained sidecar/frontend
-    source-origin contract. A fresh inventory, caller-supplied HEAD or signature
-    cannot supply that missing evidence. Do not let either entrypoint mint an
-    acceptance artifact/receipt from an arbitrary preserved donor meanwhile.
+
+def reviewed_source(head: str) -> bytes:
+    """Only committed, explicitly reviewed inputs; local dirt cannot enter builds."""
+    if (
+        not re.fullmatch(r"[0-9a-f]{40}", head)
+        or git_output("rev-parse", "HEAD").decode().strip() != head
+    ):
+        raise ValueError("exact current reviewed HEAD required; stale source refused")
+    if git_output("status", "--porcelain", "--untracked-files=no"):
+        raise ValueError("tracked checkout is dirty; commit and independently review first")
+    # Untracked/ignored working files are never copied. Git archive is the sole
+    # source, including recipes, locks, backend, frontend and integration target.
+    return git_output("archive", "--format=tar", head)
+
+
+def archive_inputs(archive: bytes) -> dict[str, str]:
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        result = {}
+        for member in tar.getmembers():
+            if member.isdir():
+                continue
+            if (
+                not member.isfile()
+                or Path(member.name).is_absolute()
+                or ".." in Path(member.name).parts
+            ):
+                raise ValueError("reviewed archive contains unsupported source entry")
+            stream = tar.extractfile(member)
+            if stream is None:
+                raise ValueError("source entry unavailable")
+            result[member.name] = hashlib.sha256(stream.read()).hexdigest()
+        return result
+
+
+def input_snapshot(source: Path) -> dict[str, str]:
+    excluded = {
+        "frontend/node_modules",
+        "frontend/dist",
+        "src-tauri/target",
+        "src-tauri/gen",
+        "src-tauri/binaries",
+        "build",
+    }
+    result = {}
+    for directory, dirs, files in os.walk(source, followlinks=False):
+        base = Path(directory)
+        if any(
+            (base / d).is_symlink()
+            for d in dirs
+            if str((base / d).relative_to(source)) not in excluded
+        ):
+            raise ValueError("source directory symlink refused")
+        dirs[:] = [
+            d
+            for d in dirs
+            if str((base / d).relative_to(source)) not in excluded and d != "__pycache__"
+        ]
+        for name in files:
+            path = base / name
+            if name.endswith((".pyc", ".tsbuildinfo")):
+                continue
+            if path.is_symlink():
+                raise ValueError("source symlink refused")
+            result[str(path.relative_to(source))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return result
+
+
+def save_json(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(value, indent=2) + "\n")
+
+
+def build_step(
+    root: Path,
+    steps: list[dict[str, Any]],
+    name: str,
+    args: Sequence[str | Path],
+    cwd: Path,
+    env: dict[str, str],
+) -> str:
+    """Persist the invocation BEFORE executing; failed builds cannot be complete."""
+    step = {
+        "name": name,
+        "argv": list(map(str, args)),
+        "cwd": str(cwd),
+        "env": env,
+        "complete": False,
+    }
+    steps.append(step)
+    save_json(root / "steps.json", steps)
+    with (root / f"{name}.stderr.log").open("w") as err:
+        result = command(
+            args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=err, text=True, timeout=900
+        )
+    (root / f"{name}.stdout.log").write_text(result.stdout)
+    step["complete"] = True
+    save_json(root / "steps.json", steps)
+    return str(result.stdout)
+
+
+def validate_build(root: Path, head: str) -> dict[str, Any]:
+    """Validate retained origin chain before codesign, describe or donor use.
+
+    This is a local build custody record, not a cryptographic build attestation.
+    Trust includes this reviewed controller, tools and exclusive writable build
+    root. A hash inventory on an externally supplied donor is never admitted.
     """
-    raise ValueError(
-        "donor backend/frontend reviewed-source build provenance unavailable; "
-        "exact-source acceptance refused (hash inventories are preservation only)"
-    )
+    archive = reviewed_source(head)
+    if root.is_symlink() or root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise ValueError("private owned build root required")
+    try:
+        receipt = json.loads((root / "build-result.json").read_text())
+        steps = json.loads((root / "steps.json").read_text())
+        if (
+            receipt["schema"] != 1
+            or receipt["source_head"] != head
+            or receipt["origin_complete"] is not True
+            or receipt["archive_sha256"] != hashlib.sha256(archive).hexdigest()
+            or (root / "source.tar").read_bytes() != archive
+            or receipt["source_inputs"] != archive_inputs(archive)
+            or input_snapshot(root / "source") != receipt["source_inputs"]
+            or snapshot(root / "source/frontend/dist") != receipt["frontend"]
+            or snapshot(root / "origin") != receipt["origin_artifacts"]
+            or hashlib.sha256((root / "candidate.tar.gz").read_bytes()).hexdigest()
+            != receipt["candidate_archive_sha256"]
+            or steps != receipt["steps"]
+            or not all(step["complete"] is True for step in steps)
+            or [step["name"] for step in steps if not step["name"].startswith("sign-")]
+            != [
+                "python-packages",
+                "tools",
+                "sidecar",
+                "frontend-deps",
+                "frontend",
+                "baseline-shell",
+                "candidate-shell",
+            ]
+        ):
+            raise ValueError("retained build source/step identity mismatch")
+        for label in ("baseline", "candidate"):
+            app = root / label / "ATC.app"
+            if not receipt["signed"]:
+                for origin, name in ((f"{label}-shell", "atc"), ("atc-server", "atc-server")):
+                    if (root / "origin" / origin).read_bytes() != (
+                        app / "Contents/MacOS" / name
+                    ).read_bytes():
+                        raise ValueError("assembled image differs from invoked build output")
+            if snapshot(app) != receipt["apps"][label]:
+                raise ValueError("built artifact identity mismatch")
+            if (
+                json.loads((root / f"{label}-provenance.json").read_text())
+                != receipt["apps"][label]
+            ):
+                raise ValueError("artifact inventory mismatch")
+        if snapshot(root / "logs") != receipt["logs"]:
+            raise ValueError("build invocation logs mismatch")
+    except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
+        raise ValueError("retained reviewed-source build provenance unavailable") from error
+    return dict(receipt)
 
 
 def build(a: argparse.Namespace) -> None:
-    """Config overlays only: no generated-source guard/TLS substitutions."""
-    require_donor_source_provenance()
+    """Build source-owned sidecar/frontend/shells; no arbitrary donor intake."""
+    archive = reviewed_source(a.reviewed_head)
     https_url(a.manifest_url)
     validate_versions(a.baseline_version, a.candidate_version)
-    a.output.mkdir(parents=True, exist_ok=False)
-    a.target.mkdir(parents=True, exist_ok=True)
-    # The caller dedicates this cache; lock serializes this controller's builds.
-    with (a.target / "acceptance-build.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        production_before = snapshot(ROOT / "src-tauri/src")
-        donor_before = snapshot(a.donor_app)
-        for label, version in [
-            ("baseline", a.baseline_version),
-            ("candidate", a.candidate_version),
-        ]:
-            overlay = {
-                "version": version,
-                "build": {"frontendDist": str(a.frontend_dist.resolve(strict=True))},
-                "bundle": {"active": False, "externalBin": []},
-                "plugins": {"updater": {"endpoints": [a.manifest_url]}},
-            }
-            env = {
-                k: v
-                for k, v in os.environ.items()
-                if not k.startswith(("TAURI_SIGNING_", "TAURI_PRIVATE_"))
-            }
-            env["TAURI_CONFIG"] = json.dumps(overlay)
-            with (a.output / f"{label}-build.stderr.log").open("w") as err:
-                result = command(
-                    [
-                        "cargo",
-                        "test",
-                        "--manifest-path",
-                        ROOT / "src-tauri/Cargo.toml",
-                        "--locked",
-                        "--test",
-                        TARGET,
-                        "--no-run",
-                        "--message-format=json",
-                        "--target-dir",
-                        a.target,
-                    ],
-                    env=env,
-                    stdout=subprocess.PIPE,
-                    stderr=err,
-                    text=True,
-                    timeout=600,
-                )
-            (a.output / f"{label}-build.jsonl").write_text(result.stdout)
-            artifacts = [
-                r["executable"]
-                for line in result.stdout.splitlines()
-                if (r := json.loads(line)).get("reason") == "compiler-artifact"
-                and r["target"]["name"] == TARGET
-                and r.get("executable")
-            ]
-            if len(artifacts) != 1:
-                raise ValueError("exact acceptance executable not produced")
-            app = a.output / label / "ATC.app"
-            shutil.copytree(a.donor_app, app)
-            with (app / "Contents/Info.plist").open("rb") as f:
-                plist = plistlib.load(f)
-            exe = app / "Contents/MacOS" / plist["CFBundleExecutable"]
-            shutil.copy2(artifacts[0], exe)
-            plist.update(CFBundleShortVersionString=version, CFBundleVersion=version)
-            with (app / "Contents/Info.plist").open("wb") as f:
-                plistlib.dump(plist, f)
-            command(
+    a.output = a.output.resolve()
+    a.output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    source = a.output / "source"
+    source.mkdir()
+    (a.output / "source.tar").write_bytes(archive)
+    with tarfile.open(a.output / "source.tar") as tar:
+        # Git archive has no filesystem inputs; reject links rather than follow.
+        if any(not (m.isfile() or m.isdir()) for m in tar.getmembers()):
+            raise ValueError("reviewed archive must contain only regular files/directories")
+        tar.extractall(source, filter="data")
+    before = archive_inputs(archive)
+    if input_snapshot(source) != before:
+        raise ValueError("archive inputs do not match extracted checkout")
+    (a.output / "origin").mkdir()
+    steps: list[dict[str, Any]] = []
+    # Do not inherit signing credentials, Python import overrides, Cargo flags or
+    # Tauri configuration. HOME is needed by established tool/cache discovery.
+    env = {
+        "PATH": os.environ.get("PATH", SAFE_PATH),
+        "HOME": os.environ["HOME"],
+        "ATC_BUILD_PYTHON": os.path.abspath(a.build_python),
+    }
+
+    def invoke(
+        name: str, args: Sequence[str | Path], cwd: Path = source, child: dict[str, str] = env
+    ) -> str:
+        return build_step(a.output, steps, name, args, cwd, child)
+
+    invoke("python-packages", [env["ATC_BUILD_PYTHON"], "-m", "pip", "freeze", "--all"])
+    tool_code = (
+        "import json, subprocess, sys, PyInstaller; "
+        "print(json.dumps({'python':sys.version, 'pyinstaller':PyInstaller.__version__, "
+        "'tools':{name:subprocess.check_output(args,text=True) for name,args in "
+        "[('rustc',['rustc','-vV']),('cargo',['cargo','-Vv']),"
+        "('node',['node','--version']),('npm',['npm','--version'])]}}))"
+    )
+    invoke("tools", [env["ATC_BUILD_PYTHON"], "-c", tool_code])
+    tool_inputs = {}
+    for name in ("bash", "cargo", "rustc", "node", "npm"):
+        selected = shutil.which(name, path=env["PATH"])
+        if not selected:
+            raise ValueError(f"required build tool unavailable: {name}")
+        tool_inputs[name] = {
+            "path": selected,
+            "sha256": hashlib.sha256(Path(selected).read_bytes()).hexdigest(),
+        }
+    tool_inputs["python"] = {
+        "path": env["ATC_BUILD_PYTHON"],
+        "sha256": hashlib.sha256(Path(env["ATC_BUILD_PYTHON"]).read_bytes()).hexdigest(),
+    }
+    save_json(a.output / "origin/tool-inputs.json", tool_inputs)
+    invoke("sidecar", ["bash", source / "scripts/build_sidecar.sh"])
+    sidecars = list((source / "src-tauri/binaries").glob("atc-server-*"))
+    if len(sidecars) != 1:
+        raise ValueError("exact fresh native sidecar required")
+    shutil.copy2(sidecars[0], a.output / "origin/atc-server")
+    invoke("frontend-deps", ["npm", "ci", "--ignore-scripts"], source / "frontend")
+    invoke("frontend", ["npm", "run", "build"], source / "frontend")
+    frontend = snapshot(source / "frontend/dist")
+    if not frontend or "index.html" not in frontend:
+        raise ValueError("fresh frontend build missing")
+    for label, version in [("baseline", a.baseline_version), ("candidate", a.candidate_version)]:
+        overlay = {
+            "version": version,
+            "build": {"frontendDist": str(source / "frontend/dist")},
+            "bundle": {"active": False, "externalBin": []},
+            "plugins": {"updater": {"endpoints": [a.manifest_url]}},
+        }
+        child = {**env, "TAURI_CONFIG": json.dumps(overlay)}
+        output = invoke(
+            f"{label}-shell",
+            [
+                "cargo",
+                "test",
+                "--manifest-path",
+                source / "src-tauri/Cargo.toml",
+                "--locked",
+                "--test",
+                TARGET,
+                "--no-run",
+                "--message-format=json",
+                "--target-dir",
+                source / "src-tauri/target",
+            ],
+            child=child,
+        )
+        artifacts = [
+            r["executable"]
+            for line in output.splitlines()
+            if (r := json.loads(line)).get("reason") == "compiler-artifact"
+            and r["target"]["name"] == TARGET
+            and r.get("executable")
+        ]
+        if len(artifacts) != 1:
+            raise ValueError("exact fresh acceptance executable required")
+        retained = a.output / f"origin/{label}-shell"
+        shutil.copy2(artifacts[0], retained)
+        app = a.output / label / "ATC.app"
+        macos = app / "Contents/MacOS"
+        macos.mkdir(parents=True)
+        shutil.copy2(retained, macos / "atc")
+        shutil.copy2(a.output / "origin/atc-server", macos / "atc-server")
+        with (app / "Contents/Info.plist").open("wb") as stream:
+            plistlib.dump(
+                {
+                    "CFBundleExecutable": "atc",
+                    "CFBundleName": "ATC",
+                    "CFBundleIdentifier": "com.atc.dev",
+                    "CFBundlePackageType": "APPL",
+                    "CFBundleShortVersionString": version,
+                    "CFBundleVersion": version,
+                },
+                stream,
+            )
+    if input_snapshot(source) != before or reviewed_source(a.reviewed_head) != archive:
+        raise ValueError("source changed during build; no origin receipt issued")
+    # Optional only after independent review/authorization. Unsigned preparation
+    # never invokes codesign or any compiled image, including describe.
+    if a.signing_identity:
+        for label in ("baseline", "candidate"):
+            invoke(
+                f"sign-{label}",
                 [
                     "/usr/bin/codesign",
                     "--force",
@@ -243,45 +457,44 @@ def build(a: argparse.Namespace) -> None:
                     "--options",
                     "runtime",
                     "--entitlements",
-                    ROOT / "src-tauri/entitlements.plist",
+                    source / "src-tauri/entitlements.plist",
                     "--sign",
                     a.signing_identity,
-                    app,
+                    a.output / label / "ATC.app",
                 ],
-                capture_output=True,
-                timeout=120,
             )
-            verify_codesign(app)
-            if image_info(app)[1] != version:
-                raise ValueError("compiled native version override failed")
-            (a.output / f"{label}-provenance.json").write_text(json.dumps(snapshot(app), indent=2))
-        archive = a.output / "candidate.tar.gz"
-        with tarfile.open(archive, "w:gz") as t:
-            t.add(a.output / "candidate/ATC.app", arcname="ATC.app")
-        assert snapshot(ROOT / "src-tauri/src") == production_before
-        assert snapshot(a.donor_app) == donor_before
-    (a.output / "build-result.json").write_text(
-        json.dumps(
-            {
-                "complete": False,
-                "versions_built": True,
-                "baseline_version": a.baseline_version,
-                "candidate_version": a.candidate_version,
-                "archive": str(archive),
-                "manifest_url": a.manifest_url,
-                "source_head": subprocess.check_output(
-                    ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-                ).strip(),
-                "source_native_hashes": production_before,
-                "donor_hashes": donor_before,
-                "next": (
-                    "authorized owner signs exact candidate.tar.gz with candidate app-version "
-                    "and stages HTTPS manifest/payload; then run"
-                ),
-            },
-            indent=2,
-        )
+            verify_codesign(a.output / label / "ATC.app")
+    apps = {label: snapshot(a.output / label / "ATC.app") for label in ("baseline", "candidate")}
+    for label in apps:
+        save_json(a.output / f"{label}-provenance.json", apps[label])
+    logs = a.output / "logs"
+    logs.mkdir()
+    for log in a.output.glob("*.log"):
+        log.rename(logs / log.name)
+    candidate_archive = a.output / "candidate.tar.gz"
+    with tarfile.open(candidate_archive, "w:gz") as tar:
+        tar.add(a.output / "candidate/ATC.app", arcname="ATC.app")
+    save_json(
+        a.output / "build-result.json",
+        {
+            "schema": 1,
+            "complete": False,
+            "origin_complete": True,
+            "source_head": a.reviewed_head,
+            "archive_sha256": hashlib.sha256(archive).hexdigest(),
+            "source_inputs": before,
+            "frontend": frontend,
+            "origin_artifacts": snapshot(a.output / "origin"),
+            "steps": steps,
+            "logs": snapshot(logs),
+            "apps": apps,
+            "signed": bool(a.signing_identity),
+            "manifest_url": a.manifest_url,
+            "candidate_archive_sha256": hashlib.sha256(candidate_archive.read_bytes()).hexdigest(),
+            "next": "independent review; authorized signed build and exact HTTPS staging; run",
+        },
     )
+    validate_build(a.output, a.reviewed_head)
 
 
 def records(root: Path) -> list[dict[str, Any]]:
@@ -430,7 +643,19 @@ def lease_available(root: Path) -> bool:
 
 
 def run_fixture(a: argparse.Namespace) -> None:
-    require_donor_source_provenance()
+    receipt = validate_build(a.build_root.resolve(strict=True), a.reviewed_head)
+    if not receipt["signed"] or receipt["manifest_url"] != a.manifest_url:
+        raise ValueError("signed source-built apps for exact manifest required")
+    for label in ("baseline", "candidate"):
+        if getattr(a, f"{label}_app").resolve(strict=True) != (
+            a.build_root / label / "ATC.app"
+        ).resolve(strict=True):
+            raise ValueError("external/unproven donor refused")
+    if (
+        hashlib.sha256(a.candidate_archive.read_bytes()).hexdigest()
+        != receipt["candidate_archive_sha256"]
+    ):
+        raise ValueError("candidate archive identity mismatch")
     for app in (a.baseline_app, a.candidate_app):
         verify_codesign(app)
     baseline_exe, baseline_version, baseline_feed = image_info(a.baseline_app)
@@ -473,13 +698,19 @@ def run_fixture(a: argparse.Namespace) -> None:
     root = Path(command(init, capture_output=True, text=True, timeout=20).stdout.strip())
     if root.parent != Path("/private/tmp") or not root.name.startswith("atc-signed-acceptance-"):
         raise ValueError("native-owned root required")
-    a.output.mkdir(parents=True, exist_ok=False)
+    a.output.mkdir(mode=0o700, parents=True, exist_ok=False)
     result: dict[str, Any] = {
         "complete": False,
         "root": str(root),
         "port": port,
         "baseline_version": baseline_version,
         "candidate_version": candidate_version,
+        "build_source_head": receipt["source_head"],
+        "build_source_archive_sha256": receipt["archive_sha256"],
+        "build_result_sha256": hashlib.sha256(
+            (a.build_root / "build-result.json").read_bytes()
+        ).hexdigest(),
+        "build_origin_artifacts": receipt["origin_artifacts"],
         "rollback_injection": "test-only installed image probe rejection" if a.rollback else None,
     }
 
@@ -668,12 +899,13 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
     b = sub.add_parser("build")
-    b.add_argument("--donor-app", type=Path, required=True)
-    b.add_argument("--frontend-dist", type=Path, required=True)
-    b.add_argument("--target", type=Path, required=True)
-    b.add_argument("--signing-identity", required=True)
+    b.add_argument("--build-python", default=sys.executable)
+    b.add_argument("--signing-identity", help="explicit authorized post-review signing only")
     b.add_argument("--baseline-version", default="0.1.1")
     b.add_argument("--candidate-version", default="0.1.2")
+    v = sub.add_parser("validate")
+    v.add_argument("--build-root", type=Path, required=True)
+    v.add_argument("--reviewed-head", required=True)
     r = sub.add_parser("run")
     for arg in (
         "baseline-app",
@@ -683,15 +915,20 @@ def main() -> None:
         "candidate-archive",
     ):
         r.add_argument("--" + arg, type=Path, required=True)
+    r.add_argument("--build-root", type=Path, required=True)
     r.add_argument("--platform", default="darwin-aarch64")
     r.add_argument("--rollback", action="store_true")
     r.add_argument("--consent-disposable-signed-update", action="store_true", required=True)
     for parser in (b, r):
+        parser.add_argument("--reviewed-head", required=True)
         parser.add_argument("--manifest-url", type=https_url, required=True)
         parser.add_argument("--output", type=Path, required=True)
     a = p.parse_args()
     if a.action == "build":
         build(a)
+    elif a.action == "validate":
+        validate_build(a.build_root, a.reviewed_head)
+        print("Retained source build validated; installed acceptance remains pending")
     else:
         run_fixture(a)
 

@@ -20,18 +20,24 @@ code-signature/version/probe checks and the live continuation remain unchanged.
 Test-only installed-probe rejection exercises the real post-install rollback path.
 Actual frontend readiness is required; the driver does not inject its acknowledgement.
 
-The controller's build/run entrypoints are now gated: existing packaging does not
-retain source-origin evidence for the donor backend/frontend. Both refuse before
-build, signing or app execution until a separately reviewed build-origin contract
-exists. Hash inventories prove preservation only; current native hashes or a HEAD
-claim cannot establish donor origin. Previously built artifacts are not accepted
-through the old flat inventory files. This explicitly leaves exact-source
-acceptance unavailable rather than manufacturing provenance.
+The controller now builds from a retained exact-commit Git archive instead of
+accepting an arbitrary donor app or frontend dist. Tracked dirt and stale HEADs
+refuse; untracked/ignored working artifacts are never copied. The existing sidecar
+and frontend recipes run in the extracted source before both acceptance targets
+are compiled with locked Cargo. Recorded invocations, sanitized environments,
+tool/dependency identities, source archive/manifest, frontend, retained shell and
+sidecar outputs, logs, bundles and archive form a retained local build-custody
+chain. Validation precedes donor use; a flat bundle inventory is insufficient.
+Source changes during the build refuse. This is not remote attestation or a
+hermetic build claim; tools/dependencies and the private build-root owner are
+trusted. See `docs/signed-updater.md` for exact preparation/validation commands.
 
-The gated implementation builds separate embedded stable versions with config-only
-overrides, requires Developer-ID bundles and preservation inventories, and compares the exact
-local candidate archive with trusted HTTPS bytes. Existing authorized signing/staging
-remains with its owner; no private-key handling or public feed promotion is added.
+Unsigned preparation never signs or executes an app. Optional explicit signing
+and real run remain subject to independent review and existing authorization.
+The exact HEAD argument identifies source; it cannot establish review approval.
+The signed path requires Developer-ID bundles and compares the exact local
+candidate archive with trusted HTTPS bytes. No private-key handling or public
+feed promotion is added. Actual signed acceptance remains pending.
 It observes the NEW shell's version/backend identity and old-shell exit, samples
 lease exclusion, retains data and checks ordinary Quit, cold restart and cleanup.
 It refuses shipping images before executing unknown CLI arguments. Cleanup observes
