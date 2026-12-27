@@ -2,7 +2,10 @@ use super::*;
 use crate::maintenance::OwnedBackend;
 use std::{
     fs,
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{
+        fd::AsRawFd,
+        unix::process::{CommandExt, ExitStatusExt},
+    },
     process::Command,
     sync::{Arc, Mutex},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -74,13 +77,19 @@ fn restored_cleanup_real_child_and_abort_fault_boundaries() {
         let destination_home = root.join("destination");
         let mut destination = adapter(&destination_home);
         destination
-            .bind_normal_command(
-                "/bin/sh".into(),
-                vec!["-c".into(), "sleep 30 & wait".into()],
-            )
+            .bind_normal_command("/bin/sh".into(), vec!["-c".into(), "exec sleep 30".into()])
             .unwrap();
         destination.start_normal(Generation(2)).unwrap();
         let child = destination.replacement.as_ref().unwrap().child.clone();
+        // Keep a second real group member, but own its wait outside that group.
+        // Killing a shell and its grandchild together delegates orphan reaping to
+        // init/launchd, whose latency is not part of the cleanup contract.
+        let mut member = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(child.lock().unwrap().id() as i32)
+            .spawn()
+            .unwrap();
+        let member_reaper = std::thread::spawn(move || member.wait().unwrap());
         let group = destination
             .replacement
             .as_ref()
@@ -150,6 +159,7 @@ fn restored_cleanup_real_child_and_abort_fault_boundaries() {
                 .abort_restored_candidate("operation", "transaction")
                 .unwrap();
         }
+        assert_eq!(member_reaper.join().unwrap().signal(), Some(libc::SIGKILL));
         group.wait_absent(Duration::from_secs(2)).unwrap();
         assert!(source
             .restored_destination

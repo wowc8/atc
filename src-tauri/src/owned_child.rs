@@ -152,14 +152,54 @@ mod tests {
     #[test]
     fn exact_child_group_kill_is_bounded_and_idempotent() {
         let child = Command::new("/bin/sh")
-            .args(["-c", "sleep 30 & wait"])
+            .args(["-c", "exec sleep 30"])
             .process_group(0)
             .spawn()
             .unwrap();
+        // An external waiter owns the second member; no orphan/init timing.
+        let mut member = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(child.id() as i32)
+            .spawn()
+            .unwrap();
+        let reaper = std::thread::spawn(move || member.wait().unwrap());
         let mut owned = OwnedChild::new(child);
         owned.terminate(Duration::from_secs(2)).unwrap();
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(reaper.join().unwrap().signal(), Some(libc::SIGKILL));
         owned.terminate(Duration::ZERO).unwrap();
     }
+    #[test]
+    fn unreaped_member_blocks_cleanup_until_external_waiter_reaps() {
+        let leader = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let mut member = Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .process_group(leader.id() as i32)
+            .spawn()
+            .unwrap();
+        // Observe exit WITHOUT reaping: deterministically model the orphaned
+        // zombie left by SIGKILL of a shell and its grandchild together.
+        let member_owner = OwnedChild::new(member);
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !member_owner.exited_without_reaping().unwrap() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        member = member_owner.child;
+        let mut owned = OwnedChild::new(leader);
+        let result = owned.terminate(Duration::from_millis(100));
+        // Always reap the fixture before assertions, including regression failure.
+        assert!(member.wait().unwrap().success());
+        assert_eq!(result, Err("owned_child_exit_timeout"));
+        assert!(!owned.stopped);
+        owned.terminate(Duration::from_secs(2)).unwrap();
+        assert!(owned.stopped);
+    }
+
     #[test]
     fn natural_shutdown_keeps_success_status_and_revokes_signals() {
         let child = Command::new("/bin/sh")

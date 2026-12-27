@@ -30,6 +30,12 @@ candidate abort now uses the retained destination's existing exact-child/group
 cleanup, preserves source files and both leases, and journals stop-pending/aborted
 progress; see [decision 033](design_logs/033-restored-candidate-abort.md).
 It does not restart the source or recover lost process custody after a crash.
+Native cleanup success fixtures retain an external waiter for each additional
+process-group member: killing a shell and its grandchild together can leave an
+orphan zombie pending host init/launchd reaping. Production still requires exact
+child reaping **and** whole-group absence; an unreaped group member must fail
+closed, even after its exit. Tests cover that refusal followed by external reaping
+and successful retry, without extending cleanup deadlines.
 
 ## Overview
 
