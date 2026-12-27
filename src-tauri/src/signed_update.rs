@@ -24,6 +24,7 @@ pub(crate) struct Slot {
 struct Verified {
     update: Update,
     bytes: Vec<u8>,
+    install_root: std::path::PathBuf,
 }
 #[derive(serde::Serialize)]
 pub(crate) struct Prepared {
@@ -49,8 +50,16 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         slot.epoch
     };
     let work = async {
+        // Pin the plugin's installation target and retain it beside the exact bytes.
+        let executable =
+            tauri::utils::platform::current_exe().map_err(|_| "updater_executable_unavailable")?;
+        let install_root = tauri_plugin_updater::extract_path_from_executable(&executable)
+            .map_err(|_| "updater_install_root_invalid")?
+            .canonicalize()
+            .map_err(|_| "updater_install_root_invalid")?;
         let update = app
             .updater_builder()
+            .executable_path(&executable)
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .map_err(|_| "updater_configuration_invalid")?
@@ -68,7 +77,11 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         update
             .verify(&bytes)
             .map_err(|_| "updater_download_or_signature_failed")?;
-        Ok::<_, &'static str>(Some(Verified { update, bytes }))
+        Ok::<_, &'static str>(Some(Verified {
+            update,
+            bytes,
+            install_root,
+        }))
     };
     // Dropping either losing future drops the HTTP response/connection. No detached worker.
     let result = cancellable(work, cancel_rx, std::time::Duration::from_secs(60)).await;
@@ -154,6 +167,7 @@ pub(crate) async fn updater_install_confirmed(
             .try_lock()
             .map_err(|_| "maintenance_busy")?;
         let adapter = owner.as_mut().ok_or("maintenance_owner_missing")?;
+        adapter.validate_signed_install_root(&verified.install_root)?;
         adapter.preflight()?;
         let mut lifecycle = Lifecycle::new(adapter.current_generation());
         lifecycle
@@ -162,7 +176,10 @@ pub(crate) async fn updater_install_confirmed(
                 verified
                     .update
                     .install(&verified.bytes)
-                    .map_err(|_| "signed_install_failed")
+                    .map_err(|_| "signed_install_failed")?;
+                // Still under the lifecycle's retained lease and checkpoint: failure
+                // enters rollback, never starts a backend from an unaccepted bundle.
+                verify_installed_bundle(&verified.install_root, &verified.update.version)
             })
             .map(|_| ())
             .map_err(|failure| failure.reason)
@@ -170,6 +187,82 @@ pub(crate) async fn updater_install_confirmed(
     .await
     .map_err(|_| "updater_worker_failed".to_string())?
     .map_err(str::to_string)
+}
+
+/// Post-install acceptance runs inside Applying, before any replacement spawn.
+#[cfg(target_os = "macos")]
+fn verify_installed_bundle(root: &std::path::Path, version: &str) -> Result<(), &'static str> {
+    if root.extension().is_none_or(|extension| extension != "app")
+        || root
+            .canonicalize()
+            .map_err(|_| "installed_bundle_missing")?
+            != root
+    {
+        return Err("installed_bundle_path_invalid");
+    }
+    run_bundle_check(
+        std::process::Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict"])
+            .arg(root),
+    )?;
+    let output = run_bundle_check(
+        std::process::Command::new("/usr/bin/plutil")
+            .args([
+                "-extract",
+                "CFBundleShortVersionString",
+                "raw",
+                "-expect",
+                "string",
+                "-o",
+                "-",
+            ])
+            .arg(root.join("Contents/Info.plist")),
+    )?;
+    let expected = format!("{version}\n");
+    if output != expected.as_bytes() {
+        return Err("installed_version_mismatch");
+    }
+    Ok(())
+}
+#[cfg(not(target_os = "macos"))]
+fn verify_installed_bundle(_: &std::path::Path, _: &str) -> Result<(), &'static str> {
+    Err("installed_bundle_platform_unsupported")
+}
+
+#[cfg(target_os = "macos")]
+fn run_bundle_check(command: &mut std::process::Command) -> Result<Vec<u8>, &'static str> {
+    use std::{io::Read, os::unix::process::CommandExt, process::Stdio, time::Duration};
+    let mut child = command
+        .process_group(0)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "installed_bundle_check_spawn_failed")?;
+    let output = child
+        .stdout
+        .take()
+        .ok_or("installed_bundle_check_output_missing")?;
+    let mut child = crate::owned_child::OwnedChild::new(child);
+    let status = match child.wait_natural(Duration::from_secs(15)) {
+        Ok(status) => status,
+        Err(_) => {
+            child.terminate(Duration::from_secs(2))?;
+            return Err("installed_bundle_check_timeout");
+        }
+    };
+    if !status.success() {
+        return Err("installed_bundle_check_failed");
+    }
+    let mut bytes = Vec::new();
+    output
+        .take(4097)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "installed_bundle_check_read_failed")?;
+    if bytes.len() > 4096 {
+        return Err("installed_bundle_check_output_invalid");
+    }
+    Ok(bytes)
 }
 
 // Every install entry calls this before candidate consumption, spawn, journal or backend access.
@@ -339,6 +432,45 @@ mod tests {
                     .unwrap();
             }
         }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installed_bundle_gate_accepts_actual_adhoc_bundle_and_exact_version() {
+        let root = std::env::temp_dir().join(format!("atc-installed-gate-{}", std::process::id()));
+        let bundle = root.join("Fixture.app");
+        std::fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+        let bundle = bundle.canonicalize().unwrap();
+        std::fs::copy("/usr/bin/true", bundle.join("Contents/MacOS/Fixture")).unwrap();
+        std::fs::write(bundle.join("Contents/Info.plist"), br#"<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Fixture</string><key>CFBundleIdentifier</key><string>test.atc.installed-gate</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleShortVersionString</key><string>1.2.3</string></dict></plist>"#).unwrap();
+        assert!(std::process::Command::new("/usr/bin/codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&bundle)
+            .status()
+            .unwrap()
+            .success());
+        let mut adapter =
+            crate::native_adapter::NativeAdapter::provision(crate::maintenance::Generation(1))
+                .unwrap();
+        assert_eq!(
+            adapter.validate_signed_install_root(&bundle),
+            Err("maintenance_checkpoint_sources_missing")
+        );
+        adapter
+            .bind_checkpoint_sources(bundle.clone(), root.join("config.yaml"))
+            .unwrap();
+        assert_eq!(adapter.validate_signed_install_root(&bundle), Ok(()));
+        let other = root.join("Other.app");
+        std::fs::create_dir(&other).unwrap();
+        assert_eq!(
+            adapter.validate_signed_install_root(&other),
+            Err("signed_install_checkpoint_mismatch")
+        );
+        assert_eq!(verify_installed_bundle(&bundle, "1.2.3"), Ok(()));
+        assert_eq!(
+            verify_installed_bundle(&bundle, "1.2.4"),
+            Err("installed_version_mismatch")
+        );
+        std::fs::remove_dir_all(root).unwrap();
     }
     #[test]
     fn candidate_confirmation_and_nonblocking_commit_admission() {

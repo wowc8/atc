@@ -36,6 +36,26 @@ Neither values nor private-key paths belong in source, arguments or logs.
 `requireSignedVersion: true` stays mandatory, alongside HTTPS verification.
 Apple signing/notarization and updater signing are separate trust gates.
 
+## Installed-bundle acceptance inside the native transaction
+
+Preparation now pins the updater builder's native executable-derived installation
+root alongside the retained Update/verified bytes. Before maintenance intent or
+backend fencing, commit requires that root to match the adapter's complete-bundle
+checkpoint source. After the pinned plugin re-verifies and installs the same bytes,
+macOS deep/strict code-signature verification and exact
+`CFBundleShortVersionString` equality with the verified candidate version run
+inside Lifecycle Applying, under the retained lease and checkpoint. Only success
+can reach paused backend restart/readiness; failure enters existing rollback.
+Tool invocations are native fixed paths, bounded and awaited using exact-child
+ownership, without private signing-key access or a webview override.
+
+This is an additional production-invoked acceptance gate, not shell replacement
+completion. Deep/strict validity alone does not establish Developer-ID identity or
+notarization. Shell relaunch/ownership transfer, refreshed webview/native version,
+crash-safe cross-shell continuation and installed signed-payload acceptance remain
+unfinished. The fixture test uses a disposable **ad-hoc** signed bundle, not the
+updater key or a release. Both existing enablement flags remain false.
+
 ## Candidate build path
 
 The established Release workflow now:

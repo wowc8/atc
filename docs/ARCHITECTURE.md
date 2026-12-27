@@ -20,7 +20,13 @@ banner must match its displayed release to the candidate. The native acceptance
 flag and availability remain false. Real signed installed-app acceptance, shell
 replacement/version refresh and independent review remain unfinished; no frontend
 plugin install/relaunch, auto-retry or auto-resume is introduced. See
-[signed updater](signed-updater.md) for the remaining production gates.
+[signed updater](signed-updater.md) for the remaining production gates. Native
+preparation now pins the plugin installation root; confirmed commit requires the
+same complete-bundle checkpoint target before any maintenance mutation. After
+installation, deep/strict macOS bundle validation and exact installed version
+acceptance execute inside Lifecycle Applying before paused restart. Failure uses
+the existing rollback path; this does not replace the running shell or refresh its
+webview/version. See decision 049.
 
 ## Current Settings activation integration (local, pending independent acceptance)
 

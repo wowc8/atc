@@ -205,6 +205,32 @@ impl NativeAdapter {
         Ok(())
     }
 
+    /// The updater's native-pinned target must be exactly the rollback payload.
+    /// Resolve before intent/fence/shutdown; never checkpoint only a sidecar while
+    /// the installer replaces its enclosing shell and resources.
+    pub(crate) fn validate_signed_install_root(
+        &self,
+        root: &std::path::Path,
+    ) -> Result<(), &'static str> {
+        let (payload, _) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        if root.extension().is_none_or(|extension| extension != "app")
+            || root
+                .canonicalize()
+                .map_err(|_| "signed_install_root_invalid")?
+                != *payload
+            || payload
+                .canonicalize()
+                .map_err(|_| "signed_install_root_invalid")?
+                != *payload
+        {
+            return Err("signed_install_checkpoint_mismatch");
+        }
+        Ok(())
+    }
+
     /// Read-only private-channel probe. Never accepts public HTTP as ownership.
     pub fn preflight(&mut self) -> Result<serde_json::Value, &'static str> {
         let body = self.owned_request("identity")?;

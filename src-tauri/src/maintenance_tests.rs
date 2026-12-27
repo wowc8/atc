@@ -87,6 +87,35 @@ fn unavailable_never_calls_operation() {
 }
 
 #[test]
+fn installed_payload_acceptance_failure_rolls_back_before_candidate_start() {
+    let mut runtime = Runtime::default();
+    let mut lifecycle = coordinator();
+    let failure = lifecycle
+        .execute(&mut runtime, Purpose::SignedUpdate, || {
+            Err("installed_version_mismatch")
+        })
+        .unwrap_err();
+    assert_eq!(failure.reason, "installed_version_mismatch");
+    assert!(failure.rolled_back);
+    assert_eq!(lifecycle.generation(), Generation(42));
+    assert_eq!(
+        runtime.calls,
+        [
+            "fence",
+            "drain",
+            "stop",
+            "lease",
+            "checkpoint",
+            "stop_candidate",
+            "rollback",
+            "start",
+            "ready",
+            "finish"
+        ]
+    );
+}
+
+#[test]
 fn success_orders_fence_drain_exit_lease_checkpoint_apply_paused_restart_ready() {
     let mut runtime = Runtime::default();
     let mut lifecycle = coordinator();
