@@ -51,6 +51,9 @@ impl NativeAdapter {
         operation: &str,
         transaction: &str,
     ) -> Result<serde_json::Value, &'static str> {
+        if self.rolled_back || self.replacement.is_some() {
+            return Err("restore_source_restart_already_attempted");
+        }
         if self.purpose != Some(Purpose::RestoreActivation) {
             return Err("restore_source_not_checkpointed");
         }
@@ -110,6 +113,82 @@ impl NativeAdapter {
         Ok(
             serde_json::json!({"state":"restore_aborted_source_preserved", "transaction_id":transaction,
             "source_restarted":false, "selected":false, "auto_resume":false, "recovery_required":true}),
+        )
+    }
+
+    /// Explicit rollback continuation, not activation or crash-time replay. Keep
+    /// the destination lease/receipts and restart the untouched source paused at
+    /// its reserved fresh generation through the existing normal supervisor.
+    pub fn restart_restored_source_paused(
+        &mut self,
+        operation: &str,
+        transaction: &str,
+    ) -> Result<serde_json::Value, &'static str> {
+        if self.replacement.is_some() || self.rolled_back {
+            return Err("restore_source_restart_already_attempted");
+        }
+        if self.normal_command.is_none() {
+            return Err("normal_command_missing");
+        }
+        let generation = Generation(
+            self.current
+                .0
+                .checked_add(2)
+                .ok_or("generation_exhausted")?,
+        );
+        self.abort_restored_candidate(operation, transaction)?;
+        // Abort proved source and destination group exit and checkpoint integrity.
+        // Never call same-home rollback: no source bytes were overwritten.
+        let parent = self
+            .journal
+            .as_ref()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let intent: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(self.journal.as_ref().unwrap()).map_err(|_| "restore_intent_invalid")?,
+        )
+        .map_err(|_| "restore_intent_invalid")?;
+        if intent["purpose"] != "restore_activation"
+            || intent["current_generation"] != self.current.0
+            || intent["candidate_generation"] != self.current.0 + 1
+            || intent["rollback_generation"] != generation.0
+        {
+            return Err("restore_intent_mismatch");
+        }
+        super::transaction_files::phase(
+            &parent,
+            &format!("restore_source_restart_pending_{}", generation.0),
+        )?;
+        // Consume the one reserved attempt before spawn: partial startup is
+        // recovery-required, never silently replayed with a reused generation.
+        self.rolled_back = true;
+        self.start_normal(generation)?;
+        self.normal_readiness(generation)?;
+        let source_identity = self
+            .identity
+            .as_ref()
+            .ok_or("maintenance_identity_missing")?;
+        let fresh_identity = self
+            .replacement
+            .as_ref()
+            .unwrap()
+            .adapter
+            .identity
+            .as_ref()
+            .ok_or("restore_identity_missing")?;
+        if fresh_identity.0 != source_identity.0 || fresh_identity.1 == source_identity.1 {
+            return Err("restore_source_generation_not_fresh");
+        }
+        super::transaction_files::phase(
+            &parent,
+            &format!("restore_source_ready_paused_{}", generation.0),
+        )?;
+        Ok(
+            serde_json::json!({"state":"restore_source_ready_paused", "transaction_id":transaction,
+            "native_generation":generation.0, "source_restarted":true, "admission_fenced":true,
+            "agents_paused":true, "auto_resume":false, "selected":false, "recovery_required":true}),
         )
     }
 

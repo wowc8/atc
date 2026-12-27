@@ -30,6 +30,12 @@ candidate abort now uses the retained destination's existing exact-child/group
 cleanup, preserves source files and both leases, and journals stop-pending/aborted
 progress; see [decision 033](design_logs/033-restored-candidate-abort.md).
 It does not restart the source or recover lost process custody after a crash.
+An additional explicit internal continuation can now stop the retained destination
+and start the untouched source paused at its reserved fresh rollback generation;
+see [decision 035](design_logs/035-restored-source-paused-restart.md). It preserves
+both leases, blockers and checkpoint, never auto-replays a failed attempt and does
+not commit desktop ownership, select a home or unfence admission. Local behavioral
+acceptance remains separate from source compilation.
 Native cleanup success fixtures retain an external waiter for each additional
 process-group member: killing a shell and its grandchild together can leave an
 orphan zombie pending host init/launchd reaping. Production still requires exact
