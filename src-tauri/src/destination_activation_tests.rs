@@ -1,6 +1,6 @@
 //! Real Python/private-channel fixture; not installed/bundled product acceptance.
 use super::*;
-use crate::maintenance::{Lifecycle, OwnedBackend};
+use crate::maintenance::OwnedBackend;
 use std::{
     fs,
     os::unix::process::CommandExt,
@@ -13,6 +13,7 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
     for case in [
         "success",
         "settings_success",
+        "settings_rollback",
         "before_transfer",
         "after_transfer",
         "after_commit",
@@ -138,6 +139,54 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
                         .collect::<Vec<_>>()
                 )
             });
+        if case == "settings_rollback" {
+            assert_eq!(
+                crate::restore_confirmed::recover_source(
+                    &mut adapter,
+                    false,
+                    operation,
+                    transaction
+                ),
+                Err("explicit_confirmation_required")
+            );
+            assert!(crate::restore_confirmed::recover_source(
+                &mut adapter,
+                true,
+                "wrong",
+                transaction
+            )
+            .is_err());
+            assert!(crate::restore_confirmed::recover_source(
+                &mut adapter,
+                true,
+                operation,
+                "wrong"
+            )
+            .is_err());
+            let recovered = crate::restore_confirmed::recover_source(
+                &mut adapter,
+                true,
+                operation,
+                transaction,
+            )
+            .unwrap();
+            assert_eq!(recovered["state"], "source_rollback_committed");
+            assert_eq!(recovered["auto_resume"], false);
+            assert!(ledger.lock().unwrap().owns(Generation(old.0 + 2)));
+            assert_eq!(NativeAdapter::resolve_runtime_home(&home).unwrap(), home);
+            assert!(crate::restore_confirmed::recover_source(
+                &mut adapter,
+                true,
+                operation,
+                transaction
+            )
+            .is_err());
+            adapter.graceful_quit().unwrap();
+            drop(adapter);
+            drop(ledger);
+            fs::remove_dir_all(home).unwrap();
+            continue;
+        }
         let dest = adapter
             .restored_destination
             .as_ref()

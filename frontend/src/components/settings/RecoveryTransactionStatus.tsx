@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { RetainedSourceRecovery } from "./RetainedSourceRecovery";
 
 interface RecoveryStatus {
   state: string;
@@ -58,6 +59,13 @@ export function RecoveryTransactionStatus() {
       >
         Refresh recovery status
       </button>
+      <RetainedSourceRecovery
+        available={
+          !status.error &&
+          !status.isFetching &&
+          status.data?.state === "recovery_required"
+        }
+      />
     </section>
   );
 }

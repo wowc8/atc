@@ -15,8 +15,17 @@ uncertain reservation/acknowledgement is never automatically retried. Browser-on
 clients cannot reserve activation. Frontend mocks, composed native fixtures and
 Tauri compilation are separate evidence scopes, not installed-product acceptance.
 
-Lost-custody reconciliation after a crash is still incomplete. Read-only status is
-not recovery authority; abort/source-rollback helpers require retained live custody.
+Lost-custody reconciliation after a crash is still incomplete. The startup error
+screen now mounts native status and the same explicit retained-source rollback
+surface as Settings, without needing a healthy backend. With exact live custody,
+explicit consent plus operation/transaction IDs invokes the existing guarded
+candidate stop → fresh paused source restart → source rollback commit. Unknown or
+poisoned ownership exposes no action; native guards remain authoritative even when
+status appears eligible. An uncertain rollback is not replayed. The activation UI
+preserves the returned reservation IDs for this explicit continuation.
+Read-only status is not recovery authority; abort/source-rollback helpers require
+retained live custody. After a desktop crash or destination transfer, the surface
+still refuses mutation; usable lost-custody reconciliation is NOT delivered.
 No marker-based process adoption, automatic retry, or agent auto-resume is allowed.
 The historical preparation milestones below describe their original narrower scope;
 the current composed Settings path supersedes their “not exposed” statements.

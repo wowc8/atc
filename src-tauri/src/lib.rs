@@ -37,6 +37,38 @@ async fn recovery_activate_confirmed(
 
 #[cfg(unix)]
 mod review_activation;
+
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_source_rollback_confirmed(
+    app: tauri::AppHandle,
+    operation: String,
+    transaction: String,
+    confirmed: bool,
+) -> Result<serde_json::Value, String> {
+    if !confirmed {
+        return Err("explicit_confirmation_required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let review = state.review.lock().map_err(|_| "review_busy")?;
+        if review.is_some() {
+            return Err("close_recovery_review_before_rollback".to_string());
+        }
+        let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+        restore_confirmed::recover_source(
+            owner
+                .as_mut()
+                .ok_or("retained_custody_unavailable_no_crash_replay")?,
+            confirmed,
+            &operation,
+            &transaction,
+        )
+        .map_err(str::to_string)
+    })
+    .await
+    .map_err(|_| "recovery_worker_failed".to_string())?
+}
 mod signed_update;
 
 #[cfg(unix)]
@@ -242,6 +274,7 @@ pub fn run() {
                 maintenance_confirmed,
                 recovery_transaction_status,
                 recovery_activate_confirmed,
+                recovery_source_rollback_confirmed,
                 recovery_review_open,
                 recovery_generation_materialize,
                 recovery_review_close

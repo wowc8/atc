@@ -104,7 +104,7 @@ impl NativeAdapter {
             "reason": startup_error.unwrap_or_else(|| if recovery {
                 "Retained transaction needs explicit custody reconciliation; do not delete blockers or restart agents.".into()
             } else {
-                "Activation remains unavailable until lost-custody recovery is implemented.".into()
+                "No pending source transaction detected. Status grants no activation or recovery authority.".into()
             })
         })
     }

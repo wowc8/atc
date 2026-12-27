@@ -13,6 +13,7 @@ import TowerBar from "./components/tower/TowerBar";
 import TowerPanel from "./components/tower/TowerPanel";
 import { TerminalWorkspaceProvider } from "./components/terminal/TerminalWorkspace";
 import UpdateBanner from "./components/common/UpdateBanner";
+import { RecoveryTransactionStatus } from "./components/settings/RecoveryTransactionStatus";
 import { UpdaterProvider, useUpdater } from "./hooks/useUpdater";
 import {
   clampTowerWidth,
@@ -27,13 +28,12 @@ import UsagePage from "./pages/UsagePage";
 import ContextPage from "./pages/ContextPage";
 import "./App.css";
 
-const isTauri =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+import { isTauri } from "@tauri-apps/api/core";
 
-function StartupGate({ children }: { children: React.ReactNode }) {
+export function StartupGate({ children }: { children: React.ReactNode }) {
   const { backendReady, backendError } = useAppContext();
 
-  if (!isTauri || backendReady) {
+  if (!isTauri() || backendReady) {
     return <>{children}</>;
   }
 
@@ -52,6 +52,7 @@ function StartupGate({ children }: { children: React.ReactNode }) {
       >
         <span style={{ fontSize: 16 }}>Failed to connect to ATC backend</span>
         <span style={{ fontSize: 13, color: "#9ca3af" }}>{backendError}</span>
+        <RecoveryTransactionStatus />
       </div>
     );
   }

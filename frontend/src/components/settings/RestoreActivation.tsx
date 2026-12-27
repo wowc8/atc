@@ -34,6 +34,7 @@ const digest = (value: unknown) =>
 export function RestoreActivation(props: Props) {
   const [confirmed, setConfirmed] = useState(false);
   const [cancelled, setCancelled] = useState(false);
+  const [transaction, setTransaction] = useState<string | null>(null);
   const attempted = useRef(false);
   const plan = useMutation({
     retry: false,
@@ -109,6 +110,7 @@ export function RestoreActivation(props: Props) {
         ) {
           throw new Error("Unverified activation reservation");
         }
+        setTransaction(prepared.transaction_id);
         const result = await invoke<{
           state: string;
           home: string;
@@ -153,6 +155,13 @@ export function RestoreActivation(props: Props) {
   return (
     <section aria-label="Activate restored home">
       <h4>Activate restored home</h4>
+      {transaction && (
+        <p>
+          Recovery binding — operation: <code>{props.operation}</code>;
+          transaction: <code>{transaction}</code>. Preserve these IDs if
+          acknowledgement is lost.
+        </p>
+      )}
       <p>
         Close any restricted review first. Activation stops the current backend
         and selects a separate restored normal home. Agents remain paused; no
