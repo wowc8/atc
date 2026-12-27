@@ -357,6 +357,36 @@ impl<C> OwnedBackend<C> {
             .wait_absent(budget)
     }
 
+    /// Read-only coherence check before any restore materialization or source stop.
+    /// The caller supplies exact handle identity, not a PID inferred from transport.
+    pub fn verify_child_identity(
+        &self,
+        generation: Generation,
+        matches: impl FnOnce(&C) -> bool,
+    ) -> Result<(), &'static str> {
+        if !self.owns(generation) {
+            return Err("ownership_mismatch");
+        }
+        if !self.child.as_ref().is_some_and(matches) {
+            return Err("owned_child_mismatch");
+        }
+        if self.process_group.is_none() {
+            return Err("owned_process_group_missing");
+        }
+        Ok(())
+    }
+
+    pub fn verify_child_group_leader(&self, pid: u32) -> Result<(), &'static str> {
+        if !self
+            .process_group
+            .as_ref()
+            .is_some_and(|group| group.matches_leader(pid))
+        {
+            return Err("owned_process_group_mismatch");
+        }
+        Ok(())
+    }
+
     pub fn owns(&self, generation: Generation) -> bool {
         self.reserved == Some(generation)
     }

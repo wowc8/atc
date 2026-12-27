@@ -37,6 +37,11 @@ impl OwnedProcessGroup {
         }
     }
 
+    /// Compare only against the retained native child handle, never external input.
+    pub(crate) fn matches_leader(&self, pid: u32) -> bool {
+        i32::try_from(pid).ok() == Some(self.pgid)
+    }
+
     /// Absolute, capped polling budget. ESRCH alone proves group absence at the
     /// observation instant. EPERM and every other error fail closed. Zombies can
     /// conservatively block; escaped descendants and other DB users are excluded.
@@ -64,6 +69,18 @@ impl OwnedProcessGroup {
             }
             std::thread::sleep(remaining.min(Duration::from_millis(10)));
         }
+    }
+}
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    #[test]
+    fn retained_group_matches_only_exact_native_leader() {
+        let group = OwnedProcessGroup { pgid: 321 };
+        assert!(group.matches_leader(321));
+        assert!(!group.matches_leader(322));
+        assert!(!group.matches_leader(u32::MAX));
     }
 }
 

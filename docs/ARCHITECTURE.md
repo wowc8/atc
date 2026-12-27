@@ -14,6 +14,14 @@ runtime. Native live-source custody, routing and ordinary UI acceptance remain o
 The production native caller now invokes this offline transform through the selected
 sidecar's private generation-worker dispatch; see [decision 030](design_logs/030-native-restored-generation-caller.md).
 Its receipt still reports runtime disabled and it does not perform live activation.
+The trusted native source-custody continuation now joins generation materialization
+to the existing source fence/drain/graceful stop, retained lease, ledger group-exit
+proof and complete checkpoint; see [decision 031](design_logs/031-restored-activation-source-custody.md).
+It preflights exact ledger/child/group coherence and rollback-generation capacity,
+and syncs a cross-home transaction binding before source fencing/shutdown. The
+pre-binding materialization window still requires manual crash reconciliation.
+It is not exposed to Settings: restored normal startup/readiness, destination
+selection, desktop transfer, activation and rollback/recovery remain unfinished.
 
 ## Overview
 
