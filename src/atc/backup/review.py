@@ -65,6 +65,11 @@ def guard_maintenance_intent(home: Path, replacement: HomeLease | None = None) -
         # Cleanup is never covered by replacement authority, even in its own home.
         for name in ("maintenance-intent.cleanup-pending", "maintenance-intent.json"):
             marker = root / ".atc" / name
+            if name == "maintenance-intent.json":
+                from atc.backup.restored_runtime import authorized_source
+
+                if authorized_source(root, home):
+                    continue
             if (
                 name == "maintenance-intent.json"
                 and replacement is not None

@@ -61,6 +61,23 @@ impl NativeAdapter {
         next.owned.as_mut().unwrap().inherit_retained(lease)?;
         let fd = next.owned.as_ref().unwrap().retained_fd()?;
         let mut command = Command::new(program);
+        // Never inherit caller-supplied source authority into ordinary replacements.
+        for key in [
+            "ATC_RESTORED_SOURCE_HOME",
+            "ATC_RESTORED_SOURCE_LEASE",
+            "ATC_RESTORED_SOURCE_CHECKPOINT",
+            "ATC_RESTORED_SOURCE_MANIFEST",
+        ] {
+            command.env_remove(key);
+        }
+        let source_fd = self.restored_source.as_ref().map(|binding| binding.1);
+        if let Some((source, source_fd, checkpoint, manifest)) = &self.restored_source {
+            command
+                .env("ATC_RESTORED_SOURCE_HOME", source)
+                .env("ATC_RESTORED_SOURCE_LEASE", source_fd.to_string())
+                .env("ATC_RESTORED_SOURCE_CHECKPOINT", checkpoint)
+                .env("ATC_RESTORED_SOURCE_MANIFEST", manifest);
+        }
         command
             .args(args)
             .current_dir(home)
@@ -81,6 +98,11 @@ impl NativeAdapter {
             ));
         unsafe {
             command.pre_exec(move || {
+                if let Some(source_fd) = source_fd {
+                    if libc::fcntl(source_fd, libc::F_SETFD, 0) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
