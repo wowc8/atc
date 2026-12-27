@@ -68,7 +68,7 @@ describe("BackupPanel safety contract", () => {
     await user.click(screen.getByText("Restore details"));
     expect(screen.getByTestId("backup-restore-details")).toBeVisible();
     expect(screen.getByTestId("backup-restore-details")).toHaveTextContent(
-      "coordinated shutdown/restart",
+      "explicit consent can activate",
     );
     expect(screen.getByTestId("backup-coverage")).toHaveTextContent(
       "complete SQLite database snapshot",
@@ -94,10 +94,12 @@ describe("BackupPanel safety contract", () => {
     const user = userEvent.setup();
     renderPanel();
     await screen.findByTestId("backup-log-entry");
-    const restore = screen.getByRole("button", { name: "Restore unavailable" });
+    const restore = screen.getByRole("button", {
+      name: "Direct overwrite unavailable",
+    });
     expect(restore).toBeDisabled();
     expect(restore).toHaveAccessibleDescription(
-      "Restore is currently unavailable for safety.",
+      "Direct live-database overwrite is unavailable. Use the staged restore workflow below; native activation requires verified desktop custody and fresh consent.",
     );
     expect(screen.queryByTestId("backup-restore-path")).not.toBeInTheDocument();
     await user.click(restore);
@@ -168,7 +170,7 @@ describe("BackupPanel safety contract", () => {
     );
     expect(screen.getByTestId("backup-restore-btn")).toBeDisabled();
     expect(screen.getByTestId("backup-restore-unavailable")).toHaveTextContent(
-      "Restore is currently unavailable for safety.",
+      "Direct live-database overwrite is unavailable. Use the staged restore workflow below; native activation requires verified desktop custody and fresh consent.",
     );
   });
 });

@@ -120,7 +120,9 @@ it("hides source status during preparation, native handoff and success reconcili
   expect(
     statusSurface().queryByText("Old source status"),
   ).not.toBeInTheDocument();
-  expect(statusSurface().getByRole("button")).toBeDisabled();
+  expect(
+    statusSurface().getByRole("button", { name: "Refresh recovery status" }),
+  ).toBeDisabled();
   await act(async () => reservation.resolve(prepared));
   expect(
     statusSurface().queryByText("Old source status"),

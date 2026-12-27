@@ -1,6 +1,7 @@
 import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { RetainedSourceRecovery } from "./RetainedSourceRecovery";
+import { FreshSourceRecovery } from "./FreshSourceRecovery";
 
 export const recoveryStatusKey = ["native-recovery-transaction"] as const;
 export const recoveryActivationKey = ["native-recovery-activation"] as const;
@@ -71,9 +72,18 @@ export function RecoveryTransactionStatus() {
       </button>
       <RetainedSourceRecovery
         available={
+          !activating &&
           !status.error &&
           !status.isFetching &&
           status.data?.state === "recovery_required"
+        }
+      />
+      <FreshSourceRecovery
+        available={
+          !activating &&
+          !status.error &&
+          !status.isFetching &&
+          status.data?.state === "custody_unavailable"
         }
       />
     </section>

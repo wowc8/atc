@@ -275,7 +275,9 @@ export function BackupPanel() {
           className="settings-page__description"
           data-testid="backup-restore-unavailable"
         >
-          Restore is currently unavailable for safety.
+          Direct live-database overwrite is unavailable. Use the staged restore
+          workflow below; native activation requires verified desktop custody
+          and fresh consent.
         </p>
         <details>
           <summary>Restore details</summary>
@@ -283,11 +285,14 @@ export function BackupPanel() {
             className="settings-page__description"
             data-testid="backup-restore-details"
           >
-            Safe portable restore is not available. Live restore is disabled
-            until coordinated shutdown/restart is implemented. Backups do not
-            recreate external files or running sessions on another computer.
-            Offline recovery is limited to a new, unused database path; never
-            overwrite a running database.
+            Staged portable restore supports inspection, local-root mapping and
+            separate paused review. In the desktop, explicit consent can
+            activate that reviewed home through the native owner; browser
+            clients cannot activate it. Backups do not recreate external files
+            or running sessions. Lost-custody recovery is separately restricted
+            to a fresh data-only paused home with proven exclusive leases and no
+            session/helper rows. Never overwrite a running database or remove
+            recovery blockers.
           </p>
         </details>
         <button
@@ -296,7 +301,7 @@ export function BackupPanel() {
           aria-describedby="backup-restore-unavailable"
           data-testid="backup-restore-btn"
         >
-          Restore unavailable
+          Direct overwrite unavailable
         </button>
         <RestoreInventory />
         <RestoreWizard />

@@ -29,7 +29,14 @@ exclusive. It preserves all original routing, intent and cleanup blockers, never
 adopts unknown processes and never automatically starts/selects a home. See
 [fresh-source recovery](fresh_source_recovery.md) for invocation and refusal limits.
 Normal startup loads the new home's durable pause policy before services start.
-This CLI/factory vertical path is not general Settings/desktop crash recovery.
+The CLI/factory path remains separate from desktop selection. The restricted
+Settings/startup surface now adds explicit prepare/select and separately consented
+relaunch, guarded by an empty native child ledger, durable one-attempt reservation,
+a bounded sidecar worker, exclusive selection publication and startup resolver.
+It preserves original-home blockers and refuses all session/helper rows. The
+private desktop store must be disjoint from the original homes: legacy sources
+rooted at the entire user home refuse this path. This is NOT general desktop crash
+recovery or packaged/real-IPC acceptance; see the runbook for retained uncertainty.
 
 The startup error
 screen now mounts native status and the same explicit retained-source rollback

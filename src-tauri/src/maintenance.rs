@@ -283,6 +283,11 @@ impl<C> Default for OwnedBackend<C> {
     }
 }
 impl<C> OwnedBackend<C> {
+    /// Fresh recovery may relaunch only before this desktop has reserved any child.
+    pub fn is_vacant(&self) -> bool {
+        self.reserved.is_none() && self.child.is_none() && self.process_group.is_none()
+    }
+
     pub fn replace_stopped(
         &mut self,
         old: Generation,

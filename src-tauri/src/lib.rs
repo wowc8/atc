@@ -2,6 +2,10 @@
 
 mod confirmed_maintenance;
 #[cfg(unix)]
+mod fresh_recovery;
+#[cfg(unix)]
+mod fresh_recovery_commands;
+#[cfg(unix)]
 mod restore_confirmed;
 
 #[cfg(unix)]
@@ -279,6 +283,8 @@ pub fn run() {
                 recovery_transaction_status,
                 recovery_activate_confirmed,
                 recovery_source_rollback_confirmed,
+                fresh_recovery_commands::recovery_fresh_prepare_confirmed,
+                fresh_recovery_commands::recovery_fresh_launch_confirmed,
                 recovery_review_open,
                 recovery_generation_materialize,
                 recovery_review_close
@@ -324,8 +330,15 @@ pub fn run() {
                     // show a useful error instead of an invisible crash/spinner.
                     let start = || -> Result<(), Box<dyn std::error::Error>> {
                         let source = runtime_home(app.path().home_dir()?)?.canonicalize()?;
-                        let home = native_adapter::NativeAdapter::resolve_runtime_home(&source)
+                        let fresh_root = fresh_recovery_commands::selection_root(app.handle())
                             .map_err(std::io::Error::other)?;
+                        let selected = fresh_recovery::resolve(&fresh_root, &source)
+                            .map_err(std::io::Error::other)?;
+                        // Explicit new-store selection is NOT authority over the blocked
+                        // original homes. Ordinary launch still takes a fresh backend lease.
+                        let home = native_adapter::NativeAdapter::resolve_runtime_home(
+                            selected.as_deref().unwrap_or(&source),
+                        ).map_err(std::io::Error::other)?;
                         let journal = home.join(".atc").join("maintenance-intent.json");
                         maintenance_journal::ensure_clear(&journal)
                             .map_err(std::io::Error::other)?;

@@ -53,10 +53,37 @@ startup. Do not delete its blockers as a workaround.
 
 A late write/validation failure retains output staging/reservation blockers. Never
 overwrite or automatically retry partial output. Keep evidence and investigate;
-a different fresh output requires a new explicit operator decision. This command
-is not exposed as a speculative native mutation IPC or an automatically enabled UI
-button. Broader Settings-driven recovery, packaged desktop/IPC acceptance, and
-non-empty-runtime lost-custody reconciliation remain separate unfinished work.
+a different fresh output requires a new explicit operator decision. The CLI does
+not itself select or launch a home.
+
+## Restricted desktop selection (local implementation; not installed acceptance)
+
+Settings and the startup recovery status surface expose **Recover into a fresh
+paused home** only when desktop custody is unavailable. The native commands refuse
+any retained/reserved child, review, maintenance owner, or quit operation. Supply
+canonical source and exact operation/transaction IDs, then explicitly consent to
+preparation/selection. A separate confirmation requests desktop relaunch. No
+relaunch or agent resume happens automatically.
+
+The installed adjacent sidecar is invoked with a 120-second deadline, a bounded
+64-KiB receipt, and no maintenance credentials. Before spawning, a private durable
+attempt record reserves the one attempt. Timeout/error/invalid receipt retains the
+attempt record, captured receipt and any output; both replay and startup selection
+are blocked. Do not delete these files or retry speculatively. Only this freshly
+spawned worker group is stopped on timeout, never either original runtime.
+Successful validated selection is exclusively written and synced before the
+attempt record is removed and the directory synced. Startup validates root inode /
+device, anchor, pause policy and absence of incomplete markers; it uses ordinary
+native startup and a new home lease, not inherited custody.
+
+**Important limitation:** the desktop store is in application data beneath the user
+home. It must be disjoint from BOTH preserved homes. A legacy source rooted at the
+entire user home therefore refuses this path before worker attempt/output writes.
+This does not solve that common legacy layout or general non-empty-runtime crash
+recovery. The CLI's explicitly chosen disjoint output remains a separate procedure;
+no alternate-store design or original-home unblock is implemented here. Functional
+Rust/CLI fixtures and mocked frontend tests are not packaged desktop/real IPC or
+relaunch acceptance. Those gates remain pending.
 
 ## Retained-owner reconnect
 
