@@ -31,6 +31,8 @@ class UpdaterFeedTests(unittest.TestCase):
         ):
             self.assertEqual(feed.channel(tag), channel)
         for older, newer in (
+            ("0.1.0-rc.30", "0.1.0"),
+            ("0.1.0", "0.1.1"),
             ("1.0.0-rc.9", "1.0.0-rc.10"),
             ("1.0.0-rc.10", "1.0.0"),
             ("1.0.0", "1.1.0-alpha"),

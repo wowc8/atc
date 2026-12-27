@@ -56,6 +56,29 @@ export const UPDATER_UNAVAILABLE =
   "Installation is unavailable: signed-fixture acceptance and installed-app lifecycle validation are pending.";
 const UpdaterContext = createContext<UseUpdaterReturn | null>(null);
 
+function preparationError(error: unknown): string {
+  // Native returns fixed codes. Never display raw IPC/plugin/network errors.
+  const messages: Record<string, string> = {
+    updater_feed_unavailable:
+      "The signed update feed is unavailable for this channel.",
+    updater_feed_invalid: "The signed update feed is invalid.",
+    updater_transport_failed: "Could not fetch signed update data.",
+    updater_platform_unavailable:
+      "The signed update feed has no candidate for this platform.",
+    updater_configuration_invalid: "Signed update configuration is invalid.",
+    updater_signature_failed: "Signed update signature verification failed.",
+    updater_timeout: "Signed update preparation timed out.",
+    updater_cancelled: "Signed update preparation was cancelled.",
+    updater_payload_too_large:
+      "The signed update exceeds the download size limit.",
+  };
+  const message =
+    typeof error === "string" && Object.hasOwn(messages, error)
+      ? messages[error]
+      : "Signed update preparation failed.";
+  return `${message} Nothing installed.`;
+}
+
 /** One shell-owned controller shared by Settings and the banner. No automatic
  * network polling, install, or restart. Public release discovery is not trust. */
 function useUpdaterController(): UseUpdaterReturn {
@@ -111,11 +134,9 @@ function useUpdaterController(): UseUpdaterReturn {
           ? `Signature verified for ${result.version}. ${result.install_enabled === true ? "Prepared; explicit confirmation is required. Nothing installed." : "Installation awaits signed-fixture acceptance; nothing installed."}`
           : "No newer signed update on this channel.",
       );
-    } catch {
+    } catch (error) {
       if (epoch === signedEpoch.current)
-        setSignedState(
-          "Signed update unavailable or signature verification failed. Nothing installed.",
-        );
+        setSignedState(preparationError(error));
     } finally {
       if (preparing.current === epoch) {
         preparing.current = null;

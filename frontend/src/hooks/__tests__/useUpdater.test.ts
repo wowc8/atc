@@ -40,6 +40,50 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe("shared signed updater controller", () => {
+  it.each([
+    ["updater_feed_unavailable", "feed is unavailable for this channel"],
+    ["updater_feed_invalid", "feed is invalid"],
+    ["updater_transport_failed", "Could not fetch signed update data"],
+    ["updater_platform_unavailable", "no candidate for this platform"],
+    ["updater_configuration_invalid", "configuration is invalid"],
+    ["updater_signature_failed", "signature verification failed"],
+    ["updater_timeout", "timed out"],
+    ["updater_cancelled", "was cancelled"],
+    ["updater_payload_too_large", "download size limit"],
+    ["https://untrusted.invalid/private-path", "preparation failed"],
+    ["__proto__", "preparation failed"],
+    [new Error("private diagnostic"), "preparation failed"],
+  ])(
+    "reports safe preparation category %s and clears prior custody",
+    async (error, message) => {
+      desktop();
+      const { result } = renderHook(useUpdater, { wrapper });
+      await waitFor(() => expect(result.current.version).not.toBeNull());
+      invoke.mockResolvedValueOnce({
+        state: "verified",
+        version: "2.0.0",
+        install_enabled: true,
+        candidate_id: 42,
+      });
+      await act(() => result.current.prepareSignedUpdate());
+      expect(result.current.canInstall).toBe(true);
+      invoke.mockRejectedValueOnce(error);
+      await act(() => result.current.prepareSignedUpdate());
+      expect(result.current.signedState).toContain(message);
+      expect(result.current.signedState).toContain("Nothing installed.");
+      expect(result.current.signedState).not.toContain("private");
+      expect(result.current.canInstall).toBe(false);
+      expect(result.current.signedCandidateId).toBeNull();
+      expect(result.current.signedBusy).toBe(false);
+      await act(() => result.current.downloadAndInstall());
+      expect(
+        invoke.mock.calls.some(
+          ([command]) => command === "updater_install_confirmed",
+        ),
+      ).toBe(false);
+    },
+  );
+
   it("prepares through native custody and discards without plugin install or restart", async () => {
     desktop();
     const { result } = renderHook(useUpdater, { wrapper });

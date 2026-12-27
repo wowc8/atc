@@ -71,7 +71,7 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
             .map_err(|_| "updater_configuration_invalid")?
             .check()
             .await
-            .map_err(|_| "updater_check_failed")?;
+            .map_err(|error| check_error_code(&error))?;
         let Some(update) = update else {
             return Ok(None);
         };
@@ -82,7 +82,7 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         let bytes = bounded_download(&update).await?;
         update
             .verify(&bytes)
-            .map_err(|_| "updater_download_or_signature_failed")?;
+            .map_err(|_| "updater_signature_failed")?;
         Ok::<_, &'static str>(Some(Verified {
             update,
             bytes,
@@ -110,6 +110,24 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         install_enabled: SIGNED_FIXTURE_ACCEPTED && cfg!(target_os = "macos"),
         candidate_id: epoch,
     })
+}
+
+// Return only fixed categories across IPC: plugin diagnostics may contain URLs,
+// filesystem paths or untrusted response text. A missing feed is not up-to-date
+// and does not imply that payload signature verification was attempted.
+fn check_error_code(error: &tauri_plugin_updater::Error) -> &'static str {
+    use tauri_plugin_updater::Error;
+    match error {
+        Error::ReleaseNotFound => "updater_feed_unavailable",
+        Error::Serialization(_) | Error::Semver(_) => "updater_feed_invalid",
+        Error::Reqwest(error) if error.is_decode() => "updater_feed_invalid",
+        Error::Reqwest(_) => "updater_transport_failed",
+        Error::TargetNotFound(_) | Error::TargetsNotFound(_) => "updater_platform_unavailable",
+        Error::EmptyEndpoints | Error::InsecureTransportProtocol | Error::UrlParse(_) => {
+            "updater_configuration_invalid"
+        }
+        _ => "updater_check_failed",
+    }
 }
 
 #[tauri::command]
@@ -434,6 +452,45 @@ async fn read_bounded(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn check_failures_keep_safe_categories_without_plugin_details() {
+        use tauri_plugin_updater::Error;
+        let invalid_json = serde_json::from_str::<serde_json::Value>("not json").unwrap_err();
+        // This fixture never sends a request or consults host proxy settings.
+        let transport = reqwest::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap()
+            .get("invalid URL")
+            .build()
+            .unwrap_err();
+        for (error, expected) in [
+            (Error::ReleaseNotFound, "updater_feed_unavailable"),
+            (Error::Serialization(invalid_json), "updater_feed_invalid"),
+            (Error::Reqwest(transport), "updater_transport_failed"),
+            (
+                Error::TargetNotFound("private-target".into()),
+                "updater_platform_unavailable",
+            ),
+            (
+                Error::TargetsNotFound(vec!["private-target".into()]),
+                "updater_platform_unavailable",
+            ),
+            (Error::EmptyEndpoints, "updater_configuration_invalid"),
+            (
+                Error::InsecureTransportProtocol,
+                "updater_configuration_invalid",
+            ),
+            (
+                Error::Network("private diagnostic".into()),
+                "updater_check_failed",
+            ),
+        ] {
+            assert_eq!(check_error_code(&error), expected);
+            assert!(!check_error_code(&error).contains("private"));
+        }
+    }
+
     fn response_fixture(
         headers: &'static str,
         body: &'static [u8],

@@ -124,6 +124,19 @@ Do not mutate accepted release assets or tags. Installed legacy `0.1.0` clients
 remain stable-channel; a historically RC-labeled download cannot override native
 SemVer. They cannot discover older `0.1.0-rc.*` releases.
 
+Preparation reports fixed native failure categories without exposing raw plugin
+errors. A missing/non-successful feed is **unavailable**, never up to date or a
+signature failure; malformed feed metadata, transport failure and absent platform
+are distinct. Only failure of the pinned payload verifier reports signature
+verification failure. Unknown failures retain a generic preparation error and
+clear frontend candidate custody. No error category grants install authority.
+
+For the first stable update from an installed `0.1.0`, publish an independently
+accepted stable version greater than `0.1.0` through the protected publication
+workflow. An RC label on an installer does not change its embedded native version
+or move a stable client to the prerelease channel. Do not repoint stable clients
+to prerelease or bypass signed-fixture acceptance to make a candidate discoverable.
+
 ## Remaining activation and acceptance gates
 
 This is real release/config/feed plumbing, **not a working one-click updater**.
