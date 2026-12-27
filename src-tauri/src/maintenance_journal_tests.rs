@@ -112,8 +112,11 @@ fn malformed_directory_symlink_and_overflow_fail_closed() {
 
 #[test]
 fn actual_native_lifecycle_journals_before_unavailable_transport() {
-    let dir = directory();
-    let path = dir.join("intent.json");
+    // Provisioning pins the canonical home above .atc, not the temp parent.
+    let dir = directory().canonicalize().unwrap();
+    let journal_dir = dir.join(".atc");
+    std::fs::create_dir(&journal_dir).unwrap();
+    let path = journal_dir.join("intent.json");
     let mut adapter = crate::native_adapter::NativeAdapter::provision_owned_journaled(
         Generation(1),
         path.clone(),
