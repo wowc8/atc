@@ -22,6 +22,62 @@ async def prepared(source):
     return home, prepare_activation(home, activation_plan(home))
 
 
+async def test_selected_sidecar_dispatch_materializes_without_runtime(source, disposable_home):
+    import socket
+    import subprocess
+    import sys
+
+    home, record = await prepared(source)
+    before = {p.name: p.read_bytes() for p in home.iterdir()}
+    parent, channel = socket.socketpair()
+    parent.settimeout(10)
+    try:
+        worker = subprocess.Popen(
+            [
+                sys.executable,
+                "-m",
+                "atc.server_main",
+                "--maintenance-generation-worker",
+                str(home),
+                record["transaction_id"],
+                str(channel.fileno()),
+            ],
+            pass_fds=(channel.fileno(),),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            start_new_session=True,
+        )
+        channel.close()
+        try:
+            data = bytearray()
+            while chunk := parent.recv(4096):
+                data.extend(chunk)
+                assert len(data) <= 65536
+            _, errors = worker.communicate(timeout=10)
+            assert worker.returncode == 0, errors.decode()
+        finally:
+            if worker.poll() is None:
+                worker.kill()
+                worker.wait(timeout=5)
+        receipt = json.loads(data)
+        candidate = Path(receipt["home"])
+        assert receipt == json.loads((candidate / "generation-receipt.json").read_bytes())
+        assert receipt["state"] == "generation_materialized"
+        assert receipt["runtime_enabled"] is False
+        assert receipt["auto_resume"] is False
+        assert {p.name: p.read_bytes() for p in home.iterdir()} == before
+        with closing(sqlite3.connect(candidate / "atc.db")) as conn:
+            assert conn.execute("SELECT status FROM sessions").fetchone() == ("disconnected",)
+        from atc.core.home_ownership import HomeLease
+
+        for selected in (home, candidate):
+            lease = HomeLease(selected)
+            lease.close()
+    finally:
+        parent.close()
+        channel.close()
+
+
 async def test_materializes_separate_paused_copy(source, disposable_home, monkeypatch):
     from atc.backup.restored_generation import materialize_generation
     from atc.backup.review import INCOMPLETE, guard_incomplete

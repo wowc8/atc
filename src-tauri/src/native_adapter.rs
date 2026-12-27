@@ -1,5 +1,8 @@
 //! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
+#[path = "restored_generation.rs"]
+mod restored_generation;
+
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
 use std::{
@@ -28,6 +31,9 @@ pub struct NativeAdapter {
     runtime_ledger: Option<RuntimeLedger>,
     normal_command: Option<(std::path::PathBuf, Vec<String>)>,
     replacement: Option<normal_replacement::Replacement>,
+    // Retain unresolved generation groups across IPC errors; never report later
+    // lifecycle success while cleanup remains unverified.
+    generation_worker: Option<crate::owned_child::OwnedChild>,
     purpose: Option<Purpose>,
     managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
@@ -83,6 +89,7 @@ impl NativeAdapter {
             runtime_ledger: None,
             normal_command: None,
             replacement: None,
+            generation_worker: None,
             purpose: None,
             managed_child: None,
             current,
@@ -202,6 +209,7 @@ impl NativeAdapter {
     /// handoff as maintenance. It never substitutes a forced signal for success.
     /// Retained-runtime inventory remains conservatively refused by the backend.
     pub fn graceful_quit(&mut self) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         let journal = self
             .journal
             .clone()
@@ -247,6 +255,7 @@ impl NativeAdapter {
     }
 
     fn owned_request(&mut self, operation: &str) -> Result<Vec<u8>, &'static str> {
+        self.ensure_generation_cleanup()?;
         let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,
             "operation": operation, "identity": self.identity});
         self.owned
@@ -256,6 +265,7 @@ impl NativeAdapter {
     }
 
     fn check(&self, generation: Generation) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         if generation != self.current {
             return Err("maintenance_generation_mismatch");
         }
@@ -503,6 +513,7 @@ impl Backend for NativeAdapter {
         self.acquire_home_lease()
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         self.owned
             .as_ref()
             .ok_or("native_home_lease_unavailable")?

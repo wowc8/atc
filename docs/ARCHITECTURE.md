@@ -11,6 +11,9 @@ prepared consent under two offline leases; see [decision 029](design_logs/029-re
 It persists disconnected/interrupted work without changing the staged rollback
 artifacts, but retains startup blockers and does not yet start or select a normal
 runtime. Native live-source custody, routing and ordinary UI acceptance remain open.
+The production native caller now invokes this offline transform through the selected
+sidecar's private generation-worker dispatch; see [decision 030](design_logs/030-native-restored-generation-caller.md).
+Its receipt still reports runtime disabled and it does not perform live activation.
 
 ## Overview
 

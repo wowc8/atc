@@ -46,6 +46,10 @@ if __name__ == "__main__":
         from atc.core.paused_candidate import main
 
         del sys.argv[1]
+    elif sys.argv[1:2] == ["--maintenance-generation-worker"]:
+        from atc.backup.generation_worker import main
+
+        del sys.argv[1]
     else:
         from atc.api.app import main
 

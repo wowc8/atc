@@ -201,10 +201,10 @@ impl NativeAdapter {
             .replace_stopped(self.current, generation, replacement.child.clone(), group)
             .map_err(|_| "ownership_mismatch")?;
         let old = self.current;
-        let replacement = self.replacement.take().unwrap();
+        let mut replacement = self.replacement.take().unwrap();
         self.managed_child = Some(replacement.child);
-        self.owned = replacement.adapter.owned;
-        self.identity = replacement.adapter.identity;
+        self.owned = replacement.adapter.owned.take();
+        self.identity = replacement.adapter.identity.take();
         self.current = generation;
         self.ready = None;
         // The intent remains a crash blocker THROUGH activation. A durable commit

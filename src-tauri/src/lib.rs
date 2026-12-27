@@ -50,6 +50,34 @@ async fn recovery_review_close(app: tauri::AppHandle) -> Result<(), String> {
     .await
     .map_err(|_| "review_close_worker_failed".to_string())?
 }
+#[cfg(unix)]
+#[tauri::command]
+async fn recovery_generation_materialize(
+    app: tauri::AppHandle,
+    operation: String,
+    transaction: String,
+    confirmed: bool,
+) -> Result<serde_json::Value, String> {
+    if !confirmed {
+        return Err("explicit_confirmation_required".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<BackendState>();
+        let review = state.review.lock().map_err(|_| "review_busy")?;
+        if review.is_some() {
+            return Err("close_recovery_review_before_materialization".to_string());
+        }
+        let mut owner = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
+        owner
+            .as_mut()
+            .ok_or("maintenance_owner_missing")?
+            .materialize_restored_generation(&operation, &transaction)
+            .map_err(str::to_string)
+    })
+    .await
+    .map_err(|_| "generation_worker_failed".to_string())?
+}
+
 pub mod maintenance;
 
 #[tauri::command]
@@ -157,6 +185,7 @@ pub fn run() {
                 signed_update::updater_install_confirmed,
                 maintenance_confirmed,
                 recovery_review_open,
+                recovery_generation_materialize,
                 recovery_review_close
             ])
             .on_menu_event(|handle, event| {
