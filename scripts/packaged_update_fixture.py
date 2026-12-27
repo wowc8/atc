@@ -42,6 +42,15 @@ ROOT = Path(__file__).resolve().parents[1]
 CONSENT = "--consent-disposable-signed-update"
 TARGET = "signed_update_acceptance"
 SAFE_PATH = "/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+GENERATED_DIRS = {
+    "frontend/node_modules",
+    "frontend/dist",
+    "src-tauri/target",
+    "src-tauri/gen",
+    "src-tauri/binaries",
+    "build",
+}
+GENERATED_FILES = {"frontend/tsconfig.tsbuildinfo"}
 
 
 def snapshot(root: Path) -> dict[str, str]:
@@ -190,6 +199,10 @@ def archive_inputs(archive: bytes) -> dict[str, str]:
                 or ".." in Path(member.name).parts
             ):
                 raise ValueError("reviewed archive contains unsupported source entry")
+            if member.name in GENERATED_FILES or any(
+                member.name.startswith(name + "/") for name in GENERATED_DIRS
+            ):
+                continue
             stream = tar.extractfile(member)
             if stream is None:
                 raise ValueError("source entry unavailable")
@@ -198,14 +211,7 @@ def archive_inputs(archive: bytes) -> dict[str, str]:
 
 
 def input_snapshot(source: Path) -> dict[str, str]:
-    excluded = {
-        "frontend/node_modules",
-        "frontend/dist",
-        "src-tauri/target",
-        "src-tauri/gen",
-        "src-tauri/binaries",
-        "build",
-    }
+    excluded = GENERATED_DIRS
     result = {}
     for directory, dirs, files in os.walk(source, followlinks=False):
         base = Path(directory)
@@ -222,7 +228,7 @@ def input_snapshot(source: Path) -> dict[str, str]:
         ]
         for name in files:
             path = base / name
-            if name.endswith((".pyc", ".tsbuildinfo")):
+            if name.endswith(".pyc") or str(path.relative_to(source)) in GENERATED_FILES:
                 continue
             if path.is_symlink():
                 raise ValueError("source symlink refused")
@@ -338,6 +344,14 @@ def build(a: argparse.Namespace) -> None:
         if any(not (m.isfile() or m.isdir()) for m in tar.getmembers()):
             raise ValueError("reviewed archive must contain only regular files/directories")
         tar.extractall(source, filter="data")
+    # The archive remains byte-exact, including any tracked generated cache.
+    # No archived output may seed this build (tsbuildinfo is historically tracked).
+    for name in GENERATED_DIRS:
+        generated = source / name
+        if generated.exists():
+            shutil.rmtree(generated)
+    for name in GENERATED_FILES:
+        (source / name).unlink(missing_ok=True)
     before = archive_inputs(archive)
     if input_snapshot(source) != before:
         raise ValueError("archive inputs do not match extracted checkout")

@@ -77,6 +77,8 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
                 "frontend/src/main.ts": b"reviewed frontend",
                 "src-tauri/tests/signed_update_acceptance.rs": b"reviewed shell",
                 "scripts/build_sidecar.sh": b"reviewed recipe",
+                "frontend/tsconfig.tsbuildinfo": b"stale tracked generated cache",
+                "frontend/dist/stale.html": b"stale tracked frontend output",
             }.items():
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
@@ -99,6 +101,8 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
             source = args.output / "source"
             stdout = "tool output"
             if command[0] == "bash":
+                self.assertFalse((source / "frontend/tsconfig.tsbuildinfo").exists())
+                self.assertFalse((source / "frontend/dist/stale.html").exists())
                 binary = source / "src-tauri/binaries/atc-server-aarch64-apple-darwin"
                 binary.parent.mkdir(parents=True)
                 binary.write_bytes(b"fresh reviewed backend")

@@ -94,6 +94,11 @@ argument identifies the intended reviewed input; it does not attest independent
 review approval. Retained `source.tar` comes from `git archive` of that commit, so
 untracked/ignored working files (including old build outputs) never enter it.
 The extracted source, recipes and dependency locks are retained with the build.
+Known generated directories and the historically tracked
+`frontend/tsconfig.tsbuildinfo` cache are removed from the extracted build tree
+before any recipe runs, while remaining preserved in the exact archive. They are
+excluded from the source-only manifest and rebuilt; stale archived outputs cannot
+seed the sidecar/frontend/shell build.
 
 The controller invokes the existing `build_sidecar.sh`, `npm ci --ignore-scripts`
 and established `npm run build` recipe there, then compiles each separate
