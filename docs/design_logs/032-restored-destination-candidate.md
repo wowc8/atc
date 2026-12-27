@@ -16,6 +16,19 @@ refuse. The same inherited HomeLease and authoritative fenced admission are used
 Activation remains prohibited by the existing signed-update-only commit guard.
 No markers are removed, no home selected and no desktop ledger transferred.
 
+PR400 correction: only the validated private restored factory binds a historical
+inventory evidence capability to its already-installed gate. It checks the offline
+copy's detached terminal fields and paused controls before retaining exact session
+identities. Fresh request-bound evidence requires destination lease custody, exact
+restored UUIDs, replacement-pending and the admission fence with zero inflight work.
+The normal Admission drain still checks active statuses, full bounded inventory,
+identity equality and evidence expiry; ordinary live-source provider quiescence is
+unchanged. No absent pane or disconnected label alone grants live-source idleness.
+The capability is not activation permission; signed-update commit guards remain.
+The new factory/channel and negative regressions are selected by both workflows.
+Local Python execution was approval-blocked in the correction run; these changes
+remain unaccepted until authorized behavioral and independent regression execution.
+
 Unresolved destination custody is retained even if the source adapter is dropped;
 this deliberately leaks process-local ownership until explicit recovery, not a
 cleanup success. Stop/rollback/crash reconciliation and durable candidate-start

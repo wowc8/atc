@@ -76,9 +76,73 @@ def create_app() -> Any:
     record = validate(home, fd, os.environ["ATC_RESTORED_TRANSACTION"])
     token = _authority.set(record)
     try:
-        return normal_app()
+        app = normal_app()
+        _bind_paused_inventory(app, record)
+        return app
     finally:
         _authority.reset(token)
+
+
+def _bind_paused_inventory(app: Any, record: dict[str, Any]) -> None:
+    """Authorize historical identities only in this isolated, never-resumed generation.
+
+    This is NOT provider evidence about the source's retained processes. These
+    records were copied offline, detached and digest-validated under destination
+    custody. The sticky admission fence excludes independent runtime inputs in
+    this generation. No live-source gate receives this capability.
+    """
+    import asyncio
+    import sqlite3
+    from contextlib import closing
+
+    from atc.runtime.quiescence import (
+        QuiescenceEvidence,
+        QuiescenceRequest,
+        QuiescenceState,
+        RetainedRuntime,
+    )
+
+    lease = app.state.home_lease
+    gate = app.state.maintenance
+    if not authorized(lease.home) or not lease.replacement or not gate.fenced:
+        raise ValueError("restore_paused_authority_missing")
+    # Read-only, before lifespan resources start; validated offline DB only.
+    with closing(sqlite3.connect((lease.home / "atc.db").as_uri() + "?mode=ro", uri=True)) as db:
+        rows = db.execute(
+            "SELECT status,id,provider,host,tmux_pane,tmux_session,auto_accept,alternate_on "
+            "FROM sessions"
+        ).fetchall()
+    if any(
+        row[0] not in {"completed", "cancelled", "error", "disconnected"}
+        or any(value is not None for value in row[3:6])
+        or row[6] != 0
+        or row[7] != 0
+        for row in rows
+    ):
+        raise ValueError("restore_inventory_not_paused")
+    inventory = frozenset(RetainedRuntime(*row[1:5]) for row in rows)
+    expected = (record["identity"]["instance_id"], record["identity"]["generation"])
+
+    async def inspect(identity: RetainedRuntime, request: QuiescenceRequest) -> QuiescenceEvidence:
+        # Fresh observation, no await: custody/fence cannot change across this
+        # evidence interval through admitted runtime work. Admission validates the
+        # request, identities, expiry and inflight count again after all awaits.
+        isolated = (
+            lease.fd >= 0
+            and gate.fenced
+            and not gate.inflight
+            and app.state.replacement_pending
+            and (lease.instance_id, lease.generation) == expected
+            and (gate.instance_id, gate.generation) == expected
+            and (request.instance_id, request.generation) == expected
+            and identity in inventory
+        )
+        state = QuiescenceState.QUIESCENT if isolated else QuiescenceState.UNKNOWN
+        return QuiescenceEvidence(
+            identity, state, request, asyncio.get_running_loop().time(), request.deadline
+        )
+
+    gate.quiescence_check = inspect
 
 
 def main() -> None:

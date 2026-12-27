@@ -46,7 +46,7 @@ jobs:
           export HOME="$(mktemp -d)" ATC_HOME="$(mktemp -d)" TMUX_TMPDIR="$(mktemp -d)" PYTHONPATH="$PWD/src"
           python -c 'import atc, sys; print(sys.executable, atc.__file__)'
           python -m py_compile scripts/packaged_update_fixture.py scripts/signed_artifact_fixture.py
-          python -m pytest --noconftest tests/unit/test_server_port_preflight.py tests/unit/test_paused_candidate.py tests/unit/test_operational_transfer.py tests/unit/test_maintenance_checkpoint.py tests/unit/test_operational_ownership.py tests/unit/test_home_ownership.py tests/unit/test_maintenance_quiescence.py tests/unit/test_maintenance_integration.py tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py tests/unit/test_restore_activation_consent.py tests/unit/test_restored_generation.py tests/unit/test_generation_worker.py -q
+          python -m pytest --noconftest tests/unit/test_server_port_preflight.py tests/unit/test_paused_candidate.py tests/unit/test_operational_transfer.py tests/unit/test_maintenance_checkpoint.py tests/unit/test_operational_ownership.py tests/unit/test_home_ownership.py tests/unit/test_maintenance_quiescence.py tests/unit/test_maintenance_integration.py tests/unit/test_maintenance_admission.py tests/unit/test_maintenance_nesting.py tests/unit/test_runtime_service.py tests/unit/test_restore_activation_consent.py tests/unit/test_restored_generation.py tests/unit/test_restored_runtime.py tests/unit/test_generation_worker.py -q
           cargo test --manifest-path tests/native-maintenance/Cargo.toml --locked
           # Reviewer probe body is unchanged; only its module path is portable.
           cargo run --manifest-path tests/lease-receiver-probes/Cargo.toml --locked
