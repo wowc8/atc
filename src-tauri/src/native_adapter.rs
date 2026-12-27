@@ -265,6 +265,7 @@ impl NativeAdapter {
     }
 
     fn check(&self, generation: Generation) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         if generation != self.current {
             return Err("maintenance_generation_mismatch");
         }
@@ -512,6 +513,7 @@ impl Backend for NativeAdapter {
         self.acquire_home_lease()
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         self.owned
             .as_ref()
             .ok_or("native_home_lease_unavailable")?

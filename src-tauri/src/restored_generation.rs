@@ -248,6 +248,10 @@ mod tests {
         assert_eq!(adapter.preflight(), Err("generation_cleanup_pending"));
         assert_eq!(adapter.graceful_quit(), Err("generation_cleanup_pending"));
         assert_eq!(
+            adapter.check(crate::maintenance::Generation(1)),
+            Err("generation_cleanup_pending")
+        );
+        assert_eq!(
             run(
                 Path::new("/missing"),
                 &[],
