@@ -20,6 +20,11 @@ Cancellation does not invalidate status or reserve activation. These are fronten
 freshness rules, not native recovery authority or runtime acceptance.
 Frontend mocks, composed native fixtures and
 Tauri compilation are separate evidence scopes, not installed-product acceptance.
+The Backup panel distinguishes disabled in-place overwrite from the staged
+review/consented desktop activation workflow. Its concise Backup/Restore
+summaries are unchanged. Details retain external-file/running-session limitations,
+paused activation, exact-custody rollback and the absence of general lost-custody
+crash recovery; the restricted fresh-source CLI is not a Settings action.
 
 Lost-custody reconciliation remains incomplete for homes with retained runtime
 identities. A restricted explicit offline escape hatch now prepares a NEW paused
