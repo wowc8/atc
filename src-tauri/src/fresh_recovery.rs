@@ -40,6 +40,32 @@ fn read(path: &Path) -> Result<Value, &'static str> {
     serde_json::from_slice(&bytes).map_err(|_| "fresh_selection_evidence_invalid")
 }
 
+/// Operator-provisioned durable storage. Validation is read-only: never create,
+/// chmod, canonicalize an alias into acceptance, or fall back to app-data on error.
+/// The same configured path must be supplied on preparation, relaunch and startup.
+/// Disjointness from BOTH originals is still enforced before worker publication.
+pub fn configured_store(path: &Path) -> Result<PathBuf, &'static str> {
+    let metadata = fs::symlink_metadata(path).map_err(|_| "fresh_external_store_invalid")?;
+    if !path.is_absolute()
+        || !metadata.is_dir()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+        || path.canonicalize().ok().as_deref() != Some(path)
+    {
+        return Err("fresh_external_store_invalid");
+    }
+    Ok(path.to_path_buf())
+}
+
+/// A selected data-only recovery is a separate home namespace, not authority to
+/// ignore original-home blockers. Providers/config discovery must not use the
+/// preserved user's HOME. Never change the desktop anchor or ordinary launches.
+pub fn isolate_selected_runtime(command: &mut Command, selected: Option<&Path>, home: &Path) {
+    if selected.is_some() {
+        command.env("HOME", home);
+    }
+}
+
 pub fn private_directory(path: &Path) -> Result<PathBuf, &'static str> {
     match fs::DirBuilder::new().mode(0o700).create(path) {
         Ok(()) => (),

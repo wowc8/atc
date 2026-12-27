@@ -56,6 +56,19 @@ async function mount() {
   );
   return user;
 }
+it("discloses the durable external-store layout without claiming populated-runtime recovery", async () => {
+  await mount();
+  expect(screen.getByText(/ATC_FRESH_RECOVERY_STORE/)).toHaveTextContent(
+    /existing private, canonical directory outside both originals on durable storage/,
+  );
+  expect(screen.getByText(/ATC_FRESH_RECOVERY_STORE/)).toHaveTextContent(
+    /Keep the same setting on every launch/,
+  );
+  expect(screen.getByText(/ATC_FRESH_RECOVERY_STORE/)).toHaveTextContent(
+    /not full non-empty-runtime crash recovery/,
+  );
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("recovery_transaction_status");
+});
 it("invokes preparation from the shared startup/Settings surface only after consent, and separately consents to relaunch", async () => {
   const user = await mount();
   const button = screen.getByRole("button", {

@@ -66,6 +66,13 @@ async def test_cli_to_new_normal_paused_home(tmp_path, monkeypatch, history):
     from atc.config import Settings
 
     monkeypatch.setenv("ATC_HOME", str(output))
+    # The original OS-home blocker remains authoritative. Native fresh selection
+    # launches only its NEW child with HOME=output, not an exemption in this guard.
+    from atc.backup.review import guard_maintenance_intent
+
+    monkeypatch.setenv("HOME", str(source))
+    with pytest.raises(ValueError, match="maintenance_recovery_required"):
+        guard_maintenance_intent(output)
     monkeypatch.setenv("HOME", str(output))
     app = create_app(Settings(database={"path": str(output / "atc.db")}))
     try:

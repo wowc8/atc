@@ -43,9 +43,20 @@ Settings/startup surface now adds explicit prepare/select and separately consent
 relaunch, guarded by an empty native child ledger, durable one-attempt reservation,
 a bounded sidecar worker, exclusive selection publication and startup resolver.
 It preserves original-home blockers and refuses all session/helper rows. The
-private desktop store must be disjoint from the original homes: legacy sources
-rooted at the entire user home refuse this path. This is NOT general desktop crash
-recovery or packaged/real-IPC acceptance; see the runbook for retained uncertainty.
+private desktop store must be disjoint from the original homes. Legacy sources
+rooted at the entire user home can use an explicitly configured durable external
+`ATC_FRESH_RECOVERY_STORE`, shared by startup, preparation and relaunch. Explicit
+stores must already exist, be canonical/private/user-owned and remain configured
+on subsequent launches; invalid values never fall back to app-data. The override
+is validated before any app-data directory creation, avoiding recovery-store writes
+inside the preserved user home. Only a validated fresh selection launches its new
+backend child with HOME equal to its fresh runtime home, isolating config/provider
+home discovery and satisfying unchanged normal-home guards without admitting any
+old marker. Desktop anchor and ordinary startup HOME remain unchanged. Selection
+is not migrated and original blockers,
+exclusive leases and empty-runtime checks are unchanged. This is NOT general
+desktop crash recovery or packaged/real-IPC acceptance; see the runbook for retained
+uncertainty and operator launch requirements.
 
 The startup error
 screen now mounts native status and the same explicit retained-source rollback

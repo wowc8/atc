@@ -216,6 +216,101 @@ fn native_fresh_worker_deadline_and_receipt_limit() {
 }
 
 #[test]
+fn selected_runtime_isolates_only_new_child_home_not_ordinary_startup() {
+    let mut command = Command::new("unused-no-spawn");
+    command.env("HOME", "/preserved-original");
+    isolate_selected_runtime(&mut command, None, Path::new("/ordinary"));
+    let home = |command: &Command| {
+        command
+            .get_envs()
+            .find(|(key, _)| *key == "HOME")
+            .and_then(|(_, value)| value)
+            .unwrap()
+            .to_os_string()
+    };
+    assert_eq!(home(&command), "/preserved-original");
+    isolate_selected_runtime(
+        &mut command,
+        Some(Path::new("/selected")),
+        Path::new("/fresh-home"),
+    );
+    assert_eq!(home(&command), "/fresh-home");
+}
+
+#[test]
+fn external_store_requires_existing_private_canonical_directory_without_writes() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let store = private_directory(&f.0.join("external")).unwrap();
+    let before = snapshot(&f.0);
+    assert_eq!(configured_store(&store), Ok(store.clone()));
+    for invalid in [
+        PathBuf::from("relative"),
+        f.0.join("missing"),
+        store.join(".."),
+    ] {
+        assert_eq!(
+            configured_store(&invalid),
+            Err("fresh_external_store_invalid")
+        );
+    }
+    assert_eq!(snapshot(&f.0), before);
+    assert!(!f.0.join("missing").exists());
+    let alias = f.0.join("alias");
+    std::os::unix::fs::symlink(&store, &alias).unwrap();
+    assert_eq!(
+        configured_store(&alias),
+        Err("fresh_external_store_invalid")
+    );
+    fs::set_permissions(&store, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(
+        configured_store(&store),
+        Err("fresh_external_store_invalid")
+    );
+    assert_eq!(fs::metadata(&store).unwrap().mode() & 0o777, 0o755);
+}
+
+#[test]
+fn native_fresh_whole_user_home_external_store_preserves_originals() {
+    let f = Fixture::new();
+    provision(&f.0);
+    // The preserved source IS the entire simulated user home, not a child of it.
+    let anchor = f.0.join("source");
+    let destination = f.0.join("destination");
+    fs::create_dir_all(anchor.join("Library/Application Support/ATC")).unwrap();
+    fs::write(anchor.join("personal-file"), b"untouched").unwrap();
+    let store = private_directory(&f.0.join("external-volume-store")).unwrap();
+    let before = (snapshot(&anchor), snapshot(&destination));
+    let root = configured_store(&store).unwrap();
+    let result = prepare_and_select(
+        &python(),
+        &["-m".into(), "atc.server_main".into()],
+        &root,
+        &anchor,
+        &anchor,
+        "operation",
+        "transaction",
+        true,
+    )
+    .unwrap();
+    let home = PathBuf::from(result["home"].as_str().unwrap());
+    assert!(home.starts_with(&store));
+    assert!(!home.starts_with(&anchor));
+    // Same configuration on a fresh startup resolves the durable selection.
+    assert_eq!(
+        resolve(&configured_store(&store).unwrap(), &anchor),
+        Ok(Some(home))
+    );
+    assert_eq!(result["agents_paused"], true);
+    assert_eq!(result["auto_resume"], false);
+    assert_eq!((snapshot(&anchor), snapshot(&destination)), before);
+    assert!(!anchor
+        .join("Library/Application Support/ATC/fresh-recovery")
+        .exists());
+    assert!(!store.join(ATTEMPT).exists());
+}
+
+#[test]
 fn native_fresh_startup_rejects_partial_and_symlink_selection() {
     let f = Fixture::new();
     fs::write(f.0.join(SELECTION), b"{").unwrap();

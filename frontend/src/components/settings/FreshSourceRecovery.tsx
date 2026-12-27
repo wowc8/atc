@@ -82,8 +82,11 @@ export function FreshSourceRecovery({ available }: { available: boolean }) {
         session/helper rows in the originals or checkpoint. Historical
         disconnected/error rows do not prove process exit and are refused. This
         is not full non-empty-runtime crash recovery. The private desktop store
-        must not overlap either original home; legacy sources rooted at your
-        entire user home are refused by this desktop path.
+        must not overlap either original home. For a legacy source rooted at your
+        entire user home, launch the desktop with ATC_FRESH_RECOVERY_STORE set to
+        an existing private, canonical directory outside both originals on durable
+        storage. Keep the same setting on every launch; no original-home pointer
+        or automatic store migration is created.
       </p>
       {!open && (
         <button disabled={!available} onClick={() => setOpen(true)}>

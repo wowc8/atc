@@ -423,6 +423,9 @@ pub fn run() {
                             .env("ATC_MAINTENANCE_SOCKET", adapter.owned_path().unwrap())
                             .env("ATC_MAINTENANCE_OWNER", generation.0.to_string());
                         let mut command: std::process::Command = command.into();
+                        fresh_recovery::isolate_selected_runtime(
+                            &mut command, selected.as_deref(), &home,
+                        );
                         #[cfg(unix)]
                         {
                             use std::os::unix::process::CommandExt;

@@ -4,6 +4,12 @@ use std::path::PathBuf;
 use tauri::Manager;
 
 pub fn selection_root(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    // Read this BEFORE touching app-data: the legacy original can be the whole
+    // user home. No pointer, directory or relocation writes belong in that home.
+    if let Some(path) = std::env::var_os("ATC_FRESH_RECOVERY_STORE") {
+        return fresh_recovery::configured_store(std::path::Path::new(&path))
+            .map_err(str::to_string);
+    }
     let data = app
         .path()
         .app_data_dir()

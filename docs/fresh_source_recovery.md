@@ -76,14 +76,59 @@ attempt record is removed and the directory synced. Startup validates root inode
 device, anchor, pause policy and absence of incomplete markers; it uses ordinary
 native startup and a new home lease, not inherited custody.
 
-**Important limitation:** the desktop store is in application data beneath the user
-home. It must be disjoint from BOTH preserved homes. A legacy source rooted at the
-entire user home therefore refuses this path before worker attempt/output writes.
-This does not solve that common legacy layout or general non-empty-runtime crash
-recovery. The CLI's explicitly chosen disjoint output remains a separate procedure;
-no alternate-store design or original-home unblock is implemented here. Functional
-Rust/CLI fixtures and mocked frontend tests are not packaged desktop/real IPC or
-relaunch acceptance. Those gates remain pending.
+**Legacy whole-user-home layout:** the default desktop store beneath application
+data still cannot overlap either preserved home. For a source rooted at the
+entire user home, configure a durable **external** store before opening the
+desktop. No overlap rule is relaxed and neither original home is relocated or
+unblocked.
+
+### Supported external-store configuration
+
+1. Provision an existing directory outside BOTH original homes on durable local
+   storage (for example `/Volumes/Recovery/ATC-501`). It must be owned by the
+   current user with no group/other permission bits (0700 recommended). Use its
+   absolute canonical path, not a symlink, `..`, or a mount alias. The application
+   does not create or chmod an explicitly configured store.
+2. Launch the actual desktop executable with that store in its environment:
+
+   ```sh
+   export ATC_FRESH_RECOVERY_STORE=/Volumes/Recovery/ATC-501
+   /Applications/ATC.app/Contents/MacOS/ATC
+   ```
+
+   Use the executable name of the installed bundle if different. This is an
+   operator launch configuration, not a command to run against a live desktop.
+   Quit through the normal owned lifecycle first; do not kill unknown processes.
+3. In startup recovery, supply the canonical original source and exact IDs,
+   explicitly prepare/select the fresh paused home, then separately consent to
+   relaunch. Startup, preparation and relaunch all use the same configured store.
+   The store holds the attempt, receipt, selected-home record, new home and its
+   lease; no discovery pointer is written beneath the original user home. The
+   newly selected backend child uses `HOME` and `ATC_HOME` set to its new home:
+   normal factory guards therefore inspect that separate namespace, not an
+   exemption for old blockers. The desktop anchor and ordinary launches retain
+   their original HOME. Original user filesystem configuration/credentials are
+   not imported; provider setup must be handled separately, never auto-resumed.
+4. Keep this exact environment setting for **every subsequent launch**, including
+   after OS login. Direct executable launches inherit it; Finder launches need not.
+   This implementation does not install a login item or modify system launch
+   configuration. Do not switch stores, move a selected home/store, copy selection
+   records, or remove an unresolved attempt. Root inode/device bindings still
+   reject replacement. Back up the external store as important application data.
+
+An absent/unmounted, relative, aliased, nonprivate or otherwise invalid configured
+store fails closed; there is **no fallback** to app-data for a bad explicit value.
+If the variable is omitted, the existing default store is used; this cannot discover
+an external selection and may still encounter the unchanged original blockers.
+Set the same value again rather than deleting those blockers. Changing this
+configuration is not a supported migration of a previous selection, and unresolved
+attempts must be investigated in their original store.
+
+This provides data-only fresh-home recovery for the legacy layout **only when**
+both original leases and all existing empty-runtime/checkpoint requirements pass.
+General non-empty-runtime crash recovery is still unsupported. Functional Rust/CLI
+fixtures and mocked frontend tests are not packaged desktop/real IPC or relaunch
+acceptance. Those gates remain pending.
 
 ## Retained-owner reconnect
 
