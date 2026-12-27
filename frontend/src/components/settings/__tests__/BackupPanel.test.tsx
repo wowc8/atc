@@ -76,6 +76,10 @@ describe("BackupPanel safety contract", () => {
     expect(details).toHaveTextContent(
       "Backups do not recreate external files or running sessions on another computer",
     );
+    expect(details).toHaveTextContent("desktop recovery controls or operator CLI");
+    expect(details).toHaveTextContent("whole-user-home source is refused");
+    expect(details).toHaveTextContent("Launch requires separate consent");
+    expect(details).not.toHaveTextContent("not a Settings recovery action");
     expect(details).not.toHaveTextContent(
       "Safe portable restore is not available",
     );

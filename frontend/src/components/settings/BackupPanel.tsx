@@ -290,9 +290,13 @@ export function BackupPanel() {
             Agents remain paused after activation. Backups do not recreate
             external files or running sessions on another computer. General
             lost-custody crash recovery is not available; retained-owner
-            rollback requires exact live custody. Restricted offline
-            fresh-source recovery is an operator CLI procedure, not a Settings
-            recovery action.
+            rollback requires exact live custody. Restricted fresh-source
+            recovery can prepare a data-only paused home through the desktop
+            recovery controls or operator CLI, with exclusive leases and no
+            session/helper rows. Desktop preparation requires an empty native
+            child ledger and a store disjoint from both original homes; a
+            whole-user-home source is refused. Launch requires separate consent.
+            Never remove recovery blockers.
           </p>
         </details>
         <button

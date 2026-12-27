@@ -38,7 +38,14 @@ The normal Tower status contract also suppresses `auto_start_allowed` while
 paused, even with Tower enabled and auto-start configured. Frontend automatic
 start consumes this authoritative permission; explicit manual Start remains
 available and does not clear the durable pause policy.
-This CLI/factory vertical path is not general Settings/desktop crash recovery.
+The CLI/factory path remains separate from desktop selection. The restricted
+Settings/startup surface now adds explicit prepare/select and separately consented
+relaunch, guarded by an empty native child ledger, durable one-attempt reservation,
+a bounded sidecar worker, exclusive selection publication and startup resolver.
+It preserves original-home blockers and refuses all session/helper rows. The
+private desktop store must be disjoint from the original homes: legacy sources
+rooted at the entire user home refuse this path. This is NOT general desktop crash
+recovery or packaged/real-IPC acceptance; see the runbook for retained uncertainty.
 
 The startup error
 screen now mounts native status and the same explicit retained-source rollback

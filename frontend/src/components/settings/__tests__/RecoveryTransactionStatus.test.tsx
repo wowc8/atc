@@ -29,7 +29,9 @@ describe("native recovery status", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "maintenance_owner_missing",
     );
-    expect(screen.getAllByRole("button")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Refresh recovery status" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Return to source with agents paused" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Recover into a fresh paused home" })).toBeEnabled();
     expect(invoke).toHaveBeenCalledWith("recovery_transaction_status");
   });
   it("refuses an enabling or automatic-resume response", async () => {
