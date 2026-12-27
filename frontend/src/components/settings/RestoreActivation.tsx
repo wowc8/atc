@@ -1,7 +1,11 @@
 import { useRef, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { api } from "../../utils/api";
+import {
+  recoveryActivationKey,
+  recoveryStatusKey,
+} from "./RecoveryTransactionStatus";
 
 interface ActivationDocument {
   version: 1;
@@ -32,6 +36,7 @@ const digest = (value: unknown) =>
   typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
 
 export function RestoreActivation(props: Props) {
+  const queryClient = useQueryClient();
   const [confirmed, setConfirmed] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const [transaction, setTransaction] = useState<string | null>(null);
@@ -78,7 +83,18 @@ export function RestoreActivation(props: Props) {
     },
   });
   const activate = useMutation({
+    mutationKey: recoveryActivationKey,
     retry: false,
+    onMutate: async () => {
+      // A pre-handoff read must not become the post-handoff status.
+      await queryClient.cancelQueries({ queryKey: recoveryStatusKey });
+      await queryClient.invalidateQueries({
+        queryKey: recoveryStatusKey,
+        refetchType: "none",
+      });
+    },
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: recoveryStatusKey }),
     mutationFn: async () => {
       if (!confirmed || !plan.data || attempted.current)
         throw new Error("Fresh explicit consent required");

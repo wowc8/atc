@@ -1,6 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useIsMutating, useQuery } from "@tanstack/react-query";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { RetainedSourceRecovery } from "./RetainedSourceRecovery";
+
+export const recoveryStatusKey = ["native-recovery-transaction"] as const;
+export const recoveryActivationKey = ["native-recovery-activation"] as const;
 
 interface RecoveryStatus {
   state: string;
@@ -28,8 +31,9 @@ export async function readRecoveryStatus(): Promise<RecoveryStatus> {
 
 /** Read-only native reconciliation; never retries a mutation or adopts a process. */
 export function RecoveryTransactionStatus() {
+  const activating = useIsMutating({ mutationKey: recoveryActivationKey }) > 0;
   const status = useQuery({
-    queryKey: ["native-recovery-transaction"],
+    queryKey: recoveryStatusKey,
     queryFn: readRecoveryStatus,
     enabled: isTauri(),
     retry: false,
@@ -40,21 +44,27 @@ export function RecoveryTransactionStatus() {
     <section aria-label="Native recovery status">
       <p
         role={
-          status.error || status.data?.recovery_required ? "alert" : "status"
+          !activating &&
+          !status.isFetching &&
+          (status.error || status.data?.recovery_required)
+            ? "alert"
+            : "status"
         }
       >
-        {status.isPending
-          ? "Checking native recovery custody…"
-          : status.error
-            ? String(status.error)
-            : status.data?.reason}
+        {activating
+          ? "Activation in progress; native recovery status is not current. Reconnecting…"
+          : status.isPending || status.isFetching
+            ? "Checking native recovery custody…"
+            : status.error
+              ? String(status.error)
+              : status.data?.reason}
       </p>
       <p>
         Do not remove transaction files or resume agents to bypass recovery. No
         automatic restore or agent resume is performed.
       </p>
       <button
-        disabled={status.isFetching}
+        disabled={activating || status.isFetching}
         onClick={() => void status.refetch()}
       >
         Refresh recovery status

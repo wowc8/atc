@@ -12,7 +12,13 @@ transfers the retained destination into the authoritative desktop ledger, commit
 selected-home routing, and obtains private activation acknowledgement without
 resuming agents. Cancellation before reservation performs no native mutation;
 uncertain reservation/acknowledgement is never automatically retried. Browser-only
-clients cannot reserve activation. Frontend mocks, composed native fixtures and
+clients cannot reserve activation. The existing `native-recovery-transaction`
+query is marked stale at activation start and reconciled after success or error.
+Settings hides cached custody while activation/reconciliation is pending, and
+shows a failed status read rather than presenting the old source as current.
+Cancellation does not invalidate status or reserve activation. These are frontend
+freshness rules, not native recovery authority or runtime acceptance.
+Frontend mocks, composed native fixtures and
 Tauri compilation are separate evidence scopes, not installed-product acceptance.
 
 Lost-custody reconciliation remains incomplete for homes with retained runtime
