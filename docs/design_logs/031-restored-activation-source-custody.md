@@ -8,6 +8,23 @@ requests the existing DB checkpoint and graceful owned shutdown, retains the sam
 canonical lease, proves desktop-ledger group exit, and saves/verifies the complete
 payload/config/DB checkpoint. No independent source stopper or lease owner exists.
 
+Before materialization it now requires exact ledger generation, Arc-identical
+managed-child custody, a matching retained group leader, unpoisoned ledger/child
+locks, and capacity for both candidate and rollback generations. Coherence is
+checked again after materialization before source intent reservation. This is
+structural native custody validation, not proof of readiness or tree liveness.
+
+After reserving source intent, a create-new 0600 `restored-source-transaction.json`
+is file-and-directory-synced **before fencing or shutdown**. It binds operation,
+transaction, source home/journal/generation, candidate/rollback generations and
+exact destination materialization receipt. An existing/partial binding refuses
+before materialization; binding write failure retains the source journal and
+never fences/stops the source. The final checkpoint receipt is separate. Neither
+record is automatic replay authority. A crash between materialization/reservation
+and binding can still leave unlinked records, but cannot have stopped the source
+through this continuation. Manual inspection remains required for that window;
+this is not a single atomic cross-home reservation or completed crash recovery.
+
 A create-new, file-and-directory-synced receipt binds operation, transaction,
 source native generation and materialization receipt after checkpoint completion.
 Failures retain intent, stopped-child/lease custody and checkpoint evidence. No

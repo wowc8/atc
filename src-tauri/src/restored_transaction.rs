@@ -7,9 +7,13 @@ use crate::maintenance::{Backend, Generation, Purpose, Work};
 fn checkpoint_source(
     backend: &mut impl Backend,
     current: Generation,
+    bind_transaction: impl FnOnce() -> Result<(), &'static str>,
     mut prove_exit: impl FnMut() -> Result<(), &'static str>,
 ) -> Result<(), &'static str> {
     backend.begin(current, Purpose::RestoreActivation)?;
+    // A successful reservation alone is not permission to stop the source.
+    // Sync exact cross-home linkage before even fencing admission.
+    bind_transaction()?;
     backend.fence(current)?;
     match backend.drain(current)? {
         Work::Idle => {}
@@ -21,6 +25,11 @@ fn checkpoint_source(
     // Lease transfer alone is not proof that bootloader descendants exited.
     prove_exit()?;
     backend.checkpoint(Purpose::RestoreActivation)
+}
+
+fn require_generation_capacity(current: Generation) -> Result<(), &'static str> {
+    current.0.checked_add(2).ok_or("generation_exhausted")?;
+    Ok(())
 }
 
 fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), &'static str> {
@@ -56,18 +65,55 @@ impl NativeAdapter {
             return Err("restore_source_custody_missing");
         }
         let current = self.current;
-        current.0.checked_add(1).ok_or("generation_exhausted")?;
-        let receipt = self.materialize_restored_generation(operation, transaction)?;
+        // Both candidate and rollback must fit before creating destination evidence.
+        require_generation_capacity(current)?;
+        {
+            let ledger = ledger.lock().map_err(|_| "runtime_ledger_poisoned")?;
+            let child = self.managed_child.as_ref().unwrap();
+            ledger.verify_child_identity(current, |owned| std::sync::Arc::ptr_eq(owned, child))?;
+            let child = child.lock().map_err(|_| "managed_child_poisoned")?;
+            ledger.verify_child_group_leader(child.id())?;
+        }
         let journal = self
             .journal
             .clone()
             .ok_or("maintenance_journal_unavailable")?;
-        checkpoint_source(self, current, || {
-            ledger
-                .lock()
-                .map_err(|_| "runtime_ledger_poisoned")?
-                .verify_group_exit_prerequisite(current, std::time::Duration::from_secs(2))
-        })?;
+        let parent = journal.parent().ok_or("maintenance_home_invalid")?;
+        let binding = parent.join("restored-source-transaction.json");
+        // Any partial or historical binding needs explicit recovery, never replacement.
+        match std::fs::symlink_metadata(&binding) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("restore_transaction_recovery_required"),
+        }
+        let receipt = self.materialize_restored_generation(operation, transaction)?;
+        let source_home = parent.parent().ok_or("maintenance_home_invalid")?;
+        let binding_bytes = serde_json::to_vec(&serde_json::json!({
+            "version": 1, "state": "source_stop_pending",
+            "operation_id": operation, "transaction_id": transaction,
+            "source_home": source_home, "source_journal": journal,
+            "source_generation": current.0,
+            "candidate_generation": current.0 + 1, "rollback_generation": current.0 + 2,
+            "destination": receipt, "runtime_enabled": false, "auto_resume": false
+        }))
+        .map_err(|_| "restore_transaction_binding_invalid")?;
+        {
+            let ledger = ledger.lock().map_err(|_| "runtime_ledger_poisoned")?;
+            let child = self.managed_child.as_ref().unwrap();
+            ledger.verify_child_identity(current, |owned| std::sync::Arc::ptr_eq(owned, child))?;
+            let child = child.lock().map_err(|_| "managed_child_poisoned")?;
+            ledger.verify_child_group_leader(child.id())?;
+        }
+        checkpoint_source(
+            self,
+            current,
+            || write_receipt(&binding, &binding_bytes),
+            || {
+                ledger
+                    .lock()
+                    .map_err(|_| "runtime_ledger_poisoned")?
+                    .verify_group_exit_prerequisite(current, std::time::Duration::from_secs(2))
+            },
+        )?;
         // Bind the materialized destination to durable source checkpoint evidence.
         // Any failed write retains the journal; never clear markers or infer rollback.
         let parent = journal.parent().ok_or("maintenance_home_invalid")?;
@@ -170,6 +216,68 @@ mod tests {
     }
 
     #[test]
+    fn capacity_requires_candidate_and_rollback_before_materialization() {
+        assert_eq!(
+            require_generation_capacity(Generation(u64::MAX)),
+            Err("generation_exhausted")
+        );
+        assert_eq!(
+            require_generation_capacity(Generation(u64::MAX - 1)),
+            Err("generation_exhausted")
+        );
+        assert_eq!(
+            require_generation_capacity(Generation(u64::MAX - 2)),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn binding_failure_never_fences_or_stops_source() {
+        let mut p = Probe {
+            calls: vec![],
+            work: Work::Idle,
+            fail: None,
+        };
+        assert_eq!(
+            checkpoint_source(
+                &mut p,
+                Generation(7),
+                || Err("binding_uncertain"),
+                || panic!("source must remain live")
+            ),
+            Err("binding_uncertain")
+        );
+        assert_eq!(p.calls, ["begin"]);
+    }
+
+    #[test]
+    fn exact_ledger_coherence_refuses_wrong_generation_handle_and_missing_group() {
+        use crate::maintenance::OwnedBackend;
+        use std::sync::Arc;
+        let mut ledger = OwnedBackend::default();
+        let generation = ledger.reserve().unwrap();
+        let child = Arc::new(());
+        let other = Arc::new(());
+        assert_eq!(
+            ledger.verify_child_identity(generation, |_| true),
+            Err("owned_child_mismatch")
+        );
+        assert!(ledger.attach(generation, child.clone()).is_ok());
+        assert_eq!(
+            ledger.verify_child_identity(Generation(9), |_| true),
+            Err("ownership_mismatch")
+        );
+        assert_eq!(
+            ledger.verify_child_identity(generation, |c| Arc::ptr_eq(c, &other)),
+            Err("owned_child_mismatch")
+        );
+        assert_eq!(
+            ledger.verify_child_identity(generation, |c| Arc::ptr_eq(c, &child)),
+            Err("owned_process_group_missing")
+        );
+    }
+
+    #[test]
     fn missing_desktop_custody_refuses_before_materialization() {
         let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
         assert_eq!(
@@ -197,10 +305,15 @@ mod tests {
                 fail,
             };
             let mut exits = 0;
-            let result = checkpoint_source(&mut p, Generation(7), || {
-                exits += 1;
-                Ok(())
-            });
+            let result = checkpoint_source(
+                &mut p,
+                Generation(7),
+                || Ok(()),
+                || {
+                    exits += 1;
+                    Ok(())
+                },
+            );
             let order = ["begin", "fence", "drain", "stop", "lease", "checkpoint"];
             let count = fail
                 .map(|f| order.iter().position(|s| *s == f).unwrap() + 1)
@@ -218,7 +331,10 @@ mod tests {
                 work,
                 fail: None,
             };
-            assert!(checkpoint_source(&mut p, Generation(7), || panic!("not stopped")).is_err());
+            assert!(
+                checkpoint_source(&mut p, Generation(7), || Ok(()), || panic!("not stopped"))
+                    .is_err()
+            );
             assert_eq!(p.calls, ["begin", "fence", "drain"]);
         }
         let mut p = Probe {
@@ -227,7 +343,7 @@ mod tests {
             fail: None,
         };
         assert_eq!(
-            checkpoint_source(&mut p, Generation(7), || Err("group_uncertain")),
+            checkpoint_source(&mut p, Generation(7), || Ok(()), || Err("group_uncertain")),
             Err("group_uncertain")
         );
         assert_eq!(p.calls, ["begin", "fence", "drain", "stop", "lease"]);
