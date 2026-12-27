@@ -258,14 +258,13 @@ def build_step(
     }
     steps.append(step)
     save_json(root / "steps.json", steps)
-    with (root / f"{name}.stderr.log").open("w") as err:
-        result = command(
-            args, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=err, text=True, timeout=900
-        )
-    (root / f"{name}.stdout.log").write_text(result.stdout)
+    stdout = root / f"{name}.stdout.log"
+    with stdout.open("w") as out, (root / f"{name}.stderr.log").open("w") as err:
+        command(args, cwd=cwd, env=env, stdout=out, stderr=err, text=True, timeout=900)
+    result = stdout.read_text()
     step["complete"] = True
     save_json(root / "steps.json", steps)
-    return str(result.stdout)
+    return result
 
 
 def validate_build(root: Path, head: str) -> dict[str, Any]:

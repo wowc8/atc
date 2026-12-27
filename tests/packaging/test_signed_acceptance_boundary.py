@@ -123,6 +123,9 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
                         "executable": str(binary),
                     }
                 )
+            output = kwargs["stdout"]
+            assert isinstance(output, io.TextIOBase)
+            output.write(stdout)
             return subprocess.CompletedProcess(command, 0, stdout, "")
 
         with patch.object(fixture, "command", side_effect=tool) as execute:
@@ -200,16 +203,48 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
                 self.simulated_build(root, mutate_source=True)
             self.assertFalse((root / "build/build-result.json").exists())
 
-    def test_failed_build_retains_invocation_but_no_origin_receipt(self) -> None:
+    def test_nonzero_build_retains_both_streams_but_no_origin_receipt(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
+            args = [
+                sys.executable,
+                "-S",
+                "-c",
+                "import sys; print('failed stdout', flush=True); "
+                "print('failed stderr', file=sys.stderr, flush=True); sys.exit(7)",
+            ]
+            with self.assertRaises(subprocess.CalledProcessError) as raised:
+                fixture.build_step(root, [], "sidecar", args, root, {})
+            self.assertEqual(raised.exception.returncode, 7)
+            self.assertEqual((root / "sidecar.stdout.log").read_text(), "failed stdout\n")
+            self.assertEqual((root / "sidecar.stderr.log").read_text(), "failed stderr\n")
+            steps = json.loads((root / "steps.json").read_text())
+            self.assertFalse(steps[0]["complete"])
+            self.assertFalse((root / "build-result.json").exists())
+
+    def test_timed_out_build_retains_both_streams_but_no_origin_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            args = [
+                sys.executable,
+                "-S",
+                "-c",
+                "import sys, time; print('timeout stdout', flush=True); "
+                "print('timeout stderr', file=sys.stderr, flush=True); time.sleep(10)",
+            ]
             with (
                 patch.object(
-                    fixture, "command", side_effect=subprocess.CalledProcessError(1, "tool")
+                    fixture,
+                    "command",
+                    side_effect=lambda args, **kw: subprocess.run(
+                        args, check=True, **{**kw, "timeout": 1}
+                    ),
                 ),
-                self.assertRaises(subprocess.CalledProcessError),
+                self.assertRaises(subprocess.TimeoutExpired),
             ):
-                fixture.build_step(root, [], "sidecar", ["bash", "recipe"], root, {})
+                fixture.build_step(root, [], "sidecar", args, root, {})
+            self.assertEqual((root / "sidecar.stdout.log").read_text(), "timeout stdout\n")
+            self.assertEqual((root / "sidecar.stderr.log").read_text(), "timeout stderr\n")
             steps = json.loads((root / "steps.json").read_text())
             self.assertFalse(steps[0]["complete"])
             self.assertFalse((root / "build-result.json").exists())
