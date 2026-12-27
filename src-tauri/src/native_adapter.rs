@@ -2,6 +2,8 @@
 //! No capability delivery, maintenance HTTP, webview command or install authority.
 #[path = "restored_generation.rs"]
 mod restored_generation;
+#[path = "restored_transaction.rs"]
+mod restored_transaction;
 
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
