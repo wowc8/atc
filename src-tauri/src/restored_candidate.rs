@@ -42,6 +42,77 @@ fn acquire(home: &Path) -> Result<std::fs::File, &'static str> {
 }
 
 impl NativeAdapter {
+    /// Explicit in-process abort of an uncommitted restored candidate. The source
+    /// was never overwritten: preserve its checkpoint, stop the destination and
+    /// retain BOTH leases and all startup blockers for explicit recovery. This is
+    /// not permission to restart the source or replay a transaction after a crash.
+    pub fn abort_restored_candidate(
+        &mut self,
+        operation: &str,
+        transaction: &str,
+    ) -> Result<serde_json::Value, &'static str> {
+        if self.purpose != Some(Purpose::RestoreActivation) {
+            return Err("restore_source_not_checkpointed");
+        }
+        self.acquire_home_lease()?;
+        let journal = self.journal.as_ref().ok_or("maintenance_home_invalid")?;
+        let parent = journal
+            .parent()
+            .ok_or("maintenance_home_invalid")?
+            .to_path_buf();
+        super::checkpoint_integrity::verify(
+            &parent,
+            self.checkpoint_record
+                .as_deref()
+                .ok_or("restore_source_not_checkpointed")?,
+        )?;
+        let checkpoint: serde_json::Value = serde_json::from_slice(
+            &std::fs::read(parent.join("restored-source-checkpoint.json"))
+                .map_err(|_| "restore_checkpoint_missing")?,
+        )
+        .map_err(|_| "restore_checkpoint_invalid")?;
+        if checkpoint["operation_id"] != operation
+            || checkpoint["transaction_id"] != transaction
+            || checkpoint["source_generation"] != self.current.0
+            || checkpoint["state"] != "source_checkpointed"
+        {
+            return Err("restore_checkpoint_mismatch");
+        }
+        self.runtime_ledger
+            .as_ref()
+            .ok_or("runtime_ledger_missing")?
+            .lock()
+            .map_err(|_| "runtime_ledger_poisoned")?
+            .verify_group_exit_prerequisite(self.current, std::time::Duration::from_secs(2))?;
+        // A missing destination is ambiguous (including after a process crash),
+        // not evidence that its generation has stopped.
+        let destination = self
+            .restored_destination
+            .as_ref()
+            .ok_or("restore_candidate_custody_missing")?;
+        let home = destination
+            .journal
+            .as_ref()
+            .and_then(|p| p.parent())
+            .and_then(|p| p.parent())
+            .ok_or("restore_home_invalid")?;
+        if checkpoint["destination"]["home"].as_str() != home.to_str() {
+            return Err("restore_checkpoint_mismatch");
+        }
+        super::transaction_files::phase(&parent, "restore_candidate_stop_pending")?;
+        self.stop_candidate(Generation(
+            self.current
+                .0
+                .checked_add(1)
+                .ok_or("generation_exhausted")?,
+        ))?;
+        super::transaction_files::phase(&parent, "restore_aborted_source_preserved")?;
+        Ok(
+            serde_json::json!({"state":"restore_aborted_source_preserved", "transaction_id":transaction,
+            "source_restarted":false, "selected":false, "auto_resume":false, "recovery_required":true}),
+        )
+    }
+
     /// Internal composed continuation. Never registered as Settings activation.
     pub fn stage_restored_candidate(
         &mut self,
@@ -154,6 +225,10 @@ impl NativeAdapter {
         )
     }
 }
+
+#[cfg(test)]
+#[path = "restored_cleanup_tests.rs"]
+mod cleanup_tests;
 
 #[cfg(test)]
 mod tests {

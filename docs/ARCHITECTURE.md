@@ -25,7 +25,11 @@ reacquires the canonical destination lease, revalidates artifacts in the selecte
 private normal factory, and uses existing normal paused replacement/readiness with
 exact restored identity; see [decision 032](design_logs/032-restored-destination-candidate.md).
 This source is not end-to-end accepted. Destination selection, desktop transfer,
-activation, explicit candidate stop and rollback/crash recovery remain unfinished.
+activation and full rollback/crash recovery remain unfinished. Explicit native
+candidate abort now uses the retained destination's existing exact-child/group
+cleanup, preserves source files and both leases, and journals stop-pending/aborted
+progress; see [decision 033](design_logs/033-restored-candidate-abort.md).
+It does not restart the source or recover lost process custody after a crash.
 
 ## Overview
 

@@ -641,6 +641,18 @@ impl Backend for NativeAdapter {
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
+        if let Some(destination) = self.restored_destination.as_mut() {
+            // The destination owns a separate lease and the normal replacement.
+            // Keep both authorities until exact child AND whole-group exit prove
+            // cleanup. A stale generation must never signal the candidate.
+            if self.current.0.checked_add(1) != Some(generation.0) {
+                return Err("candidate_generation_mismatch");
+            }
+            destination.stop_candidate(generation)?;
+            self.ready = None;
+            self.stopped_candidate = true;
+            return Ok(());
+        }
         if let Some(replacement) = self.replacement.as_mut() {
             replacement.adapter.check(generation)?;
             replacement
@@ -685,7 +697,13 @@ impl Backend for NativeAdapter {
     }
     fn rollback(&mut self) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
-        if !self.stopped_candidate || self.candidate.is_some() {
+        if !self.stopped_candidate
+            || self.candidate.is_some()
+            || self.replacement.is_some()
+            || self.restored_destination.is_some()
+        {
+            // Cross-home abort preserves the untouched source; never run the
+            // same-home destructive rollback against a restored transaction.
             return Err("rollback_candidate_not_stopped");
         }
         let parent = self
