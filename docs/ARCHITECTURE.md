@@ -20,8 +20,12 @@ proof and complete checkpoint; see [decision 031](design_logs/031-restored-activ
 It preflights exact ledger/child/group coherence and rollback-generation capacity,
 and syncs a cross-home transaction binding before source fencing/shutdown. The
 pre-binding materialization window still requires manual crash reconciliation.
-It is not exposed to Settings: restored normal startup/readiness, destination
-selection, desktop transfer, activation and rollback/recovery remain unfinished.
+It is not exposed to Settings. An internal composed destination continuation now
+reacquires the canonical destination lease, revalidates artifacts in the selected
+private normal factory, and uses existing normal paused replacement/readiness with
+exact restored identity; see [decision 032](design_logs/032-restored-destination-candidate.md).
+This source is not end-to-end accepted. Destination selection, desktop transfer,
+activation, explicit candidate stop and rollback/crash recovery remain unfinished.
 
 ## Overview
 

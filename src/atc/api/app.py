@@ -859,6 +859,12 @@ def main() -> None:
 
     from atc.backup.review import create_review_app, review_home
 
+    if sys.argv[1:2] == ["--maintenance-restored-candidate"]:
+        from atc.backup.restored_runtime import main as restored_worker
+
+        restored_worker()
+        return
+
     if sys.argv[1:2] == ["--maintenance-review-worker"]:
         from atc.core.paused_candidate import main as review_worker
 
