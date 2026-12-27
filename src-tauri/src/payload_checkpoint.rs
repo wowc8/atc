@@ -7,6 +7,19 @@ use std::{
     path::Path,
 };
 
+// Static stage codes only: never expose bundle paths, xattrs or command output.
+struct SaveError(&'static str);
+impl From<io::Error> for SaveError {
+    fn from(_: io::Error) -> Self {
+        Self("maintenance_checkpoint_io")
+    }
+}
+impl From<serde_json::Error> for SaveError {
+    fn from(_: serde_json::Error) -> Self {
+        Self("maintenance_checkpoint_io")
+    }
+}
+
 #[cfg(test)]
 pub(super) fn save(
     parent: &Path,
@@ -46,7 +59,7 @@ pub(super) fn save_complete(
     builder
         .create(&directory)
         .map_err(|_| "maintenance_checkpoint_exists")?;
-    let result = (|| -> io::Result<Vec<u8>> {
+    let result = (|| -> Result<Vec<u8>, SaveError> {
         File::open(parent)?.sync_all()?;
         let mut entries = Vec::new();
         for (source, name) in [
@@ -56,7 +69,8 @@ pub(super) fn save_complete(
         ] {
             #[cfg(target_os = "macos")]
             if name == "payload" && fs::symlink_metadata(source)?.is_dir() {
-                let graph = super::bundle_checkpoint::save(source, &directory.join(name))?;
+                let graph = super::bundle_checkpoint::save(source, &directory.join(name))
+                    .map_err(SaveError)?;
                 entries.push(serde_json::json!({"name":name,"source":source,"kind":"macos_appbundle","graph":graph}));
                 continue;
             }
@@ -70,13 +84,13 @@ pub(super) fn save_complete(
             let mut input = options.open(source)?;
             let before = input.metadata()?;
             if !before.is_file() {
-                return Err(io::Error::other("regular file required"));
+                return Err(io::Error::other("regular file required").into());
             }
             #[cfg(unix)]
             {
                 use std::os::unix::fs::MetadataExt;
                 if before.nlink() != 1 {
-                    return Err(io::Error::other("single link required"));
+                    return Err(io::Error::other("single link required").into());
                 }
             }
             let mut options = OpenOptions::new();
@@ -93,7 +107,7 @@ pub(super) fn save_complete(
                 || after.len() != before.len()
                 || after.modified()? != before.modified()?
             {
-                return Err(io::Error::other("source changed"));
+                return Err(io::Error::other("source changed").into());
             }
             // Preserve executable permissions without copying ownership or special bits.
             #[cfg(unix)]
@@ -136,7 +150,7 @@ pub(super) fn save_complete(
         File::open(parent)?.sync_all()?;
         Ok(bytes)
     })();
-    result.map_err(|_| "maintenance_checkpoint_io")
+    result.map_err(|error| error.0)
 }
 
 pub(super) fn retain_completed(
@@ -174,6 +188,31 @@ mod tests {
         fs::create_dir(&path).unwrap();
         path
     }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn bundle_stage_reason_survives_complete_checkpoint_boundary() {
+        let root = fixture();
+        let payload = root.join("unsigned.app");
+        fs::create_dir(&payload).unwrap();
+        fs::write(payload.join("original"), b"unchanged").unwrap();
+        assert_eq!(
+            save_complete(
+                &root,
+                Generation(1),
+                Purpose::SignedUpdate,
+                &payload,
+                &root.join("config"),
+                &root.join("database"),
+                &serde_json::json!("fixture")
+            ),
+            Err("maintenance_checkpoint_bundle_source_signature")
+        );
+        assert!(root.join("native-checkpoint").is_dir());
+        assert!(!root.join("native-checkpoint/complete.json").exists());
+        assert_eq!(fs::read(payload.join("original")).unwrap(), b"unchanged");
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn checkpoint_rejects_symlink_and_keeps_partial_blocker() {
         let root = fixture();

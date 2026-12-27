@@ -317,16 +317,26 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     }
     File::open(target.parent().ok_or_else(invalid)?)?.sync_all()
 }
-pub(super) fn save(source: &Path, target: &Path) -> io::Result<Value> {
-    signature(source)?;
-    let before = graph(source)?;
-    copy(source, target)?;
-    if graph(source)? != before || graph(target)? != before {
-        return Err(invalid());
-    }
-    signature(target)?;
+// Keep the failing stage while exposing only fixed reason codes. Metadata and
+// signature equality remain mandatory; diagnostic classification is no fallback.
+pub(super) fn save(source: &Path, target: &Path) -> Result<Value, &'static str> {
+    signature(source).map_err(|_| "maintenance_checkpoint_bundle_source_signature")?;
+    let before = graph(source).map_err(|_| "maintenance_checkpoint_bundle_source_graph")?;
+    copy(source, target).map_err(|_| "maintenance_checkpoint_bundle_copy")?;
+    verify_graphs(source, target, &before)?;
+    signature(target).map_err(|_| "maintenance_checkpoint_bundle_saved_signature")?;
     Ok(before)
 }
+fn verify_graphs(source: &Path, target: &Path, before: &Value) -> Result<(), &'static str> {
+    if graph(source).map_err(|_| "maintenance_checkpoint_bundle_source_recheck")? != *before {
+        return Err("maintenance_checkpoint_bundle_source_changed");
+    }
+    if graph(target).map_err(|_| "maintenance_checkpoint_bundle_saved_graph")? != *before {
+        return Err("maintenance_checkpoint_bundle_saved_graph_mismatch");
+    }
+    Ok(())
+}
+
 pub(super) fn verify(source: &Path, expected: &Value) -> io::Result<()> {
     if graph(source)? != *expected {
         return Err(invalid());
@@ -382,6 +392,36 @@ mod tests {
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
     }
+    #[test]
+    fn checkpoint_diagnostics_distinguish_copy_and_graph_failures_without_relaxing_equality() {
+        let p = fixture();
+        let source = p.join("source");
+        let target = p.join("saved");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("resource"), b"preserved").unwrap();
+        let before = graph(&source).unwrap();
+        copy(&source, &target).unwrap();
+        assert_eq!(verify_graphs(&source, &target, &before), Ok(()));
+        // A metadata-only change must still refuse, even when all bytes match.
+        fs::set_permissions(target.join("resource"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &before),
+            Err("maintenance_checkpoint_bundle_saved_graph_mismatch")
+        );
+        fs::write(source.join("resource"), b"changed").unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &before),
+            Err("maintenance_checkpoint_bundle_source_changed")
+        );
+        let changed = graph(&source).unwrap();
+        fs::remove_dir_all(&target).unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &changed),
+            Err("maintenance_checkpoint_bundle_saved_graph")
+        );
+        fs::remove_dir_all(p).unwrap();
+    }
+
     #[test]
     fn resource_caps_fail_closed() {
         let p = fixture();

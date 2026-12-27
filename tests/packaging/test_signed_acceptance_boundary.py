@@ -25,6 +25,55 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    def test_install_error_is_recorded_before_fallible_status_diagnostics(self) -> None:
+        source = (ROOT / "src-tauri/tests/signed_update_acceptance.rs").read_text()
+        script = source.split('const SCRIPT: &str = r#"', 1)[1].split('"#;', 1)[0]
+        # Execute the actual injected script with IPC doubles, no app/backend launch.
+        runner = r"""
+const vm = require('node:vm');
+const fs = require('node:fs');
+const script = fs.readFileSync(0, 'utf8');
+(async () => {
+  for (const statusFails of [true, false]) {
+    const records = []; let callback; let reads = 0;
+    const invoke = async (command, args) => {
+      if (command === 'acceptance_record') { records.push(args); return; }
+      if (command === 'acceptance_status') {
+        if (++reads > 1 && statusFails) throw 'maintenance_transport_timeout';
+        return {pending:false, controller_ready:true};
+      }
+      if (command === 'updater_install_confirmed') throw 'signed_fixture_acceptance_required';
+      if (command === 'updater_prepare') {
+        return {state:'verified',install_enabled:false,candidate_id:1};
+      }
+      if (command === 'acceptance_install') {
+        if (!args.confirmed) throw 'maintenance_confirmation_required';
+        if (args.candidateId !== 1) throw 'updater_candidate_changed';
+        throw 'maintenance_checkpoint_bundle_saved_graph_mismatch';
+      }
+      throw Error('unexpected command');
+    };
+    vm.runInNewContext(script, {window:{__TAURI_INTERNALS__:{invoke}},setTimeout:f=>{callback=f;}});
+    await callback();
+    const errors = records.filter(r=>r.stage.startsWith('install_error'));
+    if (errors[0]?.stage !== 'install_error' ||
+        errors[0]?.value.reason !== 'maintenance_checkpoint_bundle_saved_graph_mismatch') {
+      throw Error(JSON.stringify(records));
+    }
+    if (errors[1]?.stage !== 'install_error_status' || records.some(r=>r.stage==='error')) {
+      throw Error(JSON.stringify(records));
+    }
+    if (statusFails && errors[1].value.status_error !== 'maintenance_transport_timeout') {
+      throw Error(JSON.stringify(records));
+    }
+  }
+})().catch(e=>{ console.error(e); process.exitCode=1; });
+"""
+        result = subprocess.run(
+            ["node", "-e", runner], input=script, text=True, capture_output=True, check=False
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_unreadable_socket_directory_cannot_prove_cleanup(self) -> None:
         with (
             patch.object(fixture.os, "scandir", side_effect=PermissionError("denied")),

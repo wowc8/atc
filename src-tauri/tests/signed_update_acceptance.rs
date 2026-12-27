@@ -71,6 +71,7 @@ fn acceptance_record(
         "confirmation_rejected",
         "stale_rejected",
         "install_error",
+        "install_error_status",
         "error",
     ]
     .contains(&stage.as_str())
@@ -119,7 +120,12 @@ try {
   // Success exits this OLD shell inside the shared transaction. There is no
   // old-webview completion receipt. The controller observes the NEW shell.
   try { await invoke('acceptance_install',{confirmed:true,candidateId:prepared.candidate_id}); }
-  catch(e) { await record('install_error',{reason:String(e),status:await invoke('acceptance_status')}); }
+  catch(e) {
+    // Persist the original error before optional diagnostics touch the stopped backend.
+    await record('install_error',{reason:String(e)});
+    try { await record('install_error_status',{status:await invoke('acceptance_status')}); }
+    catch(statusError) { await record('install_error_status',{status_error:String(statusError)}); }
+  }
 } catch(e) { await record('error',String(e)); }
 },1000); }
 "#;

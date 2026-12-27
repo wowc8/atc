@@ -67,6 +67,16 @@ not actual signed install, portable restore, production UI or release acceptance
 See [decision 053](design_logs/053-nonshipping-signed-update-acceptance.md) and
 [signed updater](signed-updater.md) for the remaining gates.
 
+The nonshipping acceptance script persists the original install error before
+requesting optional backend status. A stopped backend can make that status query
+fail; its separate diagnostic receipt never replaces the install reason. Bundle
+checkpoint errors retain fixed source-signature, source-graph, copy, source-recheck,
+source-changed, saved-graph, saved-graph-mismatch or saved-signature stage codes.
+No paths, metadata values or command output enter these errors. All metadata/graph
+and signature equality checks and existing timeout bounds remain mandatory.
+An incomplete checkpoint remains retained and blocks mutation; stage diagnostics
+do not authorize retry, adoption, enablement or release.
+
 ## Current Settings activation integration (local, pending independent acceptance)
 
 The staged Settings wizard now reviews an artifact/mapping-bound activation plan,
