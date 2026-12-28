@@ -82,6 +82,11 @@ the separate owner-bound status diagnostic. Missing or failed status refuses
 acceptance; generation 3, restored version, unchanged instance, fresh backend
 generation/PID and cleared pending state must be positively validated before
 normal Quit and cold restart. A diagnostic receipt alone is not rollback acceptance.
+The controller retains each ordinary menu Quit attempt in `result.json`, including
+the exact PID, phase, timestamps and lossless command output. A failed menu command
+also samples the already registered kernel exit event without waiting or retrying;
+even an observed exit cannot turn that command failure into acceptance. Missing
+historical command output cannot be reconstructed by these diagnostics.
 Restore bundle staging now rechecks the actual saved-source graph and strict/deep
 signature after copying, then independently verifies the pending destination
 against the original retained graph and signature. Failure retains the pending

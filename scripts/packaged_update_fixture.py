@@ -535,10 +535,10 @@ def wait_record(
     raise TimeoutError("acceptance receipt timeout; retained fixture is not cleaned by signals")
 
 
-def quit_pid(pid: int) -> None:
+def quit_pid(pid: int) -> subprocess.CompletedProcess[Any]:
     # Exact PID, never a process-name-wide keyboard event or a signal. This uses
     # the ordinary native awaited Quit menu path shared with production.
-    command(
+    return command(
         [
             "/usr/bin/osascript",
             "-e",
@@ -553,8 +553,13 @@ def quit_pid(pid: int) -> None:
     )
 
 
-def quit_and_wait(pid: int) -> None:
+def quit_and_wait(pid: int, diagnostic: dict[str, Any] | None = None) -> None:
     # Capture this exact process lifetime before sending its menu action.
+    if diagnostic is None:
+        diagnostic = {}
+    diagnostic.update(
+        pid=int(pid), phase="register_exit", started_ns=time.time_ns(), complete=False
+    )
     queue = select.kqueue()
     try:
         queue.control(
@@ -568,10 +573,37 @@ def quit_and_wait(pid: int) -> None:
             ],
             0,
         )
-        quit_pid(pid)
+        diagnostic["phase"] = "menu_command"
+        try:
+            output = quit_pid(pid)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            # Preserve bytes exactly (hex is lossless even for non-UTF8 output).
+            diagnostic.update(
+                command_error=type(exc).__name__,
+                command_returncode=getattr(exc, "returncode", None),
+                command_stdout_hex=(exc.stdout or b"").hex(),
+                command_stderr_hex=(exc.stderr or b"").hex(),
+            )
+            try:
+                # No retry or extra wait. An exit here never makes failed AX Quit pass.
+                diagnostic["exit_events_after_command_error"] = [
+                    {"ident": e.ident, "filter": e.filter, "fflags": e.fflags}
+                    for e in queue.control(None, 1, 0)
+                ]
+            except OSError as observation_error:
+                diagnostic["exit_observation_errno"] = observation_error.errno
+            raise
+        diagnostic.update(
+            command_returncode=output.returncode,
+            command_stdout_hex=(output.stdout or b"").hex(),
+            command_stderr_hex=(output.stderr or b"").hex(),
+            phase="wait_exit",
+        )
         if not queue.control(None, 1, 35):
             raise TimeoutError("normal Quit did not exit exact shell lifetime")
+        diagnostic.update(phase="exited", complete=True)
     finally:
+        diagnostic["finished_ns"] = time.time_ns()
         queue.close()
 
 
@@ -767,6 +799,14 @@ def run_fixture(a: argparse.Namespace) -> None:
     def save() -> None:
         (a.output / "result.json").write_text(json.dumps(result, indent=2))
 
+    def observed_quit(pid: int) -> None:
+        diagnostic: dict[str, Any] = {}
+        result.setdefault("quit_attempts", []).append(diagnostic)
+        try:
+            quit_and_wait(pid, diagnostic)
+        finally:
+            save()
+
     save()
     with (root / "driver.lock").open("x+") as lock, (a.output / "native.log").open("w") as log:
         os.chmod(root / "driver.lock", 0o600)
@@ -870,7 +910,7 @@ def run_fixture(a: argparse.Namespace) -> None:
             with sqlite3.connect(f"file:{home / 'atc.db'}?mode=ro", uri=True) as db:
                 assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
                 assert db.execute("SELECT count(*) FROM provider_helper_runs").fetchone()[0] == 0
-            quit_and_wait(current_pid)
+            observed_quit(current_pid)
             if a.rollback:
                 assert old.wait(timeout=5) == 0
             end = time.monotonic() + 35
@@ -900,7 +940,7 @@ def run_fixture(a: argparse.Namespace) -> None:
             )
             assert restarted["version"] == (baseline_version if a.rollback else candidate_version)
             assert all((home / n).read_bytes() == data for n, data in retained.items())
-            quit_and_wait(restart.pid)
+            observed_quit(restart.pid)
             assert restart.wait(timeout=35) == 0
             end = time.monotonic() + 10
             while process_rows(root) and time.monotonic() < end:

@@ -1,0 +1,168 @@
+{
+  "original_directory": "../evidence/feedback407-native-2aa2807-sol-30267",
+  "original_file_sha256": {
+    "anonymous-download.log": "e0a8a8ee36118151b3b5e24d8753c8c64bb425bd55a9867d0d03f08aab0a95f5",
+    "build-controller.log": "47bc668fc5ad2ede30c8d06a2a6bb91142c91443356982ca9d0e6549b66d404d",
+    "cleanup-identity-before.json": "df9fade304995d87e921c741c59632405fb107d05509b01b5ceb069c130dceae",
+    "cleanup_owned.py": "e94e62314d07b636347e1bb79c8082342e6d4ecf33a68989e689c572f1ccae35",
+    "collect_poststop.py": "c64f20a43b6260a901cfe880df49b5b54a4d89d36aa548462fd812fae036b8a1",
+    "collect_remaining.py": "c5b83e2debeacd25189931a41023a6ead3c104bd2f520e0e764740933b640e9e",
+    "download_assets.py": "4fd3d401fa613306511926969472c7779bb96584b20428f04d7135603b4bb7f8",
+    "environment-after.json": "81285e7adc061f2eb9d35a630eb3d017da2f85e244ffe02efc98f14d4a6b05ee",
+    "environment-before.json": "81285e7adc061f2eb9d35a630eb3d017da2f85e244ffe02efc98f14d4a6b05ee",
+    "feed-after.err": "d2c8985c89b29a842ac4946d13bdbc297709f44f20bb968faf9682664b211db6",
+    "feed-after.json": "e2e3c64edab172132f77ce89a0e8c190db1cd30936a096344f45893bd5b75f8a",
+    "feed-before.err": "d2c8985c89b29a842ac4946d13bdbc297709f44f20bb968faf9682664b211db6",
+    "feed-before.json": "e2e3c64edab172132f77ce89a0e8c190db1cd30936a096344f45893bd5b75f8a",
+    "final-process-scan.log": "a1a75068c69dc01ba3e6154047418389342a43c5e631c6fcaf47f0cda45a0eb6",
+    "latest-after.err": "d2c8985c89b29a842ac4946d13bdbc297709f44f20bb968faf9682664b211db6",
+    "latest-after.json": "d9e37600354c1839f6b22cebde497e9d14750d2401a06c9a51b1619baf991613",
+    "latest-before.err": "d2c8985c89b29a842ac4946d13bdbc297709f44f20bb968faf9682664b211db6",
+    "latest-before.json": "d9e37600354c1839f6b22cebde497e9d14750d2401a06c9a51b1619baf991613",
+    "main-after.json": "a6fe7d9bf280247f791f359abddd293d149f89d324f4b2f2e77d30e41d529cf0",
+    "main-before.json": "a6fe7d9bf280247f791f359abddd293d149f89d324f4b2f2e77d30e41d529cf0",
+    "metadata_observer.py": "06c8ca89d607642621e5f4a0d038fc1d8f79b16fa5e8b2bff88055f823d252f4",
+    "observe.py": "1426131c5926dcdc21c3d9681cad43189472a118069ee2f10adfc68b2c6391e3",
+    "origin-validate.log": "d79dbc10642ab184226fb41ec7823440b92268c701f8ba7e7a92c01a1f66d39b",
+    "ownership-final.txt": "1fc2fc210ddb21b418165f630e75426c8f97e7d3b043fb643aa4c7cd606f369a",
+    "poststop-collector.log": "186aae94a8cf71a7c88dcf0b4e3504e888b3298fa845f14e92446bd1c1693047",
+    "poststop-metadata.json": "0feec7a4793f2c79b32141913ff57636b40c07a378b4898bc9f576f6451baae1",
+    "preflight-result.json": "dbf751613f43a59e16b42e755f1bc0c670446a8e711f77b25afdc03113a1ab15",
+    "preflight.py": "a226b9d943b62462a84d6e52b2d04d734b3d4367977e5dcc853f4e3c239bee60",
+    "progress.md": "f1a91f3f78a51658d7c8974ba68dce86fd031172e619e6e76b30f372acbc7532",
+    "release.json": "8c51eeb5e1467d4ce9404fbfdb8600b6716bdaf6e6be714179d65c78ae3ce94a",
+    "remaining-metadata.log": "e1621bfc71d1be440a0c7b627534d43a9074f38b655afb99721eed4163393720",
+    "replacement-startup-3.log": "ca3dd3712513cd141e7c75a98780ebae4a8f00153ecfa52cf8ea5b906fe6daa3",
+    "report.md": "4a8f5f092c8c363377cc62b4db380374ed9a907cf0ba7227df57ac96b319dfc0",
+    "rollback-controller.log": "6eb00d8ece4784f9aa60ca92b3c01f065edf0cc913caf22070464b18f3304e53",
+    "rollback-metadata-1.json": "ff0ed8d9e5fa43f159019841d067736c8ce909e0580bde3165b39624921e445e",
+    "rollback-metadata-2.json": "2a14f2ccfb1a6dc03ac1eafba42b1e228e4f5bc74c9f1418afeb04e9a26547dc",
+    "rollback-metadata-3.json": "53ae5b7f324b497fbec4b47d9fdc799de93dfc294f90cbec7452438a97eecff0",
+    "rollback-metadata-4.json": "3fa3581b3f411a7002d3427ecbfa40dc2945cc8a22ca18710511f3d267a9930e",
+    "rollback-native.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "rollback-observer.log": "47bc668fc5ad2ede30c8d06a2a6bb91142c91443356982ca9d0e6549b66d404d",
+    "rollback-receipts.jsonl": "8da1b5093650c90360a548d6ad46944291fef21f3b2d753ab90cc410676a1ced",
+    "rollback-result.json": "76ac75a94c68ee15dc5c554769e994dfd8f5f4830808c6b1de48add29feb8399",
+    "shutdown.log": "32585aca3cd626437e344c8acccaa125d596fba159d343ce66430b365eeea70e",
+    "sign-assets.log": "4375c851824a8db1e87aaca14f3cfb8e43813f474e48cf78f2f02eb97631c246",
+    "sign_assets.py": "9db74ff54cf3e529c863cef4a4fcf65def58878e6975c04680338089ccb8c4c7",
+    "success-controller.log": "47bc668fc5ad2ede30c8d06a2a6bb91142c91443356982ca9d0e6549b66d404d",
+    "success-metadata-1.json": "970014f3a7c4edc46d9326db220792b68c68cfe4a119bbc232b469e860ee29e2",
+    "success-metadata-2.json": "900fab6192ee2f7616405cbdd6e4e1ee26625555a1b3b26e86f070ce2fba106e",
+    "success-metadata-3.json": "b9789046525e60392507774f2844a1801c4336443a0c633a29128c89d772206a",
+    "success-metadata-4.json": "de1f815313ca4d907beb77e96defdd555f86240a44c6e6b5ff8dcd70f1c51ae6",
+    "success-metadata-5.json": "c7d4cc742b698ba4b6b938f277e0c2e6c20c8b3ce295b74c6e57e0f1cf091c18",
+    "success-native.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "success-observer.log": "47bc668fc5ad2ede30c8d06a2a6bb91142c91443356982ca9d0e6549b66d404d",
+    "success-receipts.jsonl": "036e0aeeeac69e7f646da58735c7b7b4bb20cff14126962e6c1cfbfd34af6751",
+    "success-result.json": "a57425a1a0de8e0a30048c3f72e3d2babbf9de916ee5e6ecd642da7a307983e9",
+    "success-rollback-verification.json": "0df5adac9165afbf2bccafd33f8ac390bdf0b80032c540069dd59d1e534e9f06",
+    "success-verification.json": "556d1ccf5ba5f30bfaaef53441c97ef35b44c04705afa7f8c36bd03cb4f8d728",
+    "test-refs-after.txt": "3ecf0696ca8c2e43bc9d27be9ef3013b9c721899460f5a6a4049085231b8c8c8",
+    "test-refs-before.txt": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "test-workflows-final.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "test-workflows.json": "37517e5f3dc66819f61f5a7bb8ace1921282415f10551d2defa5c3eb0985b570",
+    "verify.py": "5bccc7a531fc9322c10c145a33caf4592d1e5a552ceea4518c7fd762f5cd53ab"
+  },
+  "derived_only_no_signature_execution": true,
+  "comparisons": {
+    "success": {
+      "stable_observation": "success-metadata-5.json",
+      "stable_installed_graph_equals_poststop": true,
+      "live_signature_exit": 0,
+      "poststop_signatures": {
+        "installed": {
+          "exit": 1,
+          "stderr": "/private/tmp/atc-signed-acceptance-FzBGWB/installed/ATC.app: invalid signature (code or signature have been modified)\nIn architecture: arm64\n"
+        },
+        "home/.atc/native-history-1-2/native-checkpoint/payload": {
+          "exit": 1,
+          "source": "original poststop-collector.log; NOT retried"
+        }
+      },
+      "installed_equals_saved_graph": false,
+      "nodes": {
+        "installed": 8,
+        "home/.atc/native-history-1-2/native-checkpoint/payload": 8
+      },
+      "root_macl": {
+        "installed": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "home/.atc/native-history-1-2/native-checkpoint/payload": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        }
+      },
+      "installed_saved_differences": {
+        ".": [
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents": [
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/Info.plist": [
+          "content",
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/MacOS": [
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/MacOS/atc": [
+          "content",
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/MacOS/atc-server": [
+          "content",
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/_CodeSignature": [
+          "gid",
+          "mtime_ns"
+        ],
+        "Contents/_CodeSignature/CodeResources": [
+          "gid",
+          "mtime_ns"
+        ]
+      }
+    },
+    "rollback": {
+      "stable_observation": "rollback-metadata-4.json",
+      "stable_installed_graph_equals_poststop": true,
+      "live_signature_exit": 0,
+      "poststop_signatures": {
+        "installed": {
+          "exit": 1,
+          "stderr": "/private/tmp/atc-signed-acceptance-fjEr26/installed/ATC.app: invalid signature (code or signature have been modified)\nIn architecture: arm64\n"
+        },
+        "home/.atc/native-history-1-3/native-checkpoint/payload": {
+          "exit": 1,
+          "stderr": "/private/tmp/atc-signed-acceptance-fjEr26/home/.atc/native-history-1-3/native-checkpoint/payload: invalid signature (code or signature have been modified)\nIn architecture: arm64\n"
+        }
+      },
+      "installed_equals_saved_graph": true,
+      "nodes": {
+        "installed": 8,
+        "home/.atc/native-history-1-3/native-checkpoint/payload": 8
+      },
+      "root_macl": {
+        "installed": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        },
+        "home/.atc/native-history-1-3/native-checkpoint/payload": {
+          "bytes": 72,
+          "sha256": "834a709ba2534ebe3ee1397fd4f7bd288b2acc1d20a08d6c862dcd99b6f04400"
+        }
+      },
+      "installed_saved_differences": {}
+    }
+  }
+}

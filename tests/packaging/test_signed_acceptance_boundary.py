@@ -15,7 +15,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
@@ -27,6 +27,84 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    def test_quit_keeps_exact_pid_menu_action_and_command_timeout(self) -> None:
+        output = subprocess.CompletedProcess(["osascript"], 0, b"out", b"err")
+        with patch.object(fixture, "command", return_value=output) as execute:
+            self.assertIs(fixture.quit_pid(33372), output)
+        argv = execute.call_args.args[0]
+        self.assertEqual(argv[:2], ["/usr/bin/osascript", "-e"])
+        self.assertEqual(
+            argv[2],
+            'tell application "System Events" to tell '
+            '(first application process whose unix id is 33372) '
+            'to click menu item "Quit ATC" of menu 1 of menu bar item "ATC" of menu bar 1',
+        )
+        self.assertEqual(execute.call_args.kwargs, {"capture_output": True, "timeout": 15})
+
+    def test_quit_command_failure_retains_output_and_exact_exit_observation(self) -> None:
+        for error in (
+            subprocess.CalledProcessError(1, ["osascript"], b"out", b"AX failure\xff"),
+            subprocess.TimeoutExpired(["osascript"], 15, b"partial", b"timed out"),
+        ):
+            with self.subTest(error=type(error).__name__):
+                queue = MagicMock()
+                event = type("Event", (), {"ident": 33372, "filter": -5, "fflags": 1})()
+                queue.control.side_effect = [[], [event]]
+                diagnostic: dict[str, Any] = {}
+                with (
+                    patch.object(fixture.select, "kqueue", return_value=queue),
+                    patch.object(fixture, "quit_pid", side_effect=error) as quit_menu,
+                    self.assertRaises(type(error)) as raised,
+                ):
+                    fixture.quit_and_wait(33372, diagnostic)
+                self.assertIs(raised.exception, error)
+                quit_menu.assert_called_once_with(33372)
+                self.assertEqual(diagnostic["phase"], "menu_command")
+                self.assertFalse(diagnostic["complete"])
+                self.assertEqual(bytes.fromhex(diagnostic["command_stderr_hex"]), error.stderr)
+                self.assertEqual(bytes.fromhex(diagnostic["command_stdout_hex"]), error.stdout)
+                self.assertEqual(diagnostic["exit_events_after_command_error"][0]["ident"], 33372)
+                self.assertEqual(queue.control.call_args.args, (None, 1, 0))
+                queue.close.assert_called_once()
+
+    def test_quit_observation_failure_does_not_mask_original_command_error(self) -> None:
+        queue = MagicMock()
+        queue.control.side_effect = [[], PermissionError(errno.EACCES, "denied")]
+        error = subprocess.CalledProcessError(1, ["osascript"], stderr=b"missing menu")
+        diagnostic: dict[str, Any] = {}
+        with (
+            patch.object(fixture.select, "kqueue", return_value=queue),
+            patch.object(fixture, "quit_pid", side_effect=error),
+            self.assertRaises(subprocess.CalledProcessError) as raised,
+        ):
+            fixture.quit_and_wait(33372, diagnostic)
+        self.assertIs(raised.exception, error)
+        self.assertEqual(diagnostic["exit_observation_errno"], errno.EACCES)
+        self.assertFalse(diagnostic["complete"])
+        queue.close.assert_called_once()
+
+    def test_quit_wait_keeps_existing_timeout_and_requires_exit(self) -> None:
+        for events in ([], [object()]):
+            with self.subTest(exited=bool(events)):
+                queue = MagicMock()
+                queue.control.side_effect = [[], events]
+                diagnostic: dict[str, Any] = {}
+                output = subprocess.CompletedProcess(["osascript"], 0, b"", b"")
+                with (
+                    patch.object(fixture.select, "kqueue", return_value=queue),
+                    patch.object(fixture, "quit_pid", return_value=output),
+                ):
+                    if events:
+                        fixture.quit_and_wait(33372, diagnostic)
+                    else:
+                        with self.assertRaises(TimeoutError):
+                            fixture.quit_and_wait(33372, diagnostic)
+                self.assertEqual(diagnostic["complete"], bool(events))
+                self.assertEqual(queue.control.call_args.args, (None, 1, 35))
+                self.assertEqual(diagnostic["command_returncode"], 0)
+                self.assertGreaterEqual(diagnostic["finished_ns"], diagnostic["started_ns"])
+                queue.close.assert_called_once()
+
     @staticmethod
     def rollback_receipts() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
         # Recorded native rollback shape: error reason and status are separate.
