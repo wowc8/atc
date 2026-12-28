@@ -371,13 +371,24 @@ pub(super) fn stage(
     target: &Path,
     expected: &Value,
 ) -> io::Result<std::path::PathBuf> {
-    verify(source, expected)?;
+    stage_with_verifier(source, target, expected, verify)
+}
+fn stage_with_verifier(
+    source: &Path,
+    target: &Path,
+    expected: &Value,
+    mut verify_bundle: impl FnMut(&Path, &Value) -> io::Result<()>,
+) -> io::Result<std::path::PathBuf> {
+    verify_bundle(source, expected)?;
     if target.canonicalize()? != target {
         return Err(invalid());
     }
     let staged = target.with_extension("atc-restore-pending");
     copy(source, &staged)?;
-    verify(&staged, expected)?;
+    // Reobserve the actual saved source, including its signature, after copying.
+    // The destination must independently match the original retained graph too.
+    verify_bundle(source, expected)?;
+    verify_bundle(&staged, expected)?;
     Ok(staged)
 }
 pub(super) fn commit(staged: &Path, target: &Path) -> io::Result<()> {
@@ -412,6 +423,94 @@ mod tests {
         ));
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
+    }
+    #[test]
+    fn restore_stage_rechecks_actual_source_and_destination_before_return() {
+        // Exercise the real copier/graph with an unsigned benign fixture. The
+        // verifier seam replaces only signature verification; production uses verify.
+        for refusal in [None, Some(2), Some(3)] {
+            let p = fixture();
+            let source = p.join("saved");
+            let target = p.join("installed");
+            fs::create_dir(&source).unwrap();
+            fs::create_dir(&target).unwrap();
+            fs::write(source.join("resource"), b"checkpoint").unwrap();
+            fs::write(target.join("resource"), b"live candidate").unwrap();
+            fs::write(p.join("config"), b"live config").unwrap();
+            fs::write(p.join("database"), b"live database").unwrap();
+            let before = graph(&source).unwrap();
+            let live = graph(&target).unwrap();
+            let mut checked = Vec::new();
+            let result = stage_with_verifier(&source, &target, &before, |path, expected| {
+                checked.push(path.to_path_buf());
+                assert_eq!(graph(path)?, *expected);
+                if refusal == Some(checked.len()) {
+                    return Err(invalid());
+                }
+                Ok(())
+            });
+            let pending = target.with_extension("atc-restore-pending");
+            assert_eq!(checked[0], source);
+            assert_eq!(checked[1], source);
+            if refusal != Some(2) {
+                assert_eq!(checked[2], pending);
+            }
+            assert_eq!(result.is_err(), refusal.is_some());
+            assert!(pending.exists());
+            assert_eq!(graph(&source).unwrap(), before);
+            assert_eq!(graph(&pending).unwrap(), before);
+            assert_eq!(graph(&target).unwrap(), live);
+            assert_eq!(fs::read(p.join("config")).unwrap(), b"live config");
+            assert_eq!(fs::read(p.join("database")).unwrap(), b"live database");
+            // Pending evidence remains an exclusive-create blocker, even on error.
+            assert!(
+                stage_with_verifier(&source, &target, &before, |path, expected| {
+                    if graph(path)? != *expected {
+                        return Err(invalid());
+                    }
+                    Ok(())
+                })
+                .is_err()
+            );
+            fs::remove_dir_all(p).unwrap();
+        }
+    }
+    #[test]
+    fn restore_stage_refuses_postcopy_metadata_mismatch_and_retains_pending() {
+        for changed_source in [true, false] {
+            let p = fixture();
+            let source = p.join("saved");
+            let target = p.join("installed");
+            fs::create_dir(&source).unwrap();
+            fs::create_dir(&target).unwrap();
+            fs::write(source.join("resource"), b"checkpoint").unwrap();
+            fs::write(target.join("resource"), b"live candidate").unwrap();
+            let expected = graph(&source).unwrap();
+            let live = graph(&target).unwrap();
+            let mut checks = 0;
+            let result = stage_with_verifier(&source, &target, &expected, |path, before| {
+                checks += 1;
+                // Benign deterministic metadata fixture at the postcopy verifier
+                // boundary: independently reject source and destination mismatch.
+                if (changed_source && checks == 2) || (!changed_source && checks == 3) {
+                    let resource = path.join("resource");
+                    let mode = fs::metadata(&resource)?.permissions().mode() ^ 0o100;
+                    fs::set_permissions(resource, fs::Permissions::from_mode(mode))?;
+                }
+                if graph(path)? != *before {
+                    return Err(invalid());
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert_eq!(checks, if changed_source { 2 } else { 3 });
+            assert_eq!(graph(&target).unwrap(), live);
+            let staged = target.with_extension("atc-restore-pending");
+            assert!(staged.exists());
+            assert_eq!(graph(&source).unwrap() != expected, changed_source);
+            assert_eq!(graph(&staged).unwrap() != expected, !changed_source);
+            fs::remove_dir_all(p).unwrap();
+        }
     }
     #[test]
     fn reserved_root_metadata_roundtrip_and_refusal() {

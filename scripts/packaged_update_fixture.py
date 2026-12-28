@@ -655,6 +655,43 @@ def lease_available(root: Path) -> bool:
         return True
 
 
+def rollback_status(
+    terminal: dict[str, Any], diagnostic: dict[str, Any], baseline: dict[str, Any]
+) -> dict[str, Any]:
+    """Validate the separate diagnostic receipt; absence never means rollback passed."""
+    try:
+        status = diagnostic["value"]["status"]
+        if not isinstance(status, dict):
+            raise ValueError("rollback status receipt missing or invalid")
+        before = baseline["value"]
+        generation = status["identity"]["generation"]
+        backend = status["backend_pid"]
+        valid = (
+            terminal["stage"] == "install_error"
+            and terminal["value"]["reason"] == "installed_bundle_check_failed"
+            and diagnostic["stage"] == "install_error_status"
+            and terminal["pid"] == diagnostic["pid"] == baseline["pid"] == status["pid"]
+            and terminal["version"] == diagnostic["version"] == baseline["version"]
+            and status["version"] == baseline["version"]
+            and type(status["generation"]) is int
+            and status["generation"] == 3
+            and status["pending"] is False
+            and status["controller_ready"] is True
+            and status["identity"]["instance_id"] == before["identity"]["instance_id"]
+            and isinstance(generation, str)
+            and bool(generation)
+            and generation != before["identity"]["generation"]
+            and type(backend) is int
+            and backend > 0
+            and backend != before["backend_pid"]
+        )
+        if not valid:
+            raise ValueError("rollback status receipt invalid or mismatched")
+    except (KeyError, TypeError) as error:
+        raise ValueError("rollback status receipt missing, invalid or mismatched") from error
+    return status
+
+
 def run_fixture(a: argparse.Namespace) -> None:
     receipt = validate_build(a.build_root.resolve(strict=True), a.reviewed_head)
     if not receipt["signed"] or receipt["manifest_url"] != a.manifest_url:
@@ -777,12 +814,18 @@ def run_fixture(a: argparse.Namespace) -> None:
             (root / "controller-ready").write_text("controller sampling lease before commit\n")
             os.chmod(root / "controller-ready", 0o600)
             if a.rollback:
-                terminal = wait_record(root, lambda r: r["stage"] == "install_error")
-                status = terminal["value"]["status"]
-                assert (
-                    status["generation"] == 3
-                    and terminal["value"]["reason"] == "installed_bundle_check_failed"
+                terminal = wait_record(
+                    root, lambda r: r["stage"] == "install_error" and r["pid"] == old.pid
                 )
+                diagnostic = wait_record(
+                    root,
+                    lambda r: r["stage"] == "install_error_status" and r["pid"] == old.pid,
+                    start=records(root).index(terminal) + 1,
+                )
+                result["terminal"] = terminal
+                result["rollback_status_receipt"] = diagnostic
+                save()
+                status = rollback_status(terminal, diagnostic, baseline)
                 assert snapshot(installed) == snapshot(a.baseline_app)
                 current_pid = old.pid
             else:

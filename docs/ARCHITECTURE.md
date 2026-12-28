@@ -77,6 +77,17 @@ and signature equality checks and existing timeout bounds remain mandatory.
 An incomplete checkpoint remains retained and blocks mutation; stage diagnostics
 do not authorize retry, adoption, enablement or release.
 
+The packaged rollback controller consumes the original install-error receipt and
+the separate owner-bound status diagnostic. Missing or failed status refuses
+acceptance; generation 3, restored version, unchanged instance, fresh backend
+generation/PID and cleared pending state must be positively validated before
+normal Quit and cold restart. A diagnostic receipt alone is not rollback acceptance.
+Restore bundle staging now rechecks the actual saved-source graph and strict/deep
+signature after copying, then independently verifies the pending destination
+against the original retained graph and signature. Failure retains the pending
+blocker before any live replacement. These checks do not establish general
+concurrent-source safety or OS-managed metadata portability.
+
 The bundle copier exclusively reserves its destination root before `ditto`.
 Because `ditto` leaves metadata of existing directories unchanged, a supported
 macOS `copyfile(COPYFILE_METADATA | COPYFILE_NOFOLLOW)` call copies root metadata

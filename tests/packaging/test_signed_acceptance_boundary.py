@@ -1,6 +1,7 @@
 """Nonshipping acceptance admission, artifact isolation and receipt regressions."""
 
 import argparse
+import copy
 import errno
 import importlib.util
 import io
@@ -13,6 +14,7 @@ import tarfile
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,6 +27,97 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    @staticmethod
+    def rollback_receipts() -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+        # Recorded native rollback shape: error reason and status are separate.
+        baseline = {
+            "pid": 29408,
+            "version": "0.1.1",
+            "value": {
+                "backend_pid": 29412,
+                "identity": {
+                    "instance_id": "48a93a2e-28b1-5eb6-b272-5baacdaa571b",
+                    "generation": "d1220c15-84bc-4423-b4b3-99d1584633aa",
+                },
+            },
+        }
+        terminal = {
+            "pid": 29408,
+            "version": "0.1.1",
+            "stage": "install_error",
+            "value": {"reason": "installed_bundle_check_failed"},
+        }
+        diagnostic = {
+            "pid": 29408,
+            "version": "0.1.1",
+            "stage": "install_error_status",
+            "value": {
+                "status": {
+                    "pid": 29408,
+                    "version": "0.1.1",
+                    "backend_pid": 29457,
+                    "generation": 3,
+                    "pending": False,
+                    "controller_ready": True,
+                    "identity": {
+                        "instance_id": "48a93a2e-28b1-5eb6-b272-5baacdaa571b",
+                        "generation": "7f6dc68d-5836-48ef-b9d4-cb71aabfac7d",
+                    },
+                }
+            },
+        }
+        return terminal, diagnostic, baseline
+
+    def test_recorded_rollback_schema_preserves_both_receipts(self) -> None:
+        terminal, diagnostic, baseline = self.rollback_receipts()
+        before = copy.deepcopy((terminal, diagnostic, baseline))
+        self.assertEqual(
+            fixture.rollback_status(terminal, diagnostic, baseline), diagnostic["value"]["status"]
+        )
+        self.assertEqual((terminal, diagnostic, baseline), before)
+        self.assertNotIn("status", terminal["value"])
+
+    def test_missing_failed_or_mismatched_rollback_status_refuses(self) -> None:
+        terminal, diagnostic, baseline = self.rollback_receipts()
+        value: Any
+        for value in ({}, {"status_error": "maintenance_transport_timeout"}, {"status": None}):
+            bad = {**diagnostic, "value": value}
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                fixture.rollback_status(terminal, bad, baseline)
+        for key, value in (
+            ("generation", 2),
+            ("pending", True),
+            ("backend_pid", 29412),
+            ("backend_pid", None),
+            ("pid", 42),
+            ("version", "0.1.2"),
+            ("controller_ready", False),
+            ("identity", baseline["value"]["identity"]),
+        ):
+            bad = copy.deepcopy(diagnostic)
+            bad["value"]["status"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                fixture.rollback_status(terminal, bad, baseline)
+        for key, value in (("pid", 42), ("version", "0.1.2")):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                fixture.rollback_status(terminal, {**diagnostic, key: value}, baseline)
+        terminal["value"]["reason"] = "different_failure"
+        with self.assertRaises(ValueError):
+            fixture.rollback_status(terminal, diagnostic, baseline)
+
+    def test_waits_for_delayed_status_after_original_error(self) -> None:
+        terminal, diagnostic, _ = self.rollback_receipts()
+        with (
+            patch.object(fixture, "records", side_effect=[[terminal], [terminal, diagnostic]]),
+            patch.object(fixture.time, "sleep"),
+        ):
+            self.assertEqual(
+                fixture.wait_record(
+                    Path("/fixture"), lambda r: r["stage"] == "install_error_status", start=1
+                ),
+                diagnostic,
+            )
+
     def test_install_error_is_recorded_before_fallible_status_diagnostics(self) -> None:
         source = (ROOT / "src-tauri/tests/signed_update_acceptance.rs").read_text()
         script = source.split('const SCRIPT: &str = r#"', 1)[1].split('"#;', 1)[0]
