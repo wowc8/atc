@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'scripts/packaged_update_fixture.py'
+      - 'tests/packaging/test_signed_acceptance_boundary.py'
       - 'tests/fixtures/**'
       - 'src/**/*.py'
       - 'tests/unit/**/*.py'
@@ -35,7 +36,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: dtolnay/rust-toolchain@stable
+      # Mocked builds still inventory real cargo/rustc/node/npm executables;
+      # the injected-JS regression executes Node, not a native app.
+      # stdlib-only mocks exercise admission/receipts, never signed acceptance.
+      # kqueue mocks require this macOS job, not the Linux contract matrix.
+      - name: Offline signed acceptance boundary contracts (disposable home)
+        run: |
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          mkdir -p "$root/home" "$root/atc" "$root/tmp"
+          export HOME="$root/home" ATC_HOME="$root/atc" TMPDIR="$root/tmp"
+          export PYTHONDONTWRITEBYTECODE=1
+          python -m unittest discover -s tests/packaging -p 'test_signed_acceptance_boundary.py' -v
       - name: Check fixture script syntax (does not execute signing)
         run: python -m py_compile scripts/signed_artifact_fixture.py
       - name: Locked verification-only tool build

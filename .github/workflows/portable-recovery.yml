@@ -19,6 +19,8 @@ on:
       - 'tests/unit/test_recovery_wizard.py'
       - 'tests/unit/test_restore_activation_consent.py'
       - 'tests/unit/test_restored_generation.py'
+      - 'tests/unit/test_restored_generation_populated.py'
+      - 'tests/unit/test_restored_service_pause.py'
       - 'tests/unit/test_restored_runtime.py'
       - 'tests/unit/test_generation_worker.py'
       - 'tests/unit/test_backup*.py'
@@ -40,6 +42,16 @@ jobs:
           python -c 'import atc, sys; print(sys.executable, atc.__file__)'
           python -m pytest --noconftest tests/unit/test_home_ownership.py tests/unit/test_recovery_review.py -q
           python -m ruff check src/atc/core/home_ownership.py tests/unit/test_home_ownership.py
+      - name: Populated restore and paused service contracts (disposable home)
+        run: |
+          root="$(mktemp -d)"
+          trap 'rm -rf "$root"' EXIT
+          mkdir -p "$root/home" "$root/atc" "$root/tmp"
+          export HOME="$root/home" ATC_HOME="$root/atc" TMPDIR="$root/tmp"
+          export PYTHONPATH="$PWD/src" PYTHONDONTWRITEBYTECODE=1
+          export PYTEST_DISABLE_PLUGIN_AUTOLOAD=1
+          python -c 'import atc, pathlib; assert pathlib.Path(atc.__file__).resolve() == pathlib.Path("src/atc/__init__.py").resolve(); print(atc.__file__)'
+          python -m pytest --noconftest -p pytest_asyncio.plugin -p no:cacheprovider tests/unit/test_restored_generation_populated.py tests/unit/test_restored_service_pause.py -q
       - name: Synthetic CLI, artifact staging and restricted runtime regressions
         env:
           PYTHONPATH: src
