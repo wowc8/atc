@@ -194,6 +194,16 @@ durable consent reservation deliberately blocks review/restart until the future
 native recovery transaction resolves it. It does not enable normal activation.
 A separate offline normal-generation database can now be materialized from exact
 prepared consent under two offline leases; see [decision 029](design_logs/029-restored-normal-generation.md).
+
+The populated restored-generation policy is specified in
+[decision 054](design_logs/054-populated-restored-generation-policy.md). Running
+QA/memory runs become failed/error in the separate copy; completed histories,
+operation receipts and machine-owned ingestion high-water marks remain history.
+Paused/replacement startup suppresses Codex usage polling and memory cron as well
+as the existing automatic Tower/reconnect paths. DB runtime config is excluded
+and YAML is not copied. This offline regression is separate from installed
+activation acceptance and populated lost-custody journal recovery.
+
 It persists disconnected/interrupted work without changing the staged rollback
 artifacts, but retains startup blockers and does not yet start or select a normal
 runtime. Native live-source custody, routing and ordinary UI acceptance remain open.

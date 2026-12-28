@@ -517,10 +517,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessions_glob=token_cfg.codex_sessions_glob,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    if token_cfg.codex_enabled:
+    if token_cfg.codex_enabled and not (
+        getattr(app.state, "replacement_pending", False)
+        or getattr(app.state, "agents_paused", False)
+    ):
         await codex_usage_sync.start()
     else:
-        logger.info("Codex usage sync disabled by config")
+        logger.info("Codex usage sync disabled by config or paused startup")
     app.state.codex_usage_sync = codex_usage_sync
 
     # 11. Start GitHub tracker
@@ -537,11 +540,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.memory_cron = memory_cron
 
     # Startup DB-heavy background jobs only after init work is complete.
-    await memory_cron.start()
     if not (
         getattr(app.state, "replacement_pending", False)
         or getattr(app.state, "agents_paused", False)
     ):
+        await memory_cron.start()
         asyncio.create_task(_auto_start_tower())
 
     # 14. Start backup service

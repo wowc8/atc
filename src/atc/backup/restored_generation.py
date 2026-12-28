@@ -86,6 +86,15 @@ def _pause_database(home: Path) -> None:
             "UPDATE provider_helper_runs SET status='cancelled' "
             "WHERE status IN ('requested','running')"
         )
+        # These runs lost their executor, not their historical output/counters.
+        # Use existing terminal states without inventing a completion timestamp.
+        conn.execute("UPDATE qa_loop_runs SET status='failed' WHERE status='running'")
+        conn.execute("UPDATE memory_consolidation_runs SET status='error' WHERE status='running'")
+        # Operations (including accepted/queued responses) are historical request
+        # receipts, not a replay queue. Preserve their payload/status consistency.
+        # Likewise preserve usage_source_offsets as historical high-water marks:
+        # resetting/deleting them could double count old usage. Paused startup
+        # must not start the ingestion service that consumes these machine keys.
         # Restored configuration is not executable authority in the new home.
         # The original config/history stays byte-for-byte in the staged home.
         conn.execute("DELETE FROM config")
