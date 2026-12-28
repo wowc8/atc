@@ -332,10 +332,58 @@ mod tests {
         let mut custody = Some(crate::owned_child::OwnedChild::new(child));
         let start = Instant::now();
         let result = finish_cleanup(&mut custody, start - Duration::from_secs(1));
-        assert!(start.elapsed() < Duration::from_millis(250));
-        assert!(result.is_ok() || custody.is_some());
-        // Test-owned group only; bounded retry observes the already sent kill.
-        finish_cleanup(&mut custody, Instant::now() + Duration::from_secs(2)).unwrap();
+        let elapsed = start.elapsed();
+        // Zero budget can leave SIGKILL pending. A second terminate would signal
+        // again, not just observe; Darwin can reject that with EPERM during exit.
+        // Reap the exact fixture child without signaling before final cleanup.
+        if let Some(child) = custody.as_mut() {
+            use std::os::unix::process::ExitStatusExt;
+            let status = child.wait_natural(Duration::from_secs(2)).unwrap();
+            assert_eq!(status.signal(), Some(libc::SIGKILL));
+        }
+        finish_cleanup(&mut custody, Instant::now()).unwrap();
+        assert!(elapsed < Duration::from_millis(250));
+        assert!(matches!(result, Ok(()) | Err("owned_child_exit_timeout")));
+        assert!(custody.is_none());
+    }
+
+    #[test]
+    fn expired_cleanup_retains_custody_until_unreaped_group_member_is_collected() {
+        let leader = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        // A separately owned zombie deterministically prevents group absence;
+        // no orphan/init timing or second terminating signal is needed.
+        let member = Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .process_group(leader.id() as i32)
+            .spawn()
+            .unwrap();
+        let mut member = crate::owned_child::OwnedChild::new(member);
+        let mut custody = Some(crate::owned_child::OwnedChild::new(leader));
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !member.exited_without_reaping().unwrap() {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let start = Instant::now();
+        let result = finish_cleanup(&mut custody, start - Duration::from_secs(1));
+        let elapsed = start.elapsed();
+        let retained = custody.is_some();
+        let leader_exit = custody
+            .as_mut()
+            .unwrap()
+            .wait_natural(Duration::from_secs(2));
+        // Collect the separate member even if the assertions below regress.
+        let member_exit = member.wait_natural(Duration::from_secs(2));
+        finish_cleanup(&mut custody, Instant::now()).unwrap();
+        assert_eq!(result, Err("owned_child_exit_timeout"));
+        assert!(elapsed < Duration::from_millis(250));
+        assert!(retained);
+        assert_eq!(leader_exit, Err("owned_child_group_survived_natural_exit"));
+        assert!(member_exit.unwrap().success());
         assert!(custody.is_none());
     }
 
