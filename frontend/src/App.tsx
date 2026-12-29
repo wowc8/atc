@@ -27,6 +27,7 @@ import ProjectView from "./pages/ProjectView";
 import UsagePage from "./pages/UsagePage";
 import ContextPage from "./pages/ContextPage";
 import "./App.css";
+import { OrdinaryQuit } from "./components/common/OrdinaryQuit";
 
 import { isTauri } from "@tauri-apps/api/core";
 
@@ -178,6 +179,7 @@ export default function App() {
   return (
     <AppProvider>
       <UpdaterProvider>
+        <OrdinaryQuit />
         <StartupGate>
           <BrowserRouter>
             <Routes>

@@ -32,7 +32,7 @@ async def require_empty_inventory(db: Any) -> None:
 
 
 async def prepare(app: Any, gate: Any, transport: Any) -> dict[str, object]:
-    """Shared native ordinary Quit/maintenance boundary; refusal keeps the fence.
+    """Strict maintenance transfer boundary; refusal keeps the fence.
 
     Helper-only legacy/corrupt inventories must also refuse until provider-owned
     cleanup exists. The native caller retains its intent on channel refusal.

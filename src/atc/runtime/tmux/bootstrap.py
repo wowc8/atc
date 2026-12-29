@@ -26,6 +26,11 @@ class Bootstrap:
 _owned: list[Bootstrap] = []
 
 
+def has_owned_bootstraps() -> bool:
+    """Conservative disclosure requirement only, never a process-exit claim."""
+    return bool(_owned)
+
+
 async def create_bootstrap(session_name: str) -> None:
     """Capture identities atomically from successful creation, never lookup/adopt."""
     identity = await run_tmux(

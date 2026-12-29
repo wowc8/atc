@@ -35,6 +35,7 @@ import yaml
 
 from atc import __version__
 from atc.backup.models import BackupResult, RestoreResult
+from atc.core.maintenance import runtime_admission
 
 if TYPE_CHECKING:
     import aiosqlite
@@ -223,6 +224,7 @@ class BackupService:
     # create
     # ------------------------------------------------------------------
 
+    @runtime_admission
     async def create(self, output_path: Path | None = None) -> BackupResult:
         """Create a .atcb backup archive.
 

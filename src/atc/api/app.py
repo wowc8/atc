@@ -616,10 +616,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await token_tracker.stop()
     await resource_monitor.stop()
     await heartbeat_monitor.stop()
-    await pty_pool.stop()
+    if getattr(app.state, "ordinary_quit_peer", None) is not None:
+        await pty_pool.stop(strict=True)
+    else:
+        await pty_pool.stop()
     from atc.runtime.tmux.bootstrap import close_owned_bootstraps
 
-    await close_owned_bootstraps()
+    # Ordinary Quit does not authorize terminating even a bootstrap shell's
+    # commands. Maintenance retains its existing stricter finalization path.
+    if getattr(app.state, "ordinary_quit_peer", None) is None:
+        await close_owned_bootstraps()
     await event_bus.stop()
     clear_connection_app_state(db)
     await db.close()

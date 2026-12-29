@@ -402,20 +402,29 @@ path-scoped identity and outstanding production acceptance gates.
 
 ## Native maintenance boundary
 
-Normal Quit first refuses any existing recovery marker, then awaits read-only
-identity over the private owned channel before reserving its durable Quit intent.
-WebSocket admission accounts connection setup and frame processing, releasing the
-counter before waiting for another frame. An idle dashboard connection is not
-active runtime work. Each received frame must re-enter the same sticky fence
-before application code runs; no socket grants logical-operation ownership.
-The packaged PyInstaller bootloader remains the native managed child, while its
-worker owns the private channel and listener. Tests without a connected dashboard
-do not establish this ordinary UI shutdown path.
-This orders the marker after backend HomeLease admission without moving fence,
-drain or shutdown ahead of durable intent. A timeout before any peer is accepted
-leaves no marker and permits retry on the same listener; errors after acceptance
-still poison the stream to prevent late-response reuse. Exact-child natural exit,
-lease transfer and generation-scoped marker completion remain mandatory.
+Ordinary Quit now has a resource-only contract separate from maintenance;
+see [decision 056](design_logs/056-ordinary-quit-release-scope.md). It refuses
+existing recovery markers, obtains the exact private-channel identity, and asks
+for an explicit leave-work-running choice for any session/helper inventory.
+Default/cancel keeps ATC open without fencing or altering history. Affirmative
+consent closes ATC monitoring and terminal connections while leaving provider
+processes alone; persistence/reconnection are not guaranteed and no stopped
+status is invented. Admitted work must finish before shutdown. Memory synthesis
+and backup creation hold the shared admission gate for their whole operation.
+Only successful original resource finalizers and DB/lease closure produce the
+ordinary completion byte, followed by native exact-child natural wait. Pending
+waits can retry. Finalizer failure/cancellation cannot authorize exit. Quit writes
+no intent/checkpoint and obtains no new lease-transfer or mutation authority.
+Internal maintenance cleanup retains the original strict intent/checkpoint/
+lease-transfer path. WebSocket setup and each frame re-enter admission; an idle
+socket is not active work, and fenced input is refused.
+
+The user explicitly excluded automatic populated lost-custody recovery from this
+release's required success gate. It remains disabled, with refusal/data/blocker
+preservation tests and clear limitation disclosure required. Supported installed
+restore/update/rollback/Quit/cold restart and the **original expanded-terminal UI
+acceptance** remain mandatory. Existing Accessibility and installed acceptance
+limitations are unresolved; this decision is not release acceptance.
 
 The restart follow-up adds an awaited `ExitRequested` path (empty retained-runtime
 inventory only) and a generation-bound non-reaping runtime-death observer with a
@@ -516,17 +525,13 @@ missing inventory tables refuse too. Empty inventories still use the existing
 awaited finalizers and canonical lease transfer. This is an inventory prerequisite,
 not populated cleanup evidence: no provider closure receipt or accepting populated
 recovery path is supplied by this guard.
-Native ordinary Quit shares this shutdown boundary through `graceful_quit` /
-`stop_owned`. Helper-only inventory therefore now refuses Quit too: the owned
-channel closes without success, native exit is prevented, and the existing intent
-and admission fence remain. This conservative safety restriction is necessary
-until provider-owned cleanup is proven; it is not populated Quit support. In the
-current schema helpers reference sessions with foreign keys enabled and
-`ON DELETE CASCADE`, so helper-only inventory is exceptional legacy/corrupt state.
-A valid parented helper has a retained session too, which already refused. Genuinely
-empty current-schema homes retain the existing shutdown path; populated ordinary
-Quit compatibility and installed native acceptance remain unproven.
-The existing lifecycle now requires a write-once native intent record before
+Ordinary Quit uses the separate resource-only path in decision 056. Populated
+history prompts for explicit leave-work consent rather than permanently blocking
+exit. This does not relax the maintenance inventory predicate or prove provider
+closure. Current-schema helpers reference sessions with foreign keys enabled and
+`ON DELETE CASCADE`; orphan helper inventory is still covered conservatively.
+Installed ordinary Quit acceptance remains pending.
+The maintenance lifecycle requires a write-once native intent record before
 fencing; normal desktop startup refuses unresolved records before spawning.
 This is not a DB checkpoint or universal admission/ownership authority. See
 [native maintenance journal contract](native-maintenance-journal.md).
@@ -829,3 +834,10 @@ wait/reap authority. Unexpected backend death uses the non-reaping observer and
 retains a durable recovery blocker. Normal update replacement shell/backend startup
 and candidate transfer into the desktop ledger remain unimplemented; the restricted
 review worker is not accepted as a successful normal restart.
+
+Main-window CloseRequested synchronously prevents webview destruction until
+ordinary Quit is approved, then requests the same ExitRequested path as menu
+Quit and Cmd-Q. Pending consent and busy attempts retain the live UI across
+repeated red-close/Cmd-W requests; refusal keeps retry available. Auxiliary
+windows retain normal close behavior. Installed native gesture acceptance remains
+required; routing tests and desktop compilation are synthetic evidence only.

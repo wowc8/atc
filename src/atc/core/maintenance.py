@@ -32,6 +32,7 @@ class Admission:
         self.generation = generation
         self.fenced = False
         self.inflight = 0
+        self.admissions = 0
         # Task identity, not inherited ContextVars: detached work must re-admit.
         self._owners: set[asyncio.Task[Any] | None] = set()
 
@@ -53,6 +54,7 @@ class Admission:
         if self.fenced:
             raise MaintenanceRefused("maintenance_admission_fenced")
         self.inflight += 1
+        self.admissions += 1
         if logical_operation:
             self._owners.add(owner)
         try:

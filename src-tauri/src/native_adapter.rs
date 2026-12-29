@@ -62,6 +62,8 @@ pub struct NativeAdapter {
     explicit_public_port: Option<u16>,
     identity: Option<(String, String)>,
     fenced: bool,
+    ordinary_quit_pending: bool,
+    ordinary_quit_completed: bool,
     destination_may_be_admitted: bool,
     database: Option<std::path::PathBuf>,
     checkpoint_record: Option<Vec<u8>>,
@@ -136,6 +138,8 @@ impl NativeAdapter {
             explicit_public_port: None,
             identity: None,
             fenced: false,
+            ordinary_quit_pending: false,
+            ordinary_quit_completed: false,
             destination_may_be_admitted: false,
             database: None,
             checkpoint_record: None,
@@ -279,10 +283,75 @@ impl NativeAdapter {
         )
     }
 
-    /// Normal Quit uses the same owned-channel drain, awaited lifespan and lease
-    /// handoff as maintenance. It never substitutes a forced signal for success.
-    /// Retained-runtime inventory remains conservatively refused by the backend.
+    /// Ordinary resource closure never supplies maintenance transfer authority.
     pub fn graceful_quit(&mut self) -> Result<(), &'static str> {
+        self.quit_leaving_work(false)
+    }
+
+    pub fn quit_leaving_work(&mut self, confirmed: bool) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
+        crate::maintenance_journal::ensure_clear(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+        )?;
+        if !self.ordinary_quit_pending {
+            if self.identity.is_none() {
+                self.preflight()?;
+            }
+            let body = self.owned_request(if confirmed {
+                "ordinary_quit_leave_work_running"
+            } else {
+                "ordinary_quit"
+            })?;
+            let reply: serde_json::Value =
+                serde_json::from_slice(&body).map_err(|_| "ordinary_quit_response_invalid")?;
+            let (instance, generation) = self
+                .identity
+                .as_ref()
+                .ok_or("maintenance_identity_missing")?;
+            if reply["protocol_version"] != 1
+                || reply["instance_id"] != *instance
+                || reply["generation"] != *generation
+            {
+                return Err("ordinary_quit_response_invalid");
+            }
+            match reply["ordinary_quit"].as_str() {
+                Some("shutdown_requested") => {}
+                Some("choice_required") => return Err("quit_active_work_choice_required"),
+                Some("busy") => return Err("quit_app_work_busy_retry"),
+                Some("maintenance_recovery_required") => {
+                    return Err("maintenance_recovery_required")
+                }
+                _ => return Err("ordinary_quit_refused"),
+            }
+            self.fenced = true;
+            self.ordinary_quit_pending = true;
+        }
+        if !self.ordinary_quit_completed {
+            self.owned
+                .as_mut()
+                .ok_or("maintenance_owned_transport_unavailable")?
+                .await_ordinary_quit()?;
+            self.ordinary_quit_completed = true;
+        }
+        let status = self
+            .managed_child
+            .as_ref()
+            .ok_or("managed_child_missing")?
+            .lock()
+            .map_err(|_| "managed_child_poisoned")?
+            .wait_natural(Duration::from_secs(2))?;
+        if !status.success() {
+            return Err("managed_child_unclean_exit");
+        }
+        Ok(())
+    }
+
+    /// Internal maintenance cleanup retains its original strict path and intent.
+    /// It never substitutes a forced signal for success. Retained-runtime
+    /// inventory remains conservatively refused by the backend.
+    fn maintenance_quit(&mut self) -> Result<(), &'static str> {
         self.ensure_generation_cleanup()?;
         let journal = self
             .journal
@@ -307,7 +376,7 @@ impl NativeAdapter {
     }
 
     pub fn runtime_observation_expected(&self) -> bool {
-        // Fenced shutdown has a separate exact-child waiter and durable intent.
+        // Fenced shutdown has a separate exact-child waiter; only maintenance has an intent.
         !self.fenced || self.destination_may_be_admitted
     }
 
@@ -753,7 +822,7 @@ impl Backend for NativeAdapter {
                     // the restore transaction belongs to the source home. Use
                     // canonical Quit to reserve its own shutdown intent rather
                     // than asking shutdown to accept an unjournaled transition.
-                    replacement.adapter.graceful_quit()?;
+                    replacement.adapter.maintenance_quit()?;
                 } else {
                     replacement.adapter.fence(generation)?;
                     replacement.adapter.stop_owned(generation)?;

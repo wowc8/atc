@@ -197,6 +197,9 @@ struct BackendState {
     error: Mutex<Option<String>>,
     quit_busy: std::sync::atomic::AtomicBool,
     quit_approved: std::sync::atomic::AtomicBool,
+    quit_choice: std::sync::atomic::AtomicBool,
+    quit_leave_work: std::sync::atomic::AtomicBool,
+    quit_error: Mutex<Option<String>>,
     #[cfg(unix)]
     review: Mutex<Option<review_activation::ReviewSession>>,
     child: std::sync::Arc<Mutex<OwnedBackend<ManagedChild>>>,
@@ -224,6 +227,78 @@ fn recovery_transaction_status(state: tauri::State<'_, BackendState>) -> serde_j
             "reason": "maintenance_owner_poisoned"
         }),
     }
+}
+
+#[tauri::command]
+fn ordinary_quit_status(state: tauri::State<'_, BackendState>) -> serde_json::Value {
+    use std::sync::atomic::Ordering;
+    serde_json::json!({
+        "choice_required": state.quit_choice.load(Ordering::SeqCst),
+        "busy": state.quit_busy.load(Ordering::SeqCst),
+        "error": state.quit_error.lock().ok().and_then(|error| error.clone()),
+    })
+}
+
+#[tauri::command]
+fn ordinary_quit_decide(
+    handle: tauri::AppHandle,
+    state: tauri::State<'_, BackendState>,
+    decision: String,
+) -> Result<(), &'static str> {
+    if apply_quit_decision(&state, &decision)? {
+        handle.exit(0);
+    }
+    Ok(())
+}
+
+// Returns whether the IPC caller should enter the shared ExitRequested path.
+fn apply_quit_decision(state: &BackendState, decision: &str) -> Result<bool, &'static str> {
+    use std::sync::atomic::Ordering;
+    if state.quit_busy.load(Ordering::SeqCst) {
+        return Err("quit_in_progress");
+    }
+    match decision {
+        "cancel" => {
+            state.quit_choice.store(false, Ordering::SeqCst);
+            *state.quit_error.lock().map_err(|_| "quit_state_busy")? = None;
+            return Ok(false);
+        }
+        "leave_work_running" => {
+            if !state.quit_choice.swap(false, Ordering::SeqCst) {
+                return Err("quit_choice_not_pending");
+            }
+            state.quit_leave_work.store(true, Ordering::SeqCst);
+        }
+        "retry" => {}
+        _ => return Err("quit_decision_invalid"),
+    }
+    Ok(true)
+}
+
+// CloseRequested must be prevented before the runtime can destroy the webview.
+// Auxiliary windows retain their normal close behavior; only main owns Quit UI.
+fn route_main_close(
+    state: &BackendState,
+    label: &str,
+    prevent_close: impl FnOnce(),
+    request_exit: impl FnOnce(),
+) {
+    use std::sync::atomic::Ordering;
+    if label == "main" && !state.quit_approved.load(Ordering::SeqCst) {
+        prevent_close();
+        request_exit();
+    }
+}
+
+// Shared by every ExitRequested source, including menu/Cmd-Q and main close.
+fn begin_ordinary_quit(state: &BackendState) -> Option<bool> {
+    use std::sync::atomic::Ordering;
+    if state.quit_choice.load(Ordering::SeqCst) || state.quit_busy.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let leave_work = state.quit_leave_work.swap(false, Ordering::SeqCst);
+    *state.quit_error.lock().unwrap() = None;
+    Some(leave_work)
 }
 
 #[tauri::command]
@@ -303,6 +378,8 @@ fn run_with_continuation(session: Option<shell_continuation::Session>) {
 fn desktop_handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     tauri::generate_handler![
         backend_startup_error,
+        ordinary_quit_status,
+        ordinary_quit_decide,
         backend_public_port,
         shell_desktop::update_shell_ui_ready,
         updater_availability,
@@ -335,6 +412,17 @@ fn desktop_builder(session: Option<shell_continuation::Session>) -> tauri::Build
             .manage(continuation)
             .manage(signed_update::Candidates::default())
             .invoke_handler(desktop_handler())
+            .on_window_event(|window, event| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                    let handle = window.app_handle();
+                    route_main_close(
+                        &handle.state::<BackendState>(),
+                        window.label(),
+                        || api.prevent_close(),
+                        || handle.exit(0),
+                    );
+                }
+            })
             .on_menu_event(|handle, event| {
                 if event.id().as_ref() == "atc-awaited-quit" {
                     // Route menu and Cmd-Q through the preventable ExitRequested path.
@@ -614,9 +702,9 @@ fn run_desktop(app: tauri::App<tauri::Wry>) {
                 return;
             }
             api.prevent_exit();
-            if state.quit_busy.swap(true, Ordering::SeqCst) {
+            let Some(leave_work) = begin_ordinary_quit(&state) else {
                 return;
-            }
+            };
             let handle = handle.clone();
             tauri::async_runtime::spawn_blocking(move || {
                 let state = handle.state::<BackendState>();
@@ -633,7 +721,7 @@ fn run_desktop(app: tauri::App<tauri::Wry>) {
                     }
                     let mut adapter = state.maintenance.lock().map_err(|_| "maintenance_busy")?;
                     if let Some(adapter) = adapter.as_mut() {
-                        adapter.graceful_quit()?;
+                        adapter.quit_leaving_work(leave_work)?;
                     }
                     state.quit_approved.store(true, Ordering::SeqCst);
                     Ok::<(), &'static str>(())
@@ -641,8 +729,11 @@ fn run_desktop(app: tauri::App<tauri::Wry>) {
                 match result {
                     Ok(()) => handle.exit(0),
                     Err(reason) => {
-                        *state.error.lock().unwrap() =
-                            Some(format!("Quit refused; ownership retained: {reason}"));
+                        state.quit_choice.store(
+                            reason == "quit_active_work_choice_required",
+                            Ordering::SeqCst,
+                        );
+                        *state.quit_error.lock().unwrap() = Some(reason.to_string());
                         state.quit_busy.store(false, Ordering::SeqCst);
                     }
                 }
@@ -673,5 +764,104 @@ mod tests {
     fn invalid_home_never_falls_back_to_launch_directory() {
         assert!(runtime_home(PathBuf::from("relative-home")).is_err());
         assert!(runtime_home(std::env::temp_dir().join("atc-nonexistent-home-346")).is_err());
+    }
+}
+
+#[cfg(test)]
+mod close_routing_tests {
+    use super::*;
+    use std::{cell::Cell, sync::atomic::Ordering};
+
+    // Exercise the same synchronous seam registered with desktop_builder. The
+    // exit callback enters the same admission gate as real ExitRequested.
+    fn close(state: &BackendState, label: &str) -> (bool, Option<bool>) {
+        let prevented = Cell::new(false);
+        let attempt = Cell::new(None);
+        route_main_close(
+            state,
+            label,
+            || prevented.set(true),
+            || {
+                assert!(prevented.get(), "prevent destruction before requesting exit");
+                attempt.set(begin_ordinary_quit(state));
+            },
+        );
+        (prevented.get(), attempt.get())
+    }
+
+    #[test]
+    fn close_routing_pending_consent_repeated_close_and_cancel() {
+        let state = BackendState::default();
+        state.quit_choice.store(true, Ordering::SeqCst);
+        *state.quit_error.lock().unwrap() = Some("quit_active_work_choice_required".into());
+        for _ in 0..3 {
+            assert_eq!(close(&state, "main"), (true, None));
+            assert!(state.quit_choice.load(Ordering::SeqCst));
+            assert!(!state.quit_busy.load(Ordering::SeqCst));
+            assert_eq!(
+                state.quit_error.lock().unwrap().as_deref(),
+                Some("quit_active_work_choice_required")
+            );
+        }
+        assert!(!apply_quit_decision(&state, "cancel").unwrap());
+        assert!(!state.quit_choice.load(Ordering::SeqCst));
+        assert!(state.quit_error.lock().unwrap().is_none());
+        assert!(!state.quit_approved.load(Ordering::SeqCst));
+        assert_eq!(close(&state, "main"), (true, Some(false)));
+    }
+
+    #[test]
+    fn close_routing_busy_failure_retry_and_approved_exit() {
+        let state = BackendState::default();
+        assert_eq!(close(&state, "main"), (true, Some(false)));
+        for _ in 0..3 {
+            assert_eq!(close(&state, "main"), (true, None));
+        }
+        assert_eq!(apply_quit_decision(&state, "retry"), Err("quit_in_progress"));
+        // A refused worker publishes error and releases busy, as run_desktop does.
+        *state.quit_error.lock().unwrap() = Some("ordinary_quit_resources_pending_retry".into());
+        state.quit_busy.store(false, Ordering::SeqCst);
+        assert!(!state.quit_approved.load(Ordering::SeqCst));
+        assert!(apply_quit_decision(&state, "retry").unwrap());
+        assert_eq!(close(&state, "main"), (true, Some(false)));
+        assert!(state.quit_error.lock().unwrap().is_none());
+        assert_eq!(close(&state, "main"), (true, None));
+        state.quit_approved.store(true, Ordering::SeqCst);
+        assert_eq!(close(&state, "main"), (false, None));
+    }
+
+    #[test]
+    fn close_routing_admission_busy_refusal_can_retry_from_close() {
+        let state = BackendState::default();
+        assert_eq!(close(&state, "main"), (true, Some(false)));
+        *state.quit_error.lock().unwrap() = Some("ordinary_quit_busy_retry".into());
+        state.quit_busy.store(false, Ordering::SeqCst);
+        assert!(!state.quit_approved.load(Ordering::SeqCst));
+        // A new close retries the same path without granting leave-work consent.
+        assert_eq!(close(&state, "main"), (true, Some(false)));
+        assert!(!state.quit_choice.load(Ordering::SeqCst));
+        assert_eq!(close(&state, "main"), (true, None));
+    }
+
+    #[test]
+    fn close_routing_explicit_consent_uses_shared_serialized_quit() {
+        let state = BackendState::default();
+        state.quit_choice.store(true, Ordering::SeqCst);
+        assert_eq!(close(&state, "main"), (true, None));
+        assert!(apply_quit_decision(&state, "leave_work_running").unwrap());
+        assert_eq!(close(&state, "main"), (true, Some(true)));
+        assert_eq!(close(&state, "main"), (true, None));
+        assert!(!state.quit_leave_work.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn close_routing_auxiliary_and_recovery_review_windows_close_normally() {
+        for label in ["recovery-review", "auxiliary"] {
+            let state = BackendState::default();
+            state.quit_choice.store(true, Ordering::SeqCst);
+            assert_eq!(close(&state, label), (false, None));
+            assert!(!state.quit_busy.load(Ordering::SeqCst));
+            assert!(state.quit_choice.load(Ordering::SeqCst));
+        }
     }
 }

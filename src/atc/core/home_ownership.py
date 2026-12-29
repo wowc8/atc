@@ -206,7 +206,10 @@ def own_app(app: FastAPI, lease: HomeLease, *, mode: str) -> FastAPI:
         from atc.core.maintenance_shutdown import complete
 
         complete(app, lease)
+        from atc.core.ordinary_quit import complete as complete_quit
+
         lease.close()
+        complete_quit(app)
 
     app.router.lifespan_context = owned_lifespan
     app.state.home_lease = lease

@@ -101,7 +101,7 @@ async def test_complete_empty_inventory_required_before_handoff(tmp_path, invent
 
 @pytest.mark.asyncio
 async def test_helper_only_owned_shutdown_closes_channel_without_handoff(tmp_path, monkeypatch):
-    """Both native Quit and maintenance send this same owned shutdown frame.
+    """Strict maintenance cleanup sends this owned shutdown frame.
 
     No native/backend process is launched. The separate Rust test covers native
     retention after this silent channel refusal; this test exercises real prepare.

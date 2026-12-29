@@ -353,6 +353,48 @@ impl OwnedTransport {
             Err("maintenance_owned_transport_unavailable")
         }
     }
+    /// Distinct resource-only receipt; no descriptor, lease validation or replay.
+    /// Timeout retains this exact pending stream so Quit can retry the same wait.
+    pub(crate) fn await_ordinary_quit(&mut self) -> Result<(), &'static str> {
+        #[cfg(unix)]
+        {
+            use std::os::fd::AsRawFd;
+            if self.failed {
+                return Err("ordinary_quit_channel_failed");
+            }
+            let stream = self
+                .stream
+                .as_mut()
+                .ok_or("ordinary_quit_channel_missing")?;
+            let mut ready = libc::pollfd {
+                fd: stream.as_raw_fd(),
+                events: libc::POLLIN,
+                revents: 0,
+            };
+            let result = unsafe { libc::poll(&mut ready, 1, 2000) };
+            if result <= 0 {
+                return Err("ordinary_quit_resources_pending_retry");
+            }
+            let mut byte = [0u8];
+            let count = unsafe {
+                libc::recv(
+                    stream.as_raw_fd(),
+                    byte.as_mut_ptr().cast(),
+                    1,
+                    libc::MSG_DONTWAIT,
+                )
+            };
+            if count == 1 && byte == *b"Q" {
+                return Ok(());
+            }
+            self.failed = true;
+            Err("ordinary_quit_resources_unverified")
+        }
+        #[cfg(not(unix))]
+        {
+            Err("maintenance_owned_transport_unavailable")
+        }
+    }
     pub(crate) fn pin_root(&mut self, home: &std::path::Path) -> Result<(), &'static str> {
         use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
@@ -528,33 +570,79 @@ impl OwnedTransport {
                 );
                 "maintenance_transport_unavailable"
             })?;
+            // Darwin may reject SO_RCVTIMEO after the peer has closed, even
+            // with its final response already queued. Ordinary Quit can finish
+            // resources immediately, so read that exchange via poll/recv only.
+            let ordinary_quit = serde_json::from_slice::<serde_json::Value>(request)
+                .ok()
+                .and_then(|value| {
+                    value["operation"].as_str().map(|operation| {
+                        matches!(
+                            operation,
+                            "ordinary_quit" | "ordinary_quit_leave_work_running"
+                        )
+                    })
+                })
+                .unwrap_or(false);
             let mut response = Vec::new();
             loop {
                 let remaining = deadline.saturating_duration_since(Instant::now());
                 if remaining.is_zero() {
                     return Err("maintenance_transport_timeout");
                 }
-                socket.set_read_timeout(Some(remaining)).map_err(|_error| {
-                    #[cfg(test)]
-                    record_exchange_failure(
-                        &mut self.first_exchange_failure,
-                        operation,
-                        ExchangePhase::ReadTimeout,
-                        &_error,
-                    );
-                    "maintenance_transport_timeout"
-                })?;
                 let mut byte = [0];
-                socket.read_exact(&mut byte).map_err(|_error| {
-                    #[cfg(test)]
-                    record_exchange_failure(
-                        &mut self.first_exchange_failure,
-                        operation,
-                        ExchangePhase::ResponseRead,
-                        &_error,
-                    );
-                    "maintenance_transport_unavailable"
-                })?;
+                if ordinary_quit {
+                    use std::os::fd::AsRawFd;
+                    let mut ready = libc::pollfd {
+                        fd: socket.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    };
+                    let rc =
+                        unsafe { libc::poll(&mut ready, 1, remaining.as_millis().max(1) as i32) };
+                    if rc == 0 {
+                        return Err("maintenance_transport_timeout");
+                    }
+                    if rc < 0 {
+                        if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
+                        {
+                            continue;
+                        }
+                        return Err("maintenance_transport_unavailable");
+                    }
+                    let count = unsafe {
+                        libc::recv(
+                            socket.as_raw_fd(),
+                            byte.as_mut_ptr().cast(),
+                            1,
+                            libc::MSG_DONTWAIT,
+                        )
+                    };
+                    if count != 1 {
+                        return Err("maintenance_transport_unavailable");
+                    }
+                } else {
+                    socket.set_read_timeout(Some(remaining)).map_err(|_error| {
+                        #[cfg(test)]
+                        record_exchange_failure(
+                            &mut self.first_exchange_failure,
+                            operation,
+                            ExchangePhase::ReadTimeout,
+                            &_error,
+                        );
+                        "maintenance_transport_timeout"
+                    })?;
+                    socket.read_exact(&mut byte).map_err(|_error| {
+                        #[cfg(test)]
+                        record_exchange_failure(
+                            &mut self.first_exchange_failure,
+                            operation,
+                            ExchangePhase::ResponseRead,
+                            &_error,
+                        );
+                        "maintenance_transport_unavailable"
+                    })?;
+                }
                 if byte[0] == b'\n' {
                     return Ok(response);
                 }

@@ -22,6 +22,7 @@ import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from atc.core.maintenance import runtime_admission
 from atc.memory.consolidation import MemoryConsolidation
 
 if TYPE_CHECKING:
@@ -70,9 +71,7 @@ class MemoryCron:
             logger.exception("Memory cron: startup check failed")
 
         self._task = asyncio.create_task(self._cron_loop())
-        logger.info(
-            "Memory cron started (check_interval=%.0fs)", self._check_interval
-        )
+        logger.info("Memory cron started (check_interval=%.0fs)", self._check_interval)
 
     async def stop(self) -> None:
         """Stop the background cron loop."""
@@ -126,6 +125,7 @@ class MemoryCron:
         logger.info("Memory cron: consolidation is due — launching job")
         self._running_job = asyncio.create_task(self._run_job("scheduled"))
 
+    @runtime_admission
     async def _run_job(self, trigger: str) -> None:
         """Execute consolidation and log result."""
         logger.info("Memory cron: starting consolidation (trigger=%s)", trigger)
@@ -165,7 +165,7 @@ class MemoryCron:
             return None
 
     @contextlib.asynccontextmanager
-    async def _connection(self) -> "AsyncIterator[aiosqlite.Connection]":
+    async def _connection(self) -> AsyncIterator[aiosqlite.Connection]:
         from atc.state.db import get_connection
 
         async with get_connection(self._db_path) as db:

@@ -10,9 +10,10 @@ from atc.config import Settings
 from atc.state.db import run_migrations
 
 
+@pytest.mark.parametrize("ordinary_quit", [False, True])
 @pytest.mark.parametrize("paused,pending", [(True, False), (False, True), (False, False)])
 async def test_paused_startup_does_not_consume_offsets_or_schedule_memory(
-    tmp_path, monkeypatch, paused, pending
+    tmp_path, monkeypatch, paused, pending, ordinary_quit
 ):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("ATC_HOME", str(tmp_path))
@@ -25,6 +26,8 @@ async def test_paused_startup_does_not_consume_offsets_or_schedule_memory(
     app.state.settings.backup.auto_backup_enabled = False
     app.state.agents_paused = paused
     app.state.replacement_pending = pending
+    if ordinary_quit:
+        app.state.ordinary_quit_peer = object()
     for target in (
         "atc.api.app.EventBus",
         "atc.api.app.PtyStreamPool",
@@ -47,7 +50,8 @@ async def test_paused_startup_does_not_consume_offsets_or_schedule_memory(
     monkeypatch.setattr("atc.memory.cron.MemoryCron", Mock(return_value=memory))
     monkeypatch.setattr("atc.tower.controller.TowerController", Mock())
     monkeypatch.setattr("atc.core.cleanup.run_startup_cleanup", AsyncMock(return_value={}))
-    monkeypatch.setattr("atc.runtime.tmux.bootstrap.close_owned_bootstraps", AsyncMock())
+    bootstraps = AsyncMock()
+    monkeypatch.setattr("atc.runtime.tmux.bootstrap.close_owned_bootstraps", bootstraps)
     monkeypatch.setattr("atc.agents.auth.get_auth_mode", Mock(return_value="none"))
     monkeypatch.setattr("atc.api.app._resolve_claude_binary", Mock())
     reconnect = AsyncMock(return_value={})
@@ -66,5 +70,9 @@ async def test_paused_startup_does_not_consume_offsets_or_schedule_memory(
         memory.start.assert_awaited_once()
         reconnect.assert_awaited_once()
         smoke.assert_awaited_once()
+    if ordinary_quit:
+        bootstraps.assert_not_awaited()
+    else:
+        bootstraps.assert_awaited_once()
     codex.stop.assert_awaited_once()
     memory.stop.assert_awaited_once()

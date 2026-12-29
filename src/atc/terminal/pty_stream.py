@@ -115,18 +115,20 @@ class PtyStreamReader:
             self._session_id, self._tmux_pane,
         )
 
-    async def stop(self) -> None:
+    async def stop(self, *, strict: bool = False) -> None:
         """Detach pipe-pane, cancel reader task, and clean up FIFO."""
         if not self._running:
             return
 
         self._running = False
 
+        detach_error: Exception | None = None
         # Detach tmux pipe-pane (empty string disables piping)
         try:
             await self._run_tmux("pipe-pane", "-t", self._tmux_pane, "")
-        except Exception:
+        except Exception as error:
             logger.warning("Failed to detach pipe-pane for %s", self._session_id)
+            detach_error = error
 
         # Cancel the read loop
         if self._task and not self._task.done():
@@ -137,8 +139,13 @@ class PtyStreamReader:
 
         # Remove FIFO
         if self._fifo_path and self._fifo_path.exists():
-            with contextlib.suppress(OSError):
+            if strict:
                 self._fifo_path.unlink()
+            else:
+                with contextlib.suppress(OSError):
+                    self._fifo_path.unlink()
+        if strict and detach_error is not None:
+            raise detach_error
 
         logger.info("PtyStreamReader stopped for session %s", self._session_id)
 
@@ -246,10 +253,13 @@ class PtyStreamPool:
         self._started = True
         logger.info("PtyStreamPool started (fifo_dir=%s)", self._fifo_dir)
 
-    async def stop(self) -> None:
+    async def stop(self, *, strict: bool = False) -> None:
         """Stop all readers and shut down the pool."""
         for reader in list(self._readers.values()):
-            await reader.stop()
+            if strict:
+                await reader.stop(strict=True)
+            else:
+                await reader.stop()
         self._readers.clear()
         self._started = False
         logger.info("PtyStreamPool stopped")

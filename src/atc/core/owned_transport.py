@@ -55,7 +55,8 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                     return
                 operation = request["operation"]
                 if operation == "identity" and request["identity"] in (
-                    None, [gate.instance_id, gate.generation]
+                    None,
+                    [gate.instance_id, gate.generation],
                 ):
                     response = {"instance_id": gate.instance_id, "generation": gate.generation}
                 else:
@@ -71,9 +72,29 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         "replacement_ready",
                         "replacement_activate",
                         "destination_activate",
+                        "ordinary_quit",
+                        "ordinary_quit_leave_work_running",
                     }:
                         return
-                    if operation == "admission_state":
+                    if operation in {"ordinary_quit", "ordinary_quit_leave_work_running"}:
+                        from atc.core.ordinary_quit import prepare as prepare_quit
+
+                        try:
+                            outcome = await prepare_quit(
+                                app,
+                                gate,
+                                writer.get_extra_info("socket"),
+                                leave_work_running=operation == "ordinary_quit_leave_work_running",
+                            )
+                        except MaintenanceRefused as error:
+                            outcome = str(error)
+                        response = {
+                            "protocol_version": 1,
+                            "instance_id": gate.instance_id,
+                            "generation": gate.generation,
+                            "ordinary_quit": outcome,
+                        }
+                    elif operation == "admission_state":
                         response = {"admission_fenced": gate.fenced}
                     elif operation == "destination_activate":
                         from atc.backup.destination_activation import activate
@@ -176,6 +197,9 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                 writer.write(payload)
                 await writer.drain()
                 if operation == "shutdown":
+                    app.state.maintenance_shutdown()
+                    return
+                if response.get("ordinary_quit") == "shutdown_requested":
                     app.state.maintenance_shutdown()
                     return
     except (OSError, ValueError, TimeoutError, MaintenanceRefused):
