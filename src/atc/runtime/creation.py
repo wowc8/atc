@@ -77,6 +77,22 @@ class RuntimeCreations:
         if self._records.get(session_id) is record:
             del self._records[session_id]
 
+    def resolve_for_inspection(
+        self, candidate: RuntimeSessionHandle
+    ) -> RuntimeSessionHandle | None:
+        """Resolve an existing original for observation only; never adopt a row.
+
+        Equality selects a retained creation, but cannot register the candidate
+        or confer input/cleanup authority. Provider inspection must still
+        revalidate the original's opaque creation identity.
+        """
+        record = self._records.get(candidate.session_id)
+        if record is None or self.retained(record.handle) is not record:
+            return None
+        if record.target != _target(candidate):
+            return None
+        return record.handle
+
     def close(self) -> None:
         self.closed = True
         self._records.clear()

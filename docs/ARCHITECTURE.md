@@ -813,8 +813,12 @@ Shutdown runs in reverse order, draining queues before closing DB.
 
 The normal app lifespan also retains new Codex tmux creation provenance across
 transient runtime services. The provider captures its tuple in the creation
-response and revalidates it when inspecting the original handle. Reconnected and
-DB reconstructed handles remain unowned. Scope exit invalidates this provenance
+response and revalidates it when inspecting the original handle. Session-record
+inspection (including Ace's later `verify_alive`) can resolve an already retained
+original through the provider-neutral creation boundary when its target is
+unchanged in the current home/backend lifetime. Reconstructed handles themselves
+remain unowned; unknown/reconnected sessions cannot register from DB equality.
+Scope exit invalidates this provenance
 without asserting resource closure; populated shutdown and recovery remain
 disabled. Direct Codex start/input paths use the existing admission fence. See
 [creation provenance limits](design_logs/055-runtime-creation-provenance.md).

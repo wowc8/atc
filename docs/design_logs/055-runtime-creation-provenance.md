@@ -34,8 +34,13 @@ fence, including startup/pending prompt Enter. This closes direct adapter bypass
 of that fence without a second admission system. Identity revalidation is an
 observation, not an atomic compare-and-input operation. Ordinary reconstructed
 handle input retains its existing admission-gated behavior and acquires no new
-authority. The current Ace/Leader callers frequently reconstruct handles; this
-slice deliberately does not promote them to owners from matching DB fields.
+authority. Session-record inspection, including Ace's later `verify_alive`, now
+uses an explicit provider-neutral lookup to resolve an already retained original
+with the same unchanged target in the current scope. It passes that original to
+the provider for live identity revalidation; it never registers or promotes the
+reconstructed handle. Unknown/reconnected sessions, failed/unregistered creations,
+superseded targets and ended lifetimes remain unresolved. Other reconstructed
+handle operations, including input, retain their prior behavior.
 
 Synthetic tests exercise actual service-to-adapter-to-substrate creation wiring,
 inspection through a different RuntimeService, reconstructed/unknown/replaced
