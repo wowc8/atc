@@ -509,6 +509,23 @@ Active DB/admitted work blocks drain. Providers may implement read-only
 existing terminal providers do not yet prove independent-input exclusion and
 therefore remain unknown, never automatically interrupted or resumed. A successful
 mock contract is not live provider quiescence or whole-process/DB exit.
+The existing empty-only shutdown checks both `sessions` and
+`provider_helper_runs` in one SQLite snapshot before duplicating the handoff
+socket. Any row, including terminal history or an orphaned helper, refuses;
+missing inventory tables refuse too. Empty inventories still use the existing
+awaited finalizers and canonical lease transfer. This is an inventory prerequisite,
+not populated cleanup evidence: no provider closure receipt or accepting populated
+recovery path is supplied by this guard.
+Native ordinary Quit shares this shutdown boundary through `graceful_quit` /
+`stop_owned`. Helper-only inventory therefore now refuses Quit too: the owned
+channel closes without success, native exit is prevented, and the existing intent
+and admission fence remain. This conservative safety restriction is necessary
+until provider-owned cleanup is proven; it is not populated Quit support. In the
+current schema helpers reference sessions with foreign keys enabled and
+`ON DELETE CASCADE`, so helper-only inventory is exceptional legacy/corrupt state.
+A valid parented helper has a retained session too, which already refused. Genuinely
+empty current-schema homes retain the existing shutdown path; populated ordinary
+Quit compatibility and installed native acceptance remain unproven.
 The existing lifecycle now requires a write-once native intent record before
 fencing; normal desktop startup refuses unresolved records before spawning.
 This is not a DB checkpoint or universal admission/ownership authority. See

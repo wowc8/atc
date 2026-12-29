@@ -6,6 +6,87 @@ use std::{
 };
 
 #[test]
+fn helper_only_shutdown_channel_refusal_retains_quit_and_maintenance_fence() {
+    // Synthetic peer models owned_transport.serve closing on prepare refusal.
+    // Python inventory tests establish that helper-only data causes this close;
+    // this test establishes native behavior, not provider cleanup or app exit.
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+    for ordinary_quit in [true, false] {
+        let home = std::env::temp_dir().join(format!(
+            "atc-helper-refusal-{ordinary_quit}-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(home.join(".atc")).unwrap();
+        let home = home.canonicalize().unwrap();
+        let journal = home.join(".atc/maintenance-intent.json");
+        let mut adapter =
+            NativeAdapter::provision_owned_journaled(Generation(7), journal.clone()).unwrap();
+        adapter.identity = Some(("instance".into(), "generation".into()));
+        let path = adapter.owned_path().unwrap();
+        let peer = std::thread::spawn(move || {
+            let mut socket = UnixStream::connect(path).unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            let operations: &[&str] = if ordinary_quit {
+                &[
+                    "fence",
+                    "status",
+                    "status",
+                    "checkpoint_database",
+                    "shutdown",
+                ]
+            } else {
+                &["fence", "status", "checkpoint_database", "shutdown"]
+            };
+            for operation in operations {
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+                assert_eq!(frame["operation"], *operation);
+                if *operation == "shutdown" {
+                    return; // No success frame and no lease descriptor.
+                }
+                let response = serde_json::json!({
+                    "protocol_version": 1, "instance_id": "instance",
+                    "generation": "generation", "admission_fenced": true,
+                    "inflight": 0, "work": "idle", "agents_paused": false,
+                    "activation_allowed": false, "database_source": "synthetic-checkpoint"
+                });
+                writeln!(socket, "{response}").unwrap();
+            }
+        });
+        let result = if ordinary_quit {
+            adapter.graceful_quit()
+        } else {
+            adapter.begin(Generation(7), Purpose::SignedUpdate).unwrap();
+            adapter.fence(Generation(7)).unwrap();
+            adapter.stop_owned(Generation(7))
+        };
+        peer.join().unwrap();
+        assert_eq!(result, Err("maintenance_transport_unavailable"));
+        assert!(adapter.fenced);
+        assert!(!adapter.runtime_observation_expected());
+        assert_eq!(
+            adapter.acquire_home_lease(),
+            Err("native_home_lease_unavailable")
+        );
+        let intent = fs::read(&journal).unwrap();
+        assert!(crate::maintenance_journal::ensure_clear(&journal).is_err());
+        assert_eq!(
+            adapter.graceful_quit(),
+            Err("maintenance_recovery_required")
+        );
+        assert_eq!(fs::read(&journal).unwrap(), intent);
+        assert!(adapter.fenced);
+        drop(adapter);
+        fs::remove_dir_all(home).unwrap();
+    }
+}
+
+#[test]
 fn real_normal_quit_awaits_database_close_and_clears_only_quit_intent() {
     normal_quit(false, false);
 }
