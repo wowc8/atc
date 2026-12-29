@@ -34,9 +34,7 @@ async def run_tmux(*args: str) -> str:
     )
     stdout, stderr = await proc.communicate()
     if proc.returncode != 0:
-        raise RuntimeInvocationError(
-            f"tmux {' '.join(args)} failed: {stderr.decode().strip()}"
-        )
+        raise RuntimeInvocationError(f"tmux {' '.join(args)} failed: {stderr.decode().strip()}")
     return stdout.decode().strip()
 
 
@@ -56,12 +54,13 @@ async def spawn_window_pane(
     command: str | None = None,
     *,
     working_dir: str | None = None,
+    output_format: str = "#{pane_id}",
 ) -> str:
-    """Create a new window in a tmux session and return its pane id."""
+    """Create a window and return the requested tmux format (pane ID by default)."""
 
     # tmux applies history-limit when a pane is created, not retroactively.
     await run_tmux("set-option", "-t", session_name, "history-limit", "100000")
-    args = ["new-window", "-a", "-t", session_name, "-d", "-P", "-F", "#{pane_id}"]
+    args = ["new-window", "-a", "-t", session_name, "-d", "-P", "-F", output_format]
     if working_dir:
         if not os.path.isdir(working_dir):
             os.makedirs(working_dir, exist_ok=True)
@@ -77,17 +76,19 @@ async def kill_pane(pane_id: str) -> None:
     await run_tmux("kill-pane", "-t", pane_id)
 
 
-async def capture_pane_text(pane_id: str, *, lines: int = 50) -> str:
+async def capture_pane_text(pane_id: str, *, lines: int = 50, socket: str | None = None) -> str:
     """Capture the last visible lines from a tmux pane."""
 
-    return await run_tmux("capture-pane", "-t", pane_id, "-p", "-S", f"-{lines}")
+    server = ("-S", socket) if socket is not None else ()
+    return await run_tmux(*server, "capture-pane", "-t", pane_id, "-p", "-S", f"-{lines}")
 
 
-async def pane_exists(pane_id: str) -> bool:
+async def pane_exists(pane_id: str, *, socket: str | None = None) -> bool:
     """Return True if the target tmux pane still exists."""
 
     try:
-        await run_tmux("has-session", "-t", pane_id)
+        server = ("-S", socket) if socket is not None else ()
+        await run_tmux(*server, "has-session", "-t", pane_id)
         return True
     except RuntimeInvocationError:
         return False

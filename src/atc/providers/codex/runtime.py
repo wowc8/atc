@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+
+from atc.core.maintenance import runtime_admission
 from atc.providers.base import ProviderRuntime
 from atc.providers.codex.classifier import CODEX_PROMPT_RE, CodexRuntimeClassifier
+from atc.providers.codex.creation import CREATION_FORMAT, CodexCreationIdentity
+from atc.runtime import creation
+from atc.runtime.errors import RuntimeInvocationError
 from atc.runtime.models import (
     InstructionRequest,
     ReadinessResult,
@@ -54,9 +60,7 @@ class CodexRuntime(ProviderRuntime):
 
         return self.classifier.prompt_state_for_excerpt(excerpt)
 
-    def _classify_readiness(
-        self, excerpt: str
-    ) -> tuple[ReadinessState, RuntimeBlockReason | None]:
+    def _classify_readiness(self, excerpt: str) -> tuple[ReadinessState, RuntimeBlockReason | None]:
         """Compatibility wrapper around the provider-neutral classifier."""
 
         classification = self.classifier.classify_excerpt(excerpt)
@@ -68,30 +72,74 @@ class CodexRuntime(ProviderRuntime):
 
             makedirs(request.working_dir, exist_ok=True)
 
+    @runtime_admission
     async def start_role(self, request: StartRoleRequest) -> RuntimeSessionHandle:
+        owner = creation.active
         await ensure_tmux_session(self.tmux_session)
         # Alternate-screen TUIs have no terminal scrollback. Inline mode keeps
         # printed requests/responses in tmux history for every ATC role.
         command = build_path_env_prefix() + self.codex_command
         if "--no-alt-screen" not in self.codex_command.split():
             command += " --no-alt-screen"
-        pane_id = await spawn_window_pane(
+        # The identity comes from new-window itself, never a post-hoc pane lookup.
+        response = await spawn_window_pane(
             self.tmux_session,
             command,
             working_dir=request.working_dir,
+            output_format=CREATION_FORMAT,
         )
-        return RuntimeSessionHandle(
+        identity = CodexCreationIdentity.parse(response)
+        handle = RuntimeSessionHandle(
             session_id=request.session_id,
             provider_name=self.provider_name,
             role=request.role,
             transport=RuntimeTransport.TMUX,
             project_id=request.project_id,
             tmux_session=self.tmux_session,
-            tmux_pane=pane_id,
+            tmux_pane=identity.pane,
             working_dir=request.working_dir,
             context_ref=request.context_ref,
             metadata={"display_name": request.display_name} if request.display_name else {},
         )
+        if owner is not None:
+            if creation.active is not owner:
+                raise RuntimeInvocationError("codex_creation_lifetime_changed")
+            owner.register(handle, identity)
+        return handle
+
+    async def validate_creation(self, handle: RuntimeSessionHandle) -> bool:
+        """Revalidate retained tmux provenance, without granting cleanup authority.
+
+        Missing, DB reconstructed, replaced and out-of-lifetime handles are
+        unowned. A successful check is an observation, not atomic input exclusion
+        or an OS process-birth/descendant closure guarantee.
+        """
+        owner = creation.active
+        if owner is None:
+            return False
+        record = owner.retained(handle)
+        if record is None or not isinstance(record.provider_identity, CodexCreationIdentity):
+            return False
+        identity = record.provider_identity
+        try:
+            current = CodexCreationIdentity.parse(
+                await run_tmux(
+                    "-S",
+                    identity.socket,
+                    "display-message",
+                    "-p",
+                    "-t",
+                    identity.pane,
+                    CREATION_FORMAT,
+                )
+            )
+        except (RuntimeInvocationError, OSError, asyncio.CancelledError):
+            owner.invalidate(record)
+            raise
+        if current != identity or owner.retained(handle) is not record:
+            owner.invalidate(record)
+            return False
+        return True
 
     async def spawn_existing_session(self, request: StartRoleRequest) -> RuntimeSessionHandle:
         return await self.start_role(request)
@@ -104,6 +152,7 @@ class CodexRuntime(ProviderRuntime):
         if handle.tmux_pane:
             await kill_pane(handle.tmux_pane)
 
+    @runtime_admission
     async def send_instruction(
         self,
         handle: RuntimeSessionHandle,
@@ -164,7 +213,42 @@ class CodexRuntime(ProviderRuntime):
         self,
         handle: RuntimeSessionHandle,
     ) -> RuntimeInspection:
-        if not handle.tmux_pane or not await pane_exists(handle.tmux_pane):
+        owner = creation.active
+        retained = owner.retained(handle) if owner is not None else None
+        try:
+            return await self._inspect_session(handle, owner, retained)
+        except (Exception, asyncio.CancelledError):
+            # Invalidate the observation's original record, never a newer
+            # creation installed while an observation was suspended.
+            if retained is not None and owner is not None:
+                owner.invalidate(retained)
+            raise
+
+    async def _inspect_session(
+        self,
+        handle: RuntimeSessionHandle,
+        owner: creation.RuntimeCreations | None,
+        retained: creation.Creation | None,
+    ) -> RuntimeInspection:
+        if retained is not None and not await self.validate_creation(handle):
+            raise RuntimeInvocationError("codex_creation_identity_changed")
+        socket = (
+            retained.provider_identity.socket
+            if retained is not None
+            and isinstance(retained.provider_identity, CodexCreationIdentity)
+            else None
+        )
+        provenance = "retained_tmux_creation" if retained is not None else "unowned"
+        exists = False
+        if handle.tmux_pane:
+            exists = (
+                await pane_exists(handle.tmux_pane, socket=socket)
+                if retained is not None
+                else await pane_exists(handle.tmux_pane)
+            )
+        if not handle.tmux_pane or not exists:
+            if retained is not None and owner is not None:
+                owner.invalidate(retained)
             classification = self.classifier.classify_excerpt("", pane_missing=True)
             return RuntimeInspection(
                 session_id=handle.session_id,
@@ -173,10 +257,16 @@ class CodexRuntime(ProviderRuntime):
                 readiness=classification.readiness,
                 block_reason=classification.block_reason,
                 summary=classification.summary,
-                details=classification.as_details(),
+                details={**classification.as_details(), "creation_provenance": "unowned"},
             )
 
-        excerpt = await capture_pane_text(handle.tmux_pane, lines=40)
+        excerpt = (
+            await capture_pane_text(handle.tmux_pane, lines=40, socket=socket)
+            if retained is not None
+            else await capture_pane_text(handle.tmux_pane, lines=40)
+        )
+        if retained is not None and (owner is None or owner.retained(handle) is not retained):
+            raise RuntimeInvocationError("codex_creation_lifetime_changed")
         classification = self.classifier.classify_excerpt(excerpt)
         inspection = RuntimeInspection(
             session_id=handle.session_id,
@@ -186,7 +276,7 @@ class CodexRuntime(ProviderRuntime):
             block_reason=classification.block_reason,
             summary=classification.summary,
             last_output_excerpt=excerpt,
-            details=classification.as_details(),
+            details={**classification.as_details(), "creation_provenance": provenance},
         )
         inspection.details["recovery_capabilities"] = (
             self.classifier.recovery_capabilities().as_dict()
@@ -197,6 +287,7 @@ class CodexRuntime(ProviderRuntime):
         )
         return inspection
 
+    @runtime_admission
     async def resolve_startup_prompt(
         self,
         handle: RuntimeSessionHandle,
@@ -221,6 +312,7 @@ class CodexRuntime(ProviderRuntime):
         await run_tmux("send-keys", "-t", handle.tmux_pane, "Enter")
         return True
 
+    @runtime_admission
     async def submit_pending_prompt(
         self,
         handle: RuntimeSessionHandle,

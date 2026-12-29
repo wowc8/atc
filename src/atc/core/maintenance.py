@@ -7,7 +7,12 @@ A trusted native transport is deliberately not exposed as an unauthenticated API
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable, Iterator  # noqa: TC003 -- decorator contract
+from collections.abc import (  # noqa: TC003 -- decorator contract
+    Awaitable,
+    Callable,
+    Coroutine,
+    Iterator,
+)
 from contextlib import contextmanager
 from functools import wraps
 from typing import Any, ParamSpec, TypeVar
@@ -154,7 +159,7 @@ active: Admission | None = None
 
 def runtime_admission(  # noqa: UP047 -- retain conventional ParamSpec typing
     function: Callable[P, Awaitable[T]],
-) -> Callable[P, Awaitable[T]]:
+) -> Callable[P, Coroutine[Any, Any, T]]:
     @wraps(function)
     async def guarded(*args: P.args, **kwargs: P.kwargs) -> T:
         gate = active

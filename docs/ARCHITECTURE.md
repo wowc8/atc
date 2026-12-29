@@ -811,6 +811,14 @@ Normal startup (without a review marker):
 
 Shutdown runs in reverse order, draining queues before closing DB.
 
+The normal app lifespan also retains new Codex tmux creation provenance across
+transient runtime services. The provider captures its tuple in the creation
+response and revalidates it when inspecting the original handle. Reconnected and
+DB reconstructed handles remain unowned. Scope exit invalidates this provenance
+without asserting resource closure; populated shutdown and recovery remain
+disabled. Direct Codex start/input paths use the existing admission fence. See
+[creation provenance limits](design_logs/055-runtime-creation-provenance.md).
+
 Desktop log-drain I/O failures are reported through the existing startup/runtime
 error state under the exact generation guard; pipe readers never receive Child
 wait/reap authority. Unexpected backend death uses the non-reaping observer and
