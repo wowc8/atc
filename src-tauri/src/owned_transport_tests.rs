@@ -130,7 +130,10 @@ mod owned_tests {
                 .unwrap()
                 .terminate(Duration::from_secs(2))
                 .unwrap();
-            assert!(home.join("closed").is_file());
+            assert!(
+                home.join("closed").is_file(),
+                "resource finalizer did not complete: mode={mode}, stop_owned={result:?}"
+            );
             if mode == "normal" || mode == "wrong-inode" {
                 if mode == "normal" {
                     assert_eq!(result, Ok(()));
