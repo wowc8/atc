@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - '.github/workflows/release*.yml'
+      - 'scripts/install_minisign.sh'
+      - 'tests/packaging/test_updater_verifier.py'
       - 'scripts/release_build.py'
       - 'scripts/prepare_release.py'
       - 'scripts/updater_feed.py'
@@ -23,6 +25,8 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/release*.yml'
+      - 'scripts/install_minisign.sh'
+      - 'tests/packaging/test_updater_verifier.py'
       - 'scripts/release_build.py'
       - 'scripts/prepare_release.py'
       - 'scripts/updater_feed.py'
@@ -53,6 +57,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Smoke test Ubuntu verifier installation
+        if: runner.os == 'Linux'
+        run: bash scripts/install_minisign.sh
       - run: pip install pytest pytest-asyncio pyyaml
       # Isolated packaging contracts do not import/launch ATC or use Apple secrets.
       - run: python -m unittest discover -s tests/packaging -p 'test_updater*.py'
