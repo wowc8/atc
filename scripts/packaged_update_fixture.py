@@ -553,12 +553,20 @@ def quit_pid(pid: int) -> subprocess.CompletedProcess[Any]:
     )
 
 
-def quit_and_wait(pid: int, diagnostic: dict[str, Any] | None = None) -> None:
+def quit_and_wait(
+    pid: int, diagnostic: dict[str, Any] | None = None, *, wait_seconds: int = 35
+) -> None:
+    if type(wait_seconds) is not int or not 35 <= wait_seconds <= 300:
+        raise ValueError("ordinary Quit wait must be an integer from 35 to 300 seconds")
     # Capture this exact process lifetime before sending its menu action.
     if diagnostic is None:
         diagnostic = {}
     diagnostic.update(
-        pid=int(pid), phase="register_exit", started_ns=time.time_ns(), complete=False
+        pid=int(pid),
+        phase="register_exit",
+        started_ns=time.time_ns(),
+        complete=False,
+        wait_seconds=wait_seconds,
     )
     queue = select.kqueue()
     try:
@@ -599,7 +607,9 @@ def quit_and_wait(pid: int, diagnostic: dict[str, Any] | None = None) -> None:
             command_stderr_hex=(output.stderr or b"").hex(),
             phase="wait_exit",
         )
-        if not queue.control(None, 1, 35):
+        # The operator handles any ordinary consent UI. Never click a choice or
+        # infer leave-work-running authorization from this observation timeout.
+        if not queue.control(None, 1, wait_seconds):
             raise TimeoutError("normal Quit did not exit exact shell lifetime")
         diagnostic.update(phase="exited", complete=True)
     finally:
@@ -803,7 +813,7 @@ def run_fixture(a: argparse.Namespace) -> None:
         diagnostic: dict[str, Any] = {}
         result.setdefault("quit_attempts", []).append(diagnostic)
         try:
-            quit_and_wait(pid, diagnostic)
+            quit_and_wait(pid, diagnostic, wait_seconds=a.ordinary_quit_wait_seconds)
         finally:
             save()
 
@@ -1014,6 +1024,14 @@ def main() -> None:
     r.add_argument("--build-root", type=Path, required=True)
     r.add_argument("--platform", default="darwin-aarch64")
     r.add_argument("--rollback", action="store_true")
+    r.add_argument(
+        "--ordinary-quit-wait-seconds",
+        type=int,
+        choices=range(35, 301),
+        default=35,
+        metavar="35..300",
+        help="time for parent to handle ordinary Quit consent manually; never auto-confirms",
+    )
     r.add_argument("--consent-disposable-signed-update", action="store_true", required=True)
     for parser in (b, r):
         parser.add_argument("--reviewed-head", required=True)

@@ -83,6 +83,25 @@ struct Identity {
     instance_id: String,
     generation: String,
 }
+impl Identity {
+    fn validate(&self) -> Result<(), &'static str> {
+        // UUID strings are backend identities, not native integer generations.
+        let valid = |s: &str| {
+            s.len() == 36
+                && s.bytes().enumerate().all(|(i, b)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                })
+        };
+        if !valid(&self.instance_id) || !valid(&self.generation) {
+            return Err("maintenance_identity_invalid");
+        }
+        Ok(())
+    }
+}
 #[derive(Deserialize)]
 struct Status {
     protocol_version: u32,
@@ -248,9 +267,14 @@ impl NativeAdapter {
         let body = self.owned_request("identity")?;
         let identity: Identity =
             serde_json::from_slice(&body).map_err(|_| "maintenance_identity_invalid")?;
-        Ok(serde_json::json!({"instance_id":identity.instance_id,
+        identity.validate()?;
+        let result = serde_json::json!({"instance_id":identity.instance_id,
             "generation":identity.generation,"mutation_enabled":false,
-            "remaining_gate":"complete_bundle_and_checkpoint"}))
+            "remaining_gate":"complete_bundle_and_checkpoint"});
+        // Cold ordinary Quit needs the same owned-peer binding as maintenance,
+        // without fencing admission or starting a maintenance transaction.
+        self.identity = Some((identity.instance_id, identity.generation));
+        Ok(result)
     }
 
     #[cfg(unix)]
@@ -548,20 +572,7 @@ impl Backend for NativeAdapter {
                 self.request("GET", "/api/readiness", false)?
             })
             .map_err(|_| "maintenance_identity_invalid")?;
-            // UUID strings are backend identities, NOT the native integer generation.
-            let valid = |s: &str| {
-                s.len() == 36
-                    && s.bytes().enumerate().all(|(i, b)| {
-                        if matches!(i, 8 | 13 | 18 | 23) {
-                            b == b'-'
-                        } else {
-                            b.is_ascii_hexdigit()
-                        }
-                    })
-            };
-            if !valid(&identity.instance_id) || !valid(&identity.generation) {
-                return Err("maintenance_identity_invalid");
-            }
+            identity.validate()?;
             self.identity = Some((identity.instance_id, identity.generation));
         }
         let body = if self.owned.is_some() {

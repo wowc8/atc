@@ -413,7 +413,8 @@ path-scoped identity and outstanding production acceptance gates.
 
 Ordinary Quit now has a resource-only contract separate from maintenance;
 see [decision 056](design_logs/056-ordinary-quit-release-scope.md). It refuses
-existing recovery markers, obtains the exact private-channel identity, and asks
+existing recovery markers, obtains and retains the validated private-channel identity
+on cold startup without fencing admission, and asks
 for an explicit leave-work-running choice for any session/helper inventory.
 Default/cancel keeps ATC open without fencing or altering history. Affirmative
 consent closes ATC monitoring and terminal connections while leaving provider

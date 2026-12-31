@@ -27,6 +27,38 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    def test_manual_consent_wait_only_extends_exact_lifetime_observation(self) -> None:
+        for events in ([], [object()]):
+            queue = MagicMock()
+            queue.control.side_effect = [[], events]
+            diagnostic: dict[str, Any] = {}
+            with (
+                patch.object(fixture.select, "kqueue", return_value=queue),
+                patch.object(fixture, "quit_pid") as quit_menu,
+            ):
+                quit_menu.return_value = subprocess.CompletedProcess([], 0, b"", b"")
+                if events:
+                    fixture.quit_and_wait(33372, diagnostic, wait_seconds=180)
+                else:
+                    with self.assertRaises(TimeoutError):
+                        fixture.quit_and_wait(33372, diagnostic, wait_seconds=180)
+            quit_menu.assert_called_once_with(33372)
+            self.assertEqual(queue.control.call_args.args, (None, 1, 180))
+            self.assertEqual(diagnostic["wait_seconds"], 180)
+            self.assertEqual(diagnostic["complete"], bool(events))
+            queue.close.assert_called_once()
+
+    def test_manual_consent_wait_rejects_unbounded_values_before_ui(self) -> None:
+        for value in (0, 34, 301, True, 35.5):
+            with (
+                patch.object(fixture, "quit_pid") as quit_menu,
+                patch.object(fixture.select, "kqueue") as queue,
+                self.assertRaises(ValueError),
+            ):
+                fixture.quit_and_wait(33372, wait_seconds=value)
+            quit_menu.assert_not_called()
+            queue.assert_not_called()
+
     def test_quit_keeps_exact_pid_menu_action_and_command_timeout(self) -> None:
         output = subprocess.CompletedProcess(["osascript"], 0, b"out", b"err")
         with patch.object(fixture, "command", return_value=output) as execute:
@@ -36,7 +68,7 @@ class SignedAcceptanceBoundaryTests(unittest.TestCase):
         self.assertEqual(
             argv[2],
             'tell application "System Events" to tell '
-            '(first application process whose unix id is 33372) '
+            "(first application process whose unix id is 33372) "
             'to click menu item "Quit ATC" of menu 1 of menu bar item "ATC" of menu bar 1',
         )
         self.assertEqual(execute.call_args.kwargs, {"capture_output": True, "timeout": 15})

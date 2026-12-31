@@ -6,6 +6,62 @@ use std::{
 };
 
 #[test]
+fn cold_quit_binds_identity_without_fencing_and_preserves_choice_retry() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+    let home = std::env::temp_dir().join(format!("atc-cold-quit-{}", std::process::id()));
+    fs::create_dir_all(home.join(".atc")).unwrap();
+    let home = home.canonicalize().unwrap();
+    let mut adapter = NativeAdapter::provision_owned_journaled(
+        Generation(1),
+        home.join(".atc/maintenance-intent.json"),
+    )
+    .unwrap();
+    let path = adapter.owned_path().unwrap();
+    let identity = serde_json::json!([
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222"
+    ]);
+    let peer = std::thread::spawn(move || {
+        let mut socket = UnixStream::connect(path).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut reader = BufReader::new(socket.try_clone().unwrap());
+        for _ in 0..4 {
+            let mut line = String::new();
+            if reader.read_line(&mut line).unwrap() == 0 {
+                break;
+            }
+            let frame: serde_json::Value = serde_json::from_str(&line).unwrap();
+            let response = if frame["operation"] == "identity" {
+                serde_json::json!({"instance_id":identity[0], "generation":identity[1]})
+            } else {
+                // Match the shipping Python peer: mismatched identities close.
+                if frame["identity"] != identity {
+                    return;
+                }
+                assert_eq!(frame["operation"], "ordinary_quit");
+                serde_json::json!({"protocol_version":1, "instance_id":identity[0],
+                    "generation":identity[1], "ordinary_quit":"choice_required"})
+            };
+            writeln!(socket, "{response}").unwrap();
+        }
+    });
+    // The fixture observes preflight before Quit; shipping Quit can call it itself.
+    adapter.preflight().unwrap();
+    let first = adapter.graceful_quit();
+    let second = adapter.graceful_quit();
+    assert!(!adapter.fenced);
+    assert!(!home.join(".atc/maintenance-intent.json").exists());
+    drop(adapter);
+    peer.join().unwrap();
+    fs::remove_dir_all(home).unwrap();
+    assert_eq!(first, Err("quit_active_work_choice_required"));
+    assert_eq!(second, Err("quit_active_work_choice_required"));
+}
+
+#[test]
 fn helper_only_strict_maintenance_shutdown_retains_intent_and_fence() {
     // Synthetic peer models owned_transport.serve closing on prepare refusal.
     // Python inventory tests establish that helper-only data causes this close;
