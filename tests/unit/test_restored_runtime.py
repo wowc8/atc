@@ -137,3 +137,84 @@ async def test_isolated_inventory_and_private_channel(
         if app is not None:
             app.state.home_lease.close()
         retained.close()
+
+
+async def test_populated_candidate_real_paused_server(source, disposable_home, monkeypatch):
+    """Real restored construction and HTTP startup; no native activation replay."""
+    import asyncio
+    import os
+    import socket
+    from unittest.mock import AsyncMock, Mock
+
+    import httpx
+    import uvicorn
+
+    from atc.backup import restored_runtime
+    from atc.backup.restored_generation import materialize_generation
+    from atc.core.home_ownership import HomeLease
+
+    home, record = await prepared(source)
+    receipt = materialize_generation(home, record["transaction_id"])
+    candidate = Path(receipt["home"])
+    retained = HomeLease(candidate)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    monkeypatch.setenv("HOME", str(candidate))
+    monkeypatch.setenv("ATC_HOME", str(candidate))
+    monkeypatch.setenv("ATC_SERVER_PORT", str(port))
+    monkeypatch.delenv("ATC_MAINTENANCE_SOCKET", raising=False)
+    monkeypatch.setenv("ATC_REPLACEMENT_LEASE", str(os.dup(retained.fd)))
+    monkeypatch.setenv("ATC_REPLACEMENT_GENERATION", "2")
+    monkeypatch.setattr(
+        "sys.argv", ["atc-server", "--maintenance-restored-candidate", receipt["transaction_id"]]
+    )
+    run = Mock()
+    monkeypatch.setattr("atc.core.maintenance_shutdown.run", run)
+    smoke = AsyncMock(side_effect=AssertionError("paused provider smoke"))
+    reconnect = AsyncMock(side_effect=AssertionError("paused reconnect"))
+    monkeypatch.setattr("atc.core.health.run_startup_smoke_test", smoke)
+    monkeypatch.setattr("atc.session.reconnect.reconnect_all", reconnect)
+    # Fail closed if any paused consumer attempts a subprocess (gh/provider/tmux).
+    subprocess = AsyncMock(side_effect=AssertionError("paused subprocess"))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", subprocess)
+    app = None
+    task = None
+    try:
+        restored_runtime.main()
+        app = run.call_args.args[0]
+        assert run.call_args.kwargs == {"host": "127.0.0.1", "port": port, "reload": False}
+        assert app.state.settings.server.port == port
+        assert app.state.replacement_pending is True
+        server = uvicorn.Server(uvicorn.Config(app, **run.call_args.kwargs, log_level="error"))
+        task = asyncio.create_task(server.serve())
+        for _ in range(100):
+            if server.started or task.done():
+                break
+            await asyncio.sleep(0.01)
+        assert server.started
+        async with httpx.AsyncClient() as client:
+            response = await client.get(f"http://127.0.0.1:{port}/api/health")
+            assert response.status_code == 200
+        assert (await app.state.maintenance.drain(app.state.db))["work"] == "idle"
+        for name in (
+            "heartbeat_monitor",
+            "resource_monitor",
+            "token_tracker",
+            "codex_usage_sync",
+            "github_tracker",
+            "memory_cron",
+        ):
+            assert getattr(app.state, name)._task is None, name
+        assert app.state.memory_cron._running_job is None
+        assert app.state.backup_service._auto_task is None
+        smoke.assert_not_awaited()
+        reconnect.assert_not_awaited()
+        subprocess.assert_not_awaited()
+    finally:
+        if task is not None:
+            server.should_exit = True
+            await asyncio.wait_for(task, 5)
+        if app is not None:
+            app.state.home_lease.close()
+        retained.close()

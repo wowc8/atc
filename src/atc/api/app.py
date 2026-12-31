@@ -35,6 +35,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan — startup and shutdown sequence."""
     settings: Settings = app.state.settings
     db_path = settings.database.path
+    # Paused/replacement generations expose UI and owned maintenance
+    # transport, but must not consume historical rows as live runtime inputs.
+    background_enabled = not (
+        getattr(app.state, "replacement_pending", False)
+        or getattr(app.state, "agents_paused", False)
+    )
     import time as _time
 
     logger.info("ATC v%s starting up (db=%s)", __version__, db_path)
@@ -218,7 +224,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         check_interval=hb_cfg.check_interval_seconds,
         stale_threshold=hb_cfg.stale_threshold_seconds,
     )
-    if hb_cfg.enabled:
+    if hb_cfg.enabled and background_enabled:
         await heartbeat_monitor.start()
     app.state.heartbeat_monitor = heartbeat_monitor
 
@@ -247,8 +253,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.core.cleanup import run_startup_cleanup
 
     try:
-        cleanup_totals = await run_startup_cleanup(db)
-        logger.info("Startup cleanup: %s", cleanup_totals)
+        if background_enabled:
+            cleanup_totals = await run_startup_cleanup(db)
+            logger.info("Startup cleanup: %s", cleanup_totals)
     except Exception:
         logger.exception("Startup cleanup failed — continuing")
 
@@ -312,7 +319,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.session.ace import _pane_is_alive
 
     try:
-        all_sessions = await db_ops.list_active_sessions(db)
+        all_sessions = await db_ops.list_active_sessions(db) if background_enabled else []
         for sess in all_sessions:
             if sess.tmux_pane and pty_pool.get_reader(sess.id) is None:
                 # Verify the pane is actually alive before attaching a PTY reader.
@@ -343,7 +350,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         # include_system=True so the 'Tower Workspace' sentinel project is
         # included — the tower session lives there and would be missed otherwise.
-        projects = await db_ops.list_projects(db, include_system=True)
+        projects = await db_ops.list_projects(db, include_system=True) if background_enabled else []
         restored = False
         for proj in projects:
             if restored:
@@ -492,7 +499,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.tracking.resources import ResourceMonitor
 
     resource_monitor = ResourceMonitor(db, event_bus, ws_hub=ws_hub)
-    await resource_monitor.start()
+    if background_enabled:
+        await resource_monitor.start()
     app.state.resource_monitor = resource_monitor
 
     # 10. Start token trackers
@@ -505,7 +513,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ws_hub=ws_hub,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    await token_tracker.start()
+    if background_enabled:
+        await token_tracker.start()
     app.state.token_tracker = token_tracker
 
     from atc.providers.codex.usage import CodexUsageSyncService
@@ -517,10 +526,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessions_glob=token_cfg.codex_sessions_glob,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    if token_cfg.codex_enabled and not (
-        getattr(app.state, "replacement_pending", False)
-        or getattr(app.state, "agents_paused", False)
-    ):
+    if token_cfg.codex_enabled and background_enabled:
         await codex_usage_sync.start()
     else:
         logger.info("Codex usage sync disabled by config or paused startup")
@@ -530,7 +536,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.tracking.github import GitHubTracker
 
     github_tracker = GitHubTracker(db, event_bus, ws_hub=ws_hub)
-    await github_tracker.start()
+    if background_enabled:
+        await github_tracker.start()
     app.state.github_tracker = github_tracker
 
     # 13. Start memory consolidation cron
@@ -540,10 +547,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.memory_cron = memory_cron
 
     # Startup DB-heavy background jobs only after init work is complete.
-    if not (
-        getattr(app.state, "replacement_pending", False)
-        or getattr(app.state, "agents_paused", False)
-    ):
+    if background_enabled:
         await memory_cron.start()
         asyncio.create_task(_auto_start_tower())
 
@@ -560,7 +564,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         keep_last_n=backup_cfg.keep_last_n,
     )
     app.state.backup_service = backup_service
-    if backup_cfg.auto_backup_enabled:
+    if backup_cfg.auto_backup_enabled and background_enabled:
         await backup_service.schedule_auto_backup(
             interval_hours=backup_cfg.auto_backup_interval_hours
         )

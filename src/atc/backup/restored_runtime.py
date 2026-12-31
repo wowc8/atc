@@ -171,8 +171,8 @@ def main() -> None:
         raise ValueError("restore_dispatch_invalid")
     os.environ["ATC_RESTORED_TRANSACTION"] = sys.argv[2]
     app = create_app()
-    # Private candidate never enables reload or uses restored network settings.
-    run(app, host="127.0.0.1", port=8420, reload=False)
+    # Keep loopback/no-reload policy; use the validated desktop port override.
+    run(app, host="127.0.0.1", port=app.state.settings.server.port, reload=False)
 
 
 def identity(home: Path) -> dict[str, Any] | None:
