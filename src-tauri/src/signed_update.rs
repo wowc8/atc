@@ -686,10 +686,18 @@ mod tests {
         std::fs::write(&resource, b"original bundle").unwrap();
         std::fs::write(&database, b"original database").unwrap();
         assert_eq!(installation_available(), cfg!(target_os = "macos"));
-        assert_eq!(install_gate(false), Err("maintenance_confirmation_required"));
-        assert_eq!(install_gate(true), if installation_available() { Ok(()) } else {
-            Err("signed_fixture_acceptance_required")
-        });
+        assert_eq!(
+            install_gate(false),
+            Err("maintenance_confirmation_required")
+        );
+        assert_eq!(
+            install_gate(true),
+            if installation_available() {
+                Ok(())
+            } else {
+                Err("signed_fixture_acceptance_required")
+            }
+        );
         assert!(!journal.exists());
         assert_eq!(std::fs::read(&resource).unwrap(), b"original bundle");
         assert_eq!(std::fs::read(&database).unwrap(), b"original database");
