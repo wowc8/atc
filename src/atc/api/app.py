@@ -705,8 +705,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     try:
         if review_home(replacement=replacement) is not None:
             raise ValueError("Backend home changed to review mode during startup")
+        from atc.backup.local_policy import restored_policy
+
+        policy = restored_policy(lease.home)
+        if policy is not None and settings is not None:
+            raise ValueError("restore_local_policy_override_refused")
         if settings is None:
-            settings = load_settings(lease.home)
+            settings = load_settings(lease.home, local_policy=policy)
         db_path = Path(settings.database.path)
         db_path = (lease.home / db_path).resolve()
         # A canonical DB directory has exactly one home lease. Containment alone

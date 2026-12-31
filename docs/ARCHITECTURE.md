@@ -881,3 +881,29 @@ An unpaused signed update or rollback additionally starts configured Codex usage
 sync and memory cron, as ordinary startup does. Paused work consent and restored
 source rollback do not authorize historical usage scanning or startup memory
 consolidation (decision 054). Neither transition auto-starts Tower.
+
+Restored destination settings retain current trusted routing-home policy through
+an explicit source binding (see [Feedback407 policy fix](../feedback407-local-policy-fix-report.md)).
+The private factory requires its revalidated retained source capability; cold
+selected startup requires matching completed selections in both roots. Only the
+named local provider/service sections of current source YAML are read, with
+local overrides. The database and desktop endpoint remain destination-owned.
+Destination YAML, archived config references, checkpoint config and SQL config
+are never executable settings inputs. Invalid or unavailable source bindings
+refuse before runtime construction; no ancestor discovery or permissive fallback
+is allowed. Application-lifetime settings govern later explicit Start as usual.
+Fresh recovery retains its separate configuration path.
+
+Ordinary native restored activation supports one restore from an original local
+home. A subsequent restore from a selected/generated home remains unsupported
+(the existing native chained-selection limit); it needs a separate routing design.
+Eligibility uses the existing bound journal home and checkpoint-config parent
+before materialization, fencing, source stop and checkpoint, including the direct
+materialization entry. Factory eligibility remains a second check. No ancestor
+lookup or archived configuration execution is allowed. The selected destination
+still depends on the retained original root, matching completion records and its
+current optional YAML for executable provider/service policy. Missing optional
+YAML uses defaults; invalid authority/config refuses. Native checkpoint ownership
+of destination/config.yaml does not make it a settings source. Later cold startup
+reads current original-source policy; the preflight does not freeze mutable YAML.
+See [decision 058](design_logs/058-restored-trusted-local-policy.md).

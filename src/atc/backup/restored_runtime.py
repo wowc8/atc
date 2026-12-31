@@ -27,6 +27,15 @@ def authorized_source(root: Path, destination: Path) -> bool:
     return destination == capability.destination
 
 
+def policy_source(home: Path) -> Path:
+    """Expose only the exact revalidated live routing root to settings startup."""
+    source = _source.get()
+    if source is None or not authorized(home) or source.destination != home:
+        raise ValueError("restore_local_policy_binding_unavailable")
+    source.revalidate()
+    return source.home
+
+
 def authorized(home: Path) -> bool:
     record = _authority.get()
     return record is not None and str(home) == record["home"]

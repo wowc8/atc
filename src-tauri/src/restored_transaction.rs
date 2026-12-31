@@ -47,7 +47,49 @@ pub(super) fn write_receipt(path: &std::path::Path, bytes: &[u8]) -> Result<(), 
         .map_err(|_| "restore_checkpoint_receipt_uncertain")
 }
 
+/// Read-only eligibility on the existing native source bindings. A selected or
+/// generated home needs a separately designed chained-restore protocol.
+fn policy_source_eligible(
+    journal: &std::path::Path,
+    config: &std::path::Path,
+) -> Result<(), &'static str> {
+    let home = journal
+        .parent()
+        .and_then(|p| p.parent())
+        .ok_or("restore_local_policy_source_invalid")?;
+    if home
+        .canonicalize()
+        .map_err(|_| "restore_local_policy_source_invalid")?
+        != home
+        || config.parent() != Some(home)
+    {
+        return Err("restore_local_policy_source_invalid");
+    }
+    for name in [
+        ".atc/selected-home.json",
+        ".atc/destination-selection.json",
+        ".atc-review.json",
+        ".atc-activation-pending.json",
+        "generation-receipt.json",
+    ] {
+        match std::fs::symlink_metadata(home.join(name)) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("restore_local_policy_binding_unavailable"),
+        }
+    }
+    Ok(())
+}
+
 impl NativeAdapter {
+    pub(super) fn preflight_restored_policy(&self) -> Result<(), &'static str> {
+        let journal = self.journal.as_ref().ok_or("maintenance_home_invalid")?;
+        let (_, config) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        policy_source_eligible(journal, config)
+    }
+
     /// Trusted native continuation, intentionally not a Settings/webview command.
     /// A successful result is a stopped, checkpointed source, NOT activation.
     pub fn checkpoint_restored_activation(
@@ -64,6 +106,7 @@ impl NativeAdapter {
         if self.checkpoint_sources.is_none() || self.managed_child.is_none() {
             return Err("restore_source_custody_missing");
         }
+        self.preflight_restored_policy()?;
         let current = self.current;
         // Both candidate and rollback must fit before creating destination evidence.
         require_generation_capacity(current)?;
@@ -191,6 +234,59 @@ mod tests {
             panic!("no activation")
         }
     }
+    #[test]
+    fn policy_preflight_refuses_before_materialization_or_source_mutation() {
+        let root = std::env::temp_dir().join(format!(
+            "atc-policy-preflight-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir(&root).unwrap();
+        std::fs::create_dir(root.join(".atc")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let journal = root.join(".atc/maintenance-intent.json");
+        let config = root.join("config.yaml");
+        assert_eq!(policy_source_eligible(&journal, &config), Ok(()));
+        assert_eq!(
+            policy_source_eligible(&journal, &root.join("other/config.yaml")),
+            Err("restore_local_policy_source_invalid")
+        );
+        for name in [
+            ".atc/selected-home.json",
+            ".atc/destination-selection.json",
+            ".atc-review.json",
+            ".atc-activation-pending.json",
+            "generation-receipt.json",
+        ] {
+            let marker = root.join(name);
+            std::fs::write(&marker, b"existing").unwrap();
+            let mut adapter = NativeAdapter::provision(Generation(7)).unwrap();
+            adapter.journal = Some(journal.clone());
+            adapter
+                .bind_checkpoint_sources(root.join("payload"), config.clone())
+                .unwrap();
+            // Valid IDs reach eligibility, which must refuse before owned-channel
+            // identity probing, worker launch or any transaction mutation.
+            assert_eq!(
+                adapter.materialize_restored_generation(
+                    "11111111-1111-4111-8111-111111111111",
+                    "22222222-2222-4222-8222-222222222222",
+                ),
+                Err("restore_local_policy_binding_unavailable")
+            );
+            assert!(!adapter.fenced);
+            assert!(adapter.purpose.is_none());
+            assert!(adapter.generation_worker.is_none());
+            assert!(!journal.exists());
+            assert_eq!(std::fs::read(&marker).unwrap(), b"existing");
+            std::fs::remove_file(marker).unwrap();
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn receipt_is_private_exclusive_and_never_clobbered() {
         use std::os::unix::fs::PermissionsExt;

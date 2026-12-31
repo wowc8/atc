@@ -140,11 +140,17 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return {}
 
 
-def load_settings(config_dir: Path | None = None) -> Settings:
-    """Load settings from config.yaml with config.local.yaml overrides."""
+def load_settings(
+    config_dir: Path | None = None, *, local_policy: dict[str, Any] | None = None
+) -> Settings:
+    """Load ordinary YAML or an already validated restored local policy.
+
+    A bound policy replaces YAML inputs entirely, including an empty policy.
+    Desktop endpoint overrides apply equally to both paths.
+    """
     base_dir = config_dir or Path.cwd()
-    base = _load_yaml(base_dir / "config.yaml")
-    local = _load_yaml(base_dir / "config.local.yaml")
+    base = _load_yaml(base_dir / "config.yaml") if local_policy is None else local_policy
+    local = _load_yaml(base_dir / "config.local.yaml") if local_policy is None else {}
 
     # Merge local overrides into base (shallow per top-level key)
     for key, value in local.items():

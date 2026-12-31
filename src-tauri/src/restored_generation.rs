@@ -129,6 +129,7 @@ impl NativeAdapter {
         crate::maintenance_journal::ensure_clear(
             self.journal.as_ref().ok_or("maintenance_home_invalid")?,
         )?;
+        self.preflight_restored_policy()?;
         self.preflight()?;
         let source = self
             .journal
