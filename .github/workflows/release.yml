@@ -82,8 +82,7 @@ jobs:
           python3 -c 'import os; assert all(os.environ.get(k, "").strip() for k in ("TAURI_SIGNING_PRIVATE_KEY", "TAURI_SIGNING_PRIVATE_KEY_PASSWORD")), "Dedicated updater signing secrets required"'
 
       - name: Install public signature verifier
-        run: |
-          if [ "$RUNNER_OS" = macOS ]; then brew install minisign; else sudo apt-get install -y minisign; fi
+        run: bash scripts/install_minisign.sh
 
       - name: Build Tauri app
         # Signed candidate artifacts only. Publication/installation is a separate acceptance gate.
@@ -129,7 +128,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Install public signature verifier
+        run: bash scripts/install_minisign.sh
       - name: Verify uploaded candidates and attach complete manifest to draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

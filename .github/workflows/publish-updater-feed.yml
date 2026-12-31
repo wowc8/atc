@@ -32,7 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: sudo apt-get update && sudo apt-get install -y minisign
+      - name: Install public signature verifier
+        run: bash scripts/install_minisign.sh
       - name: Validate exact accepted source and already-public release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
