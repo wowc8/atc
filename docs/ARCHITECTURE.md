@@ -863,3 +863,21 @@ Quit and Cmd-Q. Pending consent and busy attempts retain the live UI across
 repeated red-close/Cmd-W requests; refusal keeps retry available. Auxiliary
 windows retain normal close behavior. Installed native gesture acceptance remains
 required; routing tests and desktop compilation are synthetic evidence only.
+
+### Owned monitoring after paused startup
+
+A paused or replacement-pending lifespan constructs services without scheduling
+consumers. A successful explicit Tower Start transitions the application-owned
+monitoring group (heartbeat when enabled, resource/token/GitHub tracking and
+configured automatic backups). The transition is serialized and idempotent;
+failed provider creation never enables it. It does not clear durable pause,
+resume historical agents, or rerun startup cleanup/reconnect. The lifespan owns
+shutdown, including partially started services, and closes the transition before
+teardown so a late Start cannot recreate tasks.
+
+The private replacement activation path validates the retained native commit
+before this transition and clears admission only after service startup succeeds.
+An unpaused signed update or rollback additionally starts configured Codex usage
+sync and memory cron, as ordinary startup does. Paused work consent and restored
+source rollback do not authorize historical usage scanning or startup memory
+consolidation (decision 054). Neither transition auto-starts Tower.

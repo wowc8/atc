@@ -149,6 +149,9 @@ async def start_tower(body: StartRequest, request: Request) -> dict:
 
     try:
         session_id = await tower.start_session(body.project_id)
+        services = getattr(request.app.state, "background_services", None)
+        if services is not None:
+            await services.authorized_work()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

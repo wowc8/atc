@@ -224,8 +224,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         check_interval=hb_cfg.check_interval_seconds,
         stale_threshold=hb_cfg.stale_threshold_seconds,
     )
-    if hb_cfg.enabled and background_enabled:
-        await heartbeat_monitor.start()
     app.state.heartbeat_monitor = heartbeat_monitor
 
     # Auto-register heartbeat when sessions are created
@@ -499,8 +497,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.tracking.resources import ResourceMonitor
 
     resource_monitor = ResourceMonitor(db, event_bus, ws_hub=ws_hub)
-    if background_enabled:
-        await resource_monitor.start()
     app.state.resource_monitor = resource_monitor
 
     # 10. Start token trackers
@@ -513,8 +509,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ws_hub=ws_hub,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    if background_enabled:
-        await token_tracker.start()
     app.state.token_tracker = token_tracker
 
     from atc.providers.codex.usage import CodexUsageSyncService
@@ -526,18 +520,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessions_glob=token_cfg.codex_sessions_glob,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    if token_cfg.codex_enabled and background_enabled:
-        await codex_usage_sync.start()
-    else:
-        logger.info("Codex usage sync disabled by config or paused startup")
     app.state.codex_usage_sync = codex_usage_sync
 
     # 11. Start GitHub tracker
     from atc.tracking.github import GitHubTracker
 
     github_tracker = GitHubTracker(db, event_bus, ws_hub=ws_hub)
-    if background_enabled:
-        await github_tracker.start()
     app.state.github_tracker = github_tracker
 
     # 13. Start memory consolidation cron
@@ -545,11 +533,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     memory_cron = MemoryCron(db_path, event_bus, ws_hub=ws_hub)
     app.state.memory_cron = memory_cron
-
-    # Startup DB-heavy background jobs only after init work is complete.
-    if background_enabled:
-        await memory_cron.start()
-        asyncio.create_task(_auto_start_tower())
 
     # 14. Start backup service
     from pathlib import Path as _Path
@@ -564,10 +547,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         keep_last_n=backup_cfg.keep_last_n,
     )
     app.state.backup_service = backup_service
-    if backup_cfg.auto_backup_enabled and background_enabled:
-        await backup_service.schedule_auto_backup(
-            interval_hours=backup_cfg.auto_backup_interval_hours
-        )
 
     # Log auth mode warning
     from atc.agents.auth import get_auth_mode
@@ -608,31 +587,39 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # settings so provider runtime registry lookups pick up the absolute path.
     _resolve_claude_binary(settings)
 
-    logger.info("ATC startup complete")
-    yield
+    from atc.core.background_services import BackgroundServices
 
-    # Shutdown
-    logger.info("ATC shutting down")
-    await backup_service.stop_auto_backup()
-    await memory_cron.stop()
-    await github_tracker.stop()
-    await codex_usage_sync.stop()
-    await token_tracker.stop()
-    await resource_monitor.stop()
-    await heartbeat_monitor.stop()
-    if getattr(app.state, "ordinary_quit_peer", None) is not None:
-        await pty_pool.stop(strict=True)
-    else:
-        await pty_pool.stop()
-    from atc.runtime.tmux.bootstrap import close_owned_bootstraps
+    background_services = BackgroundServices(app.state)
+    app.state.background_services = background_services
+    auto_start_task = None
+    try:
+        if background_enabled:
+            await background_services.authorized_work(ordinary=True)
+            auto_start_task = asyncio.create_task(_auto_start_tower())
+        logger.info("ATC startup complete")
+        yield
+    finally:
+        logger.info("ATC shutting down")
+        if auto_start_task is not None:
+            auto_start_task.cancel()
+            from contextlib import suppress
 
-    # Ordinary Quit does not authorize terminating even a bootstrap shell's
-    # commands. Maintenance retains its existing stricter finalization path.
-    if getattr(app.state, "ordinary_quit_peer", None) is None:
-        await close_owned_bootstraps()
-    await event_bus.stop()
-    clear_connection_app_state(db)
-    await db.close()
+            with suppress(asyncio.CancelledError):
+                await auto_start_task
+        await background_services.stop()
+        if getattr(app.state, "ordinary_quit_peer", None) is not None:
+            await pty_pool.stop(strict=True)
+        else:
+            await pty_pool.stop()
+        from atc.runtime.tmux.bootstrap import close_owned_bootstraps
+
+        # Ordinary Quit does not authorize terminating even a bootstrap shell's
+        # commands. Maintenance retains its existing stricter finalization path.
+        if getattr(app.state, "ordinary_quit_peer", None) is None:
+            await close_owned_bootstraps()
+        await event_bus.stop()
+        clear_connection_app_state(db)
+        await db.close()
 
 
 def _resolve_claude_binary(settings: Settings) -> None:
