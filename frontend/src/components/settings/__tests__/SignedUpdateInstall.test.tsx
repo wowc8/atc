@@ -162,6 +162,9 @@ it("checks and downloads through the ordinary button without public release meta
   expect(
     invoke.mock.calls.filter(([name]) => name === "updater_prepare"),
   ).toHaveLength(1);
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Signature verified update available: 2.0.1",
+  );
   expect(installCalls()).toHaveLength(0);
   await userEvent.click(
     screen.getByRole("button", { name: "Download and install" }),

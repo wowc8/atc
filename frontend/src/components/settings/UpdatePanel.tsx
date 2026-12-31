@@ -17,14 +17,16 @@ export function UpdatePanel() {
         </p>
       )}
       <p role="status">
-        {updater.error ??
-          (busy
-            ? "Checking and verifying updates…"
-            : updater.updateInfo
-              ? `New version available: ${updater.updateInfo.version}`
-              : updater.status === "idle"
-                ? "You’re up to date on your release channel."
-                : "Check GitHub for a newer release.")}
+        {updater.signedVersion
+          ? `Signature verified update available: ${updater.signedVersion}`
+          : (updater.error ??
+            (busy
+              ? "Checking and verifying updates…"
+              : updater.updateInfo
+                ? `New version available: ${updater.updateInfo.version}`
+                : updater.status === "idle"
+                  ? "You’re up to date on your release channel."
+                  : "Check GitHub for a newer release."))}
       </p>
       <button
         className="btn"

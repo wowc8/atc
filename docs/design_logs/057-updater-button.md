@@ -19,7 +19,8 @@ prepared candidate permission and confirmed-install platform admission. There is
 no runtime flag, webview authority, or fixture-only enablement. The ordinary
 Check button now starts native signed preparation alongside public discovery;
 public discovery failure cannot prevent a verified Settings candidate from being
-confirmed. Download/verify does not fence or stop the backend. ConfirmPopover
+confirmed. Settings prioritizes the verified candidate over unrelated public
+discovery errors or up-to-date messaging. Download/verify does not fence or stop the backend. ConfirmPopover
 still binds exact candidate custody and explicit consent to the registered
 `updater_install_confirmed`, which calls the existing transaction. Missing or
 stale candidates, concurrent operations, signature/version failures, wrong
