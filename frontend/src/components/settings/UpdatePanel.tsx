@@ -28,7 +28,7 @@ export function UpdatePanel() {
       </p>
       <button
         className="btn"
-        disabled={busy}
+        disabled={busy || updater.signedInstalling}
         onClick={() => void updater.checkForUpdates()}
       >
         {busy ? "Checking…" : "Check for updates"}
@@ -55,7 +55,10 @@ export function UpdatePanel() {
         Discard signed candidate
       </button>
       <p aria-live="polite">{updater.signedState}</p>
-      <p>ATC will not install updates or restart automatically.</p>
+      <p>
+        Installation requires your confirmation and relaunches ATC. Agents
+        remain paused.
+      </p>
     </section>
   );
 }

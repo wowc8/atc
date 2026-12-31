@@ -63,6 +63,9 @@ it("requires real panel consent and serializes the exact prepared ID without Git
   const install = screen.getByRole("button", { name: "Download and install" });
   expect(install).toBeEnabled();
   await userEvent.click(install);
+  expect(
+    screen.getByText(/ATC will relaunch after installation/),
+  ).toBeVisible();
   expect(installCalls()).toHaveLength(0);
   await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(installCalls()).toHaveLength(0);
@@ -92,12 +95,16 @@ it("requires real panel consent and serializes the exact prepared ID without Git
     finish();
   });
   await waitFor(() =>
-    expect(
-      screen.getByText(/Native update transaction completed/),
-    ).toBeVisible(),
+    expect(screen.getByText(/Waiting for native relaunch/)).toBeVisible(),
   );
   expect(
     screen.getByRole("button", { name: "Download and install" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Discard signed candidate" }),
+  ).toBeDisabled();
+  expect(
+    screen.getByRole("button", { name: "Check for updates" }),
   ).toBeDisabled();
 });
 it("closes an old confirmation when a new candidate is prepared", async () => {

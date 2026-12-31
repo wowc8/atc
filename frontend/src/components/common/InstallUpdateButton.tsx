@@ -24,7 +24,7 @@ export default function InstallUpdateButton({
     );
   return (
     <ConfirmPopover
-      message="Install the prepared, signature-verified update? Save your work first. Native maintenance must admit the update; active or unknown work blocks installation. Agents remain paused. This does not automatically restart the app shell."
+      message="Install the prepared, signature-verified update? Save your work first. Native maintenance must admit the update; active or unknown work blocks installation. ATC will relaunch after installation. Agents remain paused."
       confirmLabel="Install verified update"
       onConfirm={onInstall}
     >

@@ -88,6 +88,7 @@ function useUpdaterController(): UseUpdaterReturn {
   const [signedState, setSignedState] = useState("Not prepared");
   const signedEpoch = useRef(0);
   const preparing = useRef<number | null>(null);
+  const cancelling = useRef(false);
   const installing = useRef(false);
   const [signedBusy, setSignedBusy] = useState(false);
   const candidateRef = useRef<SignedCandidate | null>(null);
@@ -97,7 +98,13 @@ function useUpdaterController(): UseUpdaterReturn {
     setCandidate(null);
   };
   const prepareSignedUpdate = async () => {
-    if (!desktop || installing.current || preparing.current !== null) return;
+    if (
+      !desktop ||
+      installing.current ||
+      cancelling.current ||
+      preparing.current !== null
+    )
+      return;
     forgetCandidate();
     const epoch = ++signedEpoch.current;
     preparing.current = epoch;
@@ -140,16 +147,18 @@ function useUpdaterController(): UseUpdaterReturn {
     } finally {
       if (preparing.current === epoch) {
         preparing.current = null;
-        setSignedBusy(false);
+        setSignedBusy(cancelling.current);
       }
     }
   };
   const cancelSignedUpdate = async () => {
-    if (!desktop || installing.current) return;
+    if (!desktop || installing.current || cancelling.current) return;
+    cancelling.current = true;
     forgetCandidate();
     const epoch = ++signedEpoch.current;
-    preparing.current = null;
-    setSignedBusy(false);
+    // Cancellation and the outstanding prepare each retain admission until
+    // acknowledged. Either IPC may settle first; neither permits a new prepare.
+    setSignedBusy(true);
     try {
       const { invoke } = await import("@tauri-apps/api/core");
       await invoke("updater_cancel");
@@ -162,6 +171,9 @@ function useUpdaterController(): UseUpdaterReturn {
       setSignedState(
         "Cancellation could not be confirmed. Candidate cannot be installed from this controller.",
       );
+    } finally {
+      cancelling.current = false;
+      setSignedBusy(preparing.current !== null);
     }
   };
   const [attemptedInstall, setAttemptedInstall] = useState(false);
@@ -202,7 +214,7 @@ function useUpdaterController(): UseUpdaterReturn {
         candidateId: candidate.candidate_id,
       });
       setSignedState(
-        "Native update transaction completed. Agents remain paused; no automatic shell restart was requested.",
+        "Waiting for native relaunch into the verified update. Agents remain paused. This window cannot confirm the new app is ready.",
       );
     } catch {
       // IPC failure may follow mutation. Do not promise unchanged files, retry,
@@ -210,7 +222,9 @@ function useUpdaterController(): UseUpdaterReturn {
       setSignedState(
         "Installation did not complete or could not be confirmed. Check native recovery status before another attempt; agents will not resume automatically.",
       );
-    } finally {
+      // Only a rejected transaction returns control to this old controller.
+      // Successful native handoff exits this shell; IPC resolution is not an
+      // installed-version/readiness receipt and must not reopen its controls.
       installing.current = false;
       setSignedBusy(false);
     }
@@ -237,7 +251,13 @@ function useUpdaterController(): UseUpdaterReturn {
   const checkForUpdates = async () => {
     setDismissed(false);
     setAttemptedInstall(false);
-    if (!desktop || native.isFetching || releases.isFetching) return;
+    if (
+      !desktop ||
+      installing.current ||
+      native.isFetching ||
+      releases.isFetching
+    )
+      return;
     if (!native.data) {
       const result = await native.refetch();
       if (!result.data) return;

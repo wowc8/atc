@@ -6,7 +6,8 @@ A bounded draft now provides native-owned signed preparation/discard and a
 build-checked final `Update::install` lifecycle seam. Installation remains gated
 before shutdown pending actual signed-fixture acceptance. See
 [activation handoff and exact remaining gates](../evidence/feedback-updater-activation.md).
-This does not yet provide an enabled one-click updater or shell restart.
+This does not yet provide an enabled one-click updater. Native shell replacement
+is implemented behind the guard and still requires current-source acceptance.
 
 Settings and the update banner share on-demand public GitHub release discovery,
 which never grants installation authority. The shared controller now retains the
@@ -14,6 +15,12 @@ native verified candidate ID/version and calls `updater_install_confirmed` only
 from explicit confirmation when BOTH native availability and candidate
 `install_enabled` permit it. Preparing/discarding invalidates prior confirmation;
 committing consumes frontend custody before IPC and serializes competing actions.
+Cancellation keeps preparation blocked until both discard and outstanding download
+IPC replies settle. Consent explains that successful installation relaunches ATC;
+the old controller stays locked after resolved install IPC and waits for native
+relaunch without claiming new-image readiness. Rejected IPC clears candidate
+custody and reports uncertainty. Neither frontend state nor IPC resolution counts
+as signed installed acceptance.
 Settings does not require unrelated public release metadata; the banner additionally
 requires its displayed version to match the signed candidate. The existing native
 Tauri updater plugin retains **check-only** frontend permission: no frontend plugin

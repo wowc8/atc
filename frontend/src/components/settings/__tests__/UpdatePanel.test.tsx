@@ -23,7 +23,9 @@ it("explains disabled installation concisely and handles browser checking", asyn
   );
   expect(screen.getByRole("status")).toHaveTextContent("desktop app");
   expect(
-    screen.getByText("ATC will not install updates or restart automatically."),
+    screen.getByText(
+      "Installation requires your confirmation and relaunches ATC. Agents remain paused.",
+    ),
   ).toBeInTheDocument();
 });
 it("requires explicit install/restart confirmation and supports cancelling", async () => {

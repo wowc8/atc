@@ -9,6 +9,15 @@ indicator or select a separate backend endpoint.
 
 ## Signed updater confirmation caller (installation still gated)
 
+The controller keeps prepare admission closed until both cancellation and its
+outstanding download IPC settle, in either order, including cancellation failure.
+Late preparation replies cannot revive a discarded candidate. Explicit consent
+discloses the native relaunch implemented by the continuation below. A resolved
+install IPC keeps the old controller locked awaiting native relaunch; it cannot
+prove new-image readiness or re-enable prepare/discard/install. A rejected IPC
+clears local candidate custody and reports uncertainty without retry or auto-resume.
+These frontend contracts are transport-mocked tests, not installed acceptance.
+
 The shared updater controller retains native verified candidate identity/version
 and passes that exact ID to registered `updater_install_confirmed` only after
 explicit confirmation. Both native availability and per-candidate install
