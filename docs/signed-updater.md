@@ -181,6 +181,26 @@ old-shell generation 3 readiness and ordinary cold restart. No old-webview
 `installed` IPC completion is required. Evidence and roots remain retained on
 uncertainty; no forced cleanup counts as success.
 
+The update/rollback boundary and first ordinary Quit retain strict no-terminal-leak
+assertions. The cold-start ordinary Quit defaults to an empty-terminal precondition;
+zero database rows alone cannot establish that precondition. For a separate,
+explicitly intended manual **Quit and leave work running** scenario, the controller
+accepts `--cold-quit-leave-work-running`. This flag never selects or confirms UI.
+Before requesting cold Quit it records private socket device/inode/UID, exact
+server environment, server/process start observations, all panes and descendants.
+After natural shell exit it inventories again, including previously attributed
+processes even if their socket disappeared. Only unchanged, previously attributed
+resources can be classified as intentionally retained; new or changed resources,
+unattributed/sessionless live servers and inspection uncertainty fail closed.
+Unexpected reparenting or command changes conservatively fail classification.
+App/backend process, listener, ordinary completion and lease-release checks remain
+mandatory. Observed inventories are bounded snapshots, not a guarantee of provider
+continuation/reconnection or process identity beyond the observed start/argv data.
+Operator cleanup is separately recorded and never converts failed acceptance into
+success. Historical failed results remain unchanged. A controller-only correction
+does not confer current-head installed acceptance on older immutable artifacts;
+exact-source build validation remains strict and no guard is enabled by this case.
+
 The old guard-rewriting/HTTP harness has been replaced and must not be recovered
 as acceptance evidence. Target/controller unit checks and two compiled-version
 probes are lower-level evidence only. Actual staged signed-app success and rollback

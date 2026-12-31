@@ -27,6 +27,112 @@ spec.loader.exec_module(fixture)
 
 
 class SignedAcceptanceBoundaryTests(unittest.TestCase):
+    def test_terminal_retention_requires_explicit_case_and_no_new_resources(self) -> None:
+        before = {"socket:1": "server-birth", "pane:%0": "shell-birth"}
+        self.assertEqual(fixture.classify_terminal_retention({}, {}, explicit=False), {})
+        with self.assertRaisesRegex(AssertionError, "empty terminal precondition"):
+            fixture.classify_terminal_retention(before, {}, explicit=False)
+        self.assertEqual(fixture.classify_terminal_retention(before, before, explicit=True), before)
+        self.assertEqual(fixture.classify_terminal_retention(before, {}, explicit=True), {})
+        for after in (
+            {**before, "pane:%1": "new-shell"},
+            {**before, "pane:%0": "reused-pid-new-birth"},
+            {"socket:2": "server-without-sessions"},
+        ):
+            with (
+                self.subTest(after=after),
+                self.assertRaisesRegex(AssertionError, "new or changed terminal resource"),
+            ):
+                fixture.classify_terminal_retention(before, after, explicit=True)
+
+    def test_retained_process_exemption_never_hides_other_app_resources(self) -> None:
+        rows = ["10 1 tmux", "11 10 zsh /fixture/home", "20 1 /fixture/backend"]
+        retained = {
+            "process:/fixture/tmux/default:10": "birth",
+            "process:/fixture/tmux/default:11": "birth",
+        }
+        self.assertEqual(fixture.unclassified_process_rows(rows, {}), rows)
+        self.assertEqual(fixture.unclassified_process_rows(rows, retained), rows[2:])
+        self.assertEqual(
+            fixture.unclassified_process_rows(rows, {"socket:/fixture/tmux/default": "10"}), rows
+        )
+
+    def test_terminal_inventory_errors_never_become_empty(self) -> None:
+        with (
+            patch.object(fixture, "tmux_servers", side_effect=PermissionError),
+            self.assertRaises(PermissionError),
+        ):
+            fixture.terminal_inventory(Path("/unused"))
+
+    def test_attributable_inventory_covers_panes_descendants_and_orphans(self) -> None:
+        root = Path("/fixture")
+        path = root / "tmux/default"
+        uid = fixture.os.getuid()
+        birth = "Wed Dec 30 20:00:00 2026"
+        rows = f"10 1 {uid} {birth} tmux\n11 10 {uid} {birth} zsh\n12 11 {uid} {birth} worker"
+        queries = []
+
+        def execute(argv, **kwargs):
+            queries.append(argv)
+            if argv[0] == "/bin/ps":
+                value = rows
+            elif argv[-1] == "ATC_HOME":
+                value = "ATC_HOME=/fixture/home"
+            elif argv[-1] == "TMUX_TMPDIR":
+                value = "TMUX_TMPDIR=/fixture/tmux"
+            else:
+                value = "10\t$0\t@0\t%0\t11"
+            return subprocess.CompletedProcess(argv, 0, value, "")
+
+        identity = type("Stat", (), {"st_dev": 1, "st_ino": 2, "st_uid": uid})()
+        with (
+            patch.object(fixture, "tmux_servers", return_value=[str(path)]),
+            patch.object(fixture, "command", side_effect=execute),
+            patch.object(Path, "stat", return_value=identity),
+        ):
+            before = fixture.terminal_inventory(root)
+        self.assertEqual(len(before), 5)
+        self.assertIn(f"process:{path}:12", before)
+        for argv in queries[1:]:
+            self.assertEqual(argv[:4], ["tmux", "-N", "-S", str(path)])
+        # Server disappears but its detached shell and worker remain: inventory
+        # cannot silently treat the absent socket as complete terminal closure.
+        rows = f"11 1 {uid} {birth} zsh\n12 11 {uid} {birth} worker"
+        with (
+            patch.object(fixture, "tmux_servers", return_value=[]),
+            patch.object(fixture, "command", side_effect=execute),
+        ):
+            after = fixture.terminal_inventory(root, before)
+        self.assertEqual(len(after), 2)
+        with self.assertRaisesRegex(AssertionError, "new or changed"):
+            fixture.classify_terminal_retention(before, after, explicit=True)
+
+    def test_sessionless_or_unattributed_terminal_never_gets_exemption(self) -> None:
+        root = Path("/fixture")
+        uid = fixture.os.getuid()
+        identity = type("Stat", (), {"st_dev": 1, "st_ino": 2, "st_uid": uid})()
+        for environment, panes in (("wrong", ""), ("correct", "")):
+
+            def execute(argv, environment=environment, panes=panes, **kwargs):
+                if argv[0] == "/bin/ps":
+                    value = f"10 1 {uid} Wed Dec 30 20:00:00 2026 tmux"
+                elif argv[-1] in ("ATC_HOME", "TMUX_TMPDIR"):
+                    name = argv[-1]
+                    suffix = "home" if name == "ATC_HOME" else "tmux"
+                    value = f"{name}=/fixture/{suffix}" if environment == "correct" else "wrong"
+                else:
+                    value = panes
+                return subprocess.CompletedProcess(argv, 0, value, "")
+
+            with (
+                self.subTest(environment=environment),
+                patch.object(fixture, "tmux_servers", return_value=["/fixture/tmux/default"]),
+                patch.object(fixture, "command", side_effect=execute),
+                patch.object(Path, "stat", return_value=identity),
+                self.assertRaises(ValueError),
+            ):
+                fixture.terminal_inventory(root)
+
     def test_manual_consent_wait_only_extends_exact_lifetime_observation(self) -> None:
         for events in ([], [object()]):
             queue = MagicMock()

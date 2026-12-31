@@ -650,6 +650,137 @@ def tmux_servers(root: Path) -> list[str]:
     return live
 
 
+def terminal_inventory(root: Path, previous: dict[str, str] | None = None) -> dict[str, str]:
+    """Read-only, fail-closed inventory of attributable private terminal resources.
+
+    -N forbids starting a tmux server. Birth/UID/argv and socket inode distinguish
+    reused identities. Unknown or sessionless live servers cannot be exempted.
+    This is fixture observation, never provider continuation or cleanup authority.
+    """
+    live = tmux_servers(root)
+    if not live and not previous:
+        return {}
+    output = command(
+        ["/bin/ps", "-axo", "pid=,ppid=,uid=,lstart=,command="],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    ).stdout
+    processes: dict[int, tuple[int, int, str]] = {}
+    for line in output.splitlines():
+        fields = line.split(None, 8)
+        if len(fields) != 9:
+            raise ValueError("terminal process inspection incomplete")
+        pid, parent, uid = map(int, fields[:3])
+        processes[pid] = (parent, uid, " ".join(fields[3:]))
+    inventory: dict[str, str] = {}
+    for path in live:
+        socket_before = Path(path).stat()
+        if socket_before.st_uid != os.getuid():
+            raise ValueError("unattributed terminal socket")
+
+        def query(*args: str, socket_path: str = path) -> str:
+            return command(
+                ["tmux", "-N", "-S", socket_path, *args],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            ).stdout.strip()
+
+        for name, expected in (
+            ("ATC_HOME", str(root / "home")),
+            ("TMUX_TMPDIR", str(root / "tmux")),
+        ):
+            if query("show-environment", "-g", name) != f"{name}={expected}":
+                raise ValueError("unattributed terminal server environment")
+        panes = query(
+            "list-panes",
+            "-a",
+            "-F",
+            "#{pid}\t#{session_id}\t#{window_id}\t#{pane_id}\t#{pane_pid}",
+        ).splitlines()
+        if not panes:
+            raise ValueError("live terminal server without attributable panes")
+        server_ids = set()
+        pane_pids = set()
+        for line in panes:
+            server, session, window, pane, pane_pid = line.split("\t")
+            server_pid, shell_pid = int(server), int(pane_pid)
+            server_ids.add(server_pid)
+            pane_pids.add(shell_pid)
+            inventory[f"pane:{path}:{pane}"] = json.dumps([server_pid, session, window, shell_pid])
+        if len(server_ids) != 1:
+            raise ValueError("ambiguous terminal server identity")
+        server_pid = server_ids.pop()
+        owned = {server_pid}
+        while True:
+            descendants = {pid for pid, (parent, _, _) in processes.items() if parent in owned}
+            expanded = owned | descendants
+            if expanded == owned:
+                break
+            owned = expanded
+        if not pane_pids <= owned:
+            raise ValueError("terminal pane ancestry unavailable")
+        for pid in sorted(owned):
+            if pid not in processes or processes[pid][1] != os.getuid():
+                raise ValueError("terminal process identity unavailable")
+            parent, uid, birth_command = processes[pid]
+            # The server may naturally reparent when the app exits.
+            inventory[f"process:{path}:{pid}"] = json.dumps(
+                [None if pid == server_pid else parent, uid, birth_command]
+            )
+        socket_after = Path(path).stat()
+
+        def identity(value: os.stat_result) -> tuple[int, int, int]:
+            return value.st_dev, value.st_ino, value.st_uid
+
+        if identity(socket_before) != identity(socket_after):
+            raise ValueError("terminal socket changed during inventory")
+        inventory[f"socket:{path}"] = json.dumps([*identity(socket_after), server_pid])
+    # A pane/command can survive its server and reparent. Reinspect every
+    # previously attributed PID even when all sockets disappeared; also include
+    # its current descendants. A reused PID is a changed identity, never closure.
+    for key in previous or {}:
+        if not key.startswith("process:"):
+            continue
+        prefix, pid_text = key.rsplit(":", 1)
+        pid = int(pid_text)
+        survivors = {pid} if pid in processes else set()
+        while True:
+            expanded = survivors | {
+                child for child, (parent, _, _) in processes.items() if parent in survivors
+            }
+            if expanded == survivors:
+                break
+            survivors = expanded
+        for child in survivors:
+            parent, uid, birth_command = processes[child]
+            original = json.loads((previous or {}).get(f"{prefix}:{child}", "[]"))
+            inventory[f"{prefix}:{child}"] = json.dumps(
+                [None if original and original[0] is None else parent, uid, birth_command]
+            )
+    if sorted(tmux_servers(root)) != sorted(live):
+        raise ValueError("terminal servers changed during inventory")
+    return inventory
+
+
+def classify_terminal_retention(
+    before: dict[str, str], after: dict[str, str], *, explicit: bool
+) -> dict[str, str]:
+    if not explicit:
+        assert not before, "ordinary Quit requires empty terminal precondition"
+    assert all(before.get(key) == value for key, value in after.items()), (
+        "new or changed terminal resource after ordinary Quit"
+    )
+    return after
+
+
+def unclassified_process_rows(rows: list[str], retained: dict[str, str]) -> list[str]:
+    """Exempt only PIDs whose unchanged terminal identities were inventoried."""
+    terminal_pids = {int(key.rsplit(":", 1)[1]) for key in retained if key.startswith("process:")}
+    return [row for row in rows if int(row.split(None, 1)[0]) not in terminal_pids]
+
+
 class LeaseSampler:
     def __init__(self, root: Path) -> None:
         self.root, self.stop = root, threading.Event()
@@ -920,6 +1051,9 @@ def run_fixture(a: argparse.Namespace) -> None:
             with sqlite3.connect(f"file:{home / 'atc.db'}?mode=ro", uri=True) as db:
                 assert db.execute("SELECT count(*) FROM sessions").fetchone()[0] == 0
                 assert db.execute("SELECT count(*) FROM provider_helper_runs").fetchone()[0] == 0
+            # Strict update-owned boundary: retained-work consent cannot hide
+            # terminal resources left by maintenance/update/rollback.
+            assert not tmux_servers(root), "update-owned terminal resource leak"
             observed_quit(current_pid)
             if a.rollback:
                 assert old.wait(timeout=5) == 0
@@ -950,6 +1084,18 @@ def run_fixture(a: argparse.Namespace) -> None:
             )
             assert restarted["version"] == (baseline_version if a.rollback else candidate_version)
             assert all((home / n).read_bytes() == data for n, data in retained.items())
+            terminal_case: dict[str, Any] = {
+                "case": "explicit_leave_work" if a.cold_quit_leave_work_running else "empty",
+                "operator_cleanup": "separate; never acceptance",
+            }
+            result["cold_quit_terminal_inventory"] = terminal_case
+            terminal_case["before"] = terminal_inventory(root)
+            save()
+            # The flag records the intended manual-consent scenario. It never
+            # clicks a choice or substitutes for successful ordinary completion.
+            classify_terminal_retention(
+                terminal_case["before"], {}, explicit=a.cold_quit_leave_work_running
+            )
             observed_quit(restart.pid)
             assert restart.wait(timeout=35) == 0
             end = time.monotonic() + 10
@@ -963,11 +1109,25 @@ def run_fixture(a: argparse.Namespace) -> None:
                 lease_released=lease_available(root),
                 tmux_servers_remaining=tmux_servers(root),
             )
+            terminal_case["after"] = terminal_inventory(root, terminal_case["before"])
+            save()
+            terminal_case["intentionally_retained"] = classify_terminal_retention(
+                terminal_case["before"],
+                terminal_case["after"],
+                explicit=a.cold_quit_leave_work_running,
+            )
+            assert sorted(result["tmux_servers_remaining"]) == sorted(
+                key.removeprefix("socket:")
+                for key in terminal_case["intentionally_retained"]
+                if key.startswith("socket:")
+            )
+            result["unclassified_processes_remaining"] = unclassified_process_rows(
+                result["owned_processes_remaining"], terminal_case["intentionally_retained"]
+            )
             assert (
-                not result["owned_processes_remaining"]
+                not result["unclassified_processes_remaining"]
                 and not result["listener_remaining"]
                 and result["lease_released"]
-                and not result["tmux_servers_remaining"]
             )
             for stage in ("production_guard_rejected", "confirmation_rejected", "stale_rejected"):
                 assert any(r["stage"] == stage for r in result["receipts"])
@@ -1024,6 +1184,12 @@ def main() -> None:
     r.add_argument("--build-root", type=Path, required=True)
     r.add_argument("--platform", default="darwin-aarch64")
     r.add_argument("--rollback", action="store_true")
+    r.add_argument(
+        "--cold-quit-leave-work-running",
+        action="store_true",
+        help="explicit cold-Quit retained-work case; operator still handles consent manually; "
+        "unknown/new terminal resources fail and cleanup remains separate",
+    )
     r.add_argument(
         "--ordinary-quit-wait-seconds",
         type=int,
