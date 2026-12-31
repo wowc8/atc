@@ -439,7 +439,10 @@ describe("shared signed updater controller", () => {
     await waitFor(() => expect(result.current[0].version).not.toBeNull());
     await act(() => result.current[0].checkForUpdates());
     await waitFor(() => expect(result.current[1].status).toBe("idle"));
-    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls.map(([name]) => name)).toEqual([
+      "updater_availability",
+      "updater_prepare",
+    ]);
   });
   it("fails closed on native failure", async () => {
     desktop();

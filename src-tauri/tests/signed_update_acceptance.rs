@@ -67,7 +67,7 @@ fn acceptance_record(
     if ![
         "ready",
         "prepared",
-        "production_guard_rejected",
+        "production_candidate_rejected",
         "confirmation_rejected",
         "stale_rejected",
         "install_error",
@@ -108,10 +108,10 @@ try {
     await new Promise(r=>setTimeout(r,100)); status=await invoke('acceptance_status');
   }
   if(!status.controller_ready) throw Error('fixture_controller_not_ready');
-  try { await invoke('updater_install_confirmed',{confirmed:true,candidateId:0}); throw Error('production guard accepted'); }
-  catch(e) { if(String(e)!=='signed_fixture_acceptance_required') throw e; await record('production_guard_rejected',String(e)); }
+  try { await invoke('updater_install_confirmed',{confirmed:true,candidateId:0}); throw Error('missing candidate accepted'); }
+  catch(e) { if(String(e)!=='verified_update_required') throw e; await record('production_candidate_rejected',String(e)); }
   const prepared=await invoke('updater_prepare'); await record('prepared',prepared);
-  if(prepared.install_enabled!==false) throw Error('production enablement changed');
+  if(prepared.install_enabled!==true) throw Error('production enablement unavailable');
   if(prepared.state!=='verified') throw Error('fixture_verified_candidate_required');
   try { await invoke('acceptance_install',{confirmed:false,candidateId:prepared.candidate_id}); throw Error('unconfirmed accepted'); }
   catch(e) { if(String(e)!=='maintenance_confirmation_required') throw e; await record('confirmation_rejected',String(e)); }

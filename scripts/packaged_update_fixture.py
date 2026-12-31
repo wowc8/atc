@@ -306,6 +306,14 @@ def validate_build(root: Path, head: str) -> dict[str, Any]:
             ]
         ):
             raise ValueError("retained build source/step identity mismatch")
+        kind = receipt.get("executable_kind", "acceptance")
+        if kind not in ("ordinary", "acceptance"):
+            raise ValueError("unknown executable kind")
+        for step in steps:
+            if step["name"] in ("baseline-shell", "candidate-shell"):
+                _, expected = shell_build_command(root / "source", ordinary=kind == "ordinary")
+                if step["argv"] != [str(value) for value in expected]:
+                    raise ValueError("selected executable build command mismatch")
         for label in ("baseline", "candidate"):
             app = root / label / "ATC.app"
             if not receipt["signed"]:
@@ -326,6 +334,22 @@ def validate_build(root: Path, head: str) -> dict[str, Any]:
     except (OSError, KeyError, TypeError, json.JSONDecodeError) as error:
         raise ValueError("retained reviewed-source build provenance unavailable") from error
     return dict(receipt)
+
+
+def shell_build_command(source: Path, *, ordinary: bool) -> tuple[str, list[str | Path]]:
+    """Select the real shipping entry point explicitly; never patch its source."""
+    target = "atc" if ordinary else TARGET
+    mode = ["build", "--bin", target] if ordinary else ["test", "--test", target, "--no-run"]
+    return target, [
+        "cargo",
+        *mode,
+        "--manifest-path",
+        source / "src-tauri/Cargo.toml",
+        "--locked",
+        "--message-format=json",
+        "--target-dir",
+        source / "src-tauri/target",
+    ]
 
 
 def build(a: argparse.Namespace) -> None:
@@ -410,32 +434,17 @@ def build(a: argparse.Namespace) -> None:
             "plugins": {"updater": {"endpoints": [a.manifest_url]}},
         }
         child = {**env, "TAURI_CONFIG": json.dumps(overlay)}
-        output = invoke(
-            f"{label}-shell",
-            [
-                "cargo",
-                "test",
-                "--manifest-path",
-                source / "src-tauri/Cargo.toml",
-                "--locked",
-                "--test",
-                TARGET,
-                "--no-run",
-                "--message-format=json",
-                "--target-dir",
-                source / "src-tauri/target",
-            ],
-            child=child,
-        )
+        target, argv = shell_build_command(source, ordinary=getattr(a, "ordinary_apps", False))
+        output = invoke(f"{label}-shell", argv, child=child)
         artifacts = [
             r["executable"]
             for line in output.splitlines()
             if (r := json.loads(line)).get("reason") == "compiler-artifact"
-            and r["target"]["name"] == TARGET
+            and r["target"]["name"] == target
             and r.get("executable")
         ]
         if len(artifacts) != 1:
-            raise ValueError("exact fresh acceptance executable required")
+            raise ValueError("exact fresh selected executable required")
         retained = a.output / f"origin/{label}-shell"
         shutil.copy2(artifacts[0], retained)
         app = a.output / label / "ATC.app"
@@ -491,6 +500,7 @@ def build(a: argparse.Namespace) -> None:
         a.output / "build-result.json",
         {
             "schema": 1,
+            "executable_kind": "ordinary" if getattr(a, "ordinary_apps", False) else "acceptance",
             "complete": False,
             "origin_complete": True,
             "source_head": a.reviewed_head,
@@ -867,6 +877,10 @@ def rollback_status(
 
 def run_fixture(a: argparse.Namespace) -> None:
     receipt = validate_build(a.build_root.resolve(strict=True), a.reviewed_head)
+    if receipt.get("executable_kind", "acceptance") != "acceptance":
+        raise ValueError(
+            "ordinary apps require manual production UI acceptance; no fixture injection"
+        )
     if not receipt["signed"] or receipt["manifest_url"] != a.manifest_url:
         raise ValueError("signed source-built apps for exact manifest required")
     for label in ("baseline", "candidate"):
@@ -1129,7 +1143,11 @@ def run_fixture(a: argparse.Namespace) -> None:
                 and not result["listener_remaining"]
                 and result["lease_released"]
             )
-            for stage in ("production_guard_rejected", "confirmation_rejected", "stale_rejected"):
+            for stage in (
+                "production_candidate_rejected",
+                "confirmation_rejected",
+                "stale_rejected",
+            ):
                 assert any(r["stage"] == stage for r in result["receipts"])
             result["complete"] = True
         finally:
@@ -1165,6 +1183,11 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     sub = p.add_subparsers(dest="action", required=True)
     b = sub.add_parser("build")
+    b.add_argument(
+        "--ordinary-apps",
+        action="store_true",
+        help="build normal main.rs apps for manual UI acceptance; run refuses these images",
+    )
     b.add_argument("--build-python", default=sys.executable)
     b.add_argument("--signing-identity", help="explicit authorized post-review signing only")
     b.add_argument("--baseline-version", default="0.1.1")

@@ -141,3 +141,38 @@ it("keeps the current unavailable production gate closed even with a verified ca
   ).toBeDisabled();
   expect(installCalls()).toHaveLength(0);
 });
+
+it("checks and downloads through the ordinary button without public release metadata", async () => {
+  setup();
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", {
+        name: "Prepare signed update (no install)",
+      }),
+    ).toBeEnabled(),
+  );
+  await userEvent.click(
+    screen.getByRole("button", { name: "Check for updates" }),
+  );
+  await waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Download and install" }),
+    ).toBeEnabled(),
+  );
+  expect(
+    invoke.mock.calls.filter(([name]) => name === "updater_prepare"),
+  ).toHaveLength(1);
+  expect(installCalls()).toHaveLength(0);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Download and install" }),
+  );
+  expect(installCalls()).toHaveLength(0);
+  await userEvent.click(
+    screen.getByRole("button", { name: "Install verified update" }),
+  );
+  await waitFor(() =>
+    expect(installCalls()).toEqual([
+      ["updater_install_confirmed", { confirmed: true, candidateId: 1 }],
+    ]),
+  );
+});

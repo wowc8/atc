@@ -56,6 +56,11 @@ fn retained_destination_activation_transfers_routes_completes_and_quits() {
             home.join(".atc/maintenance-intent.json"),
         )
         .unwrap();
+        // Never compete with an ordinary desktop runtime on the default port.
+        let port_probe = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = port_probe.local_addr().unwrap().port();
+        drop(port_probe);
+        adapter.bind_public_port(port).unwrap();
         let stderr = home.join("initial.stderr");
         let child = Command::new(&python)
             .process_group(0)

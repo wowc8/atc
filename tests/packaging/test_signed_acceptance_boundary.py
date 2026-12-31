@@ -351,9 +351,9 @@ const script = fs.readFileSync(0, 'utf8');
         if (++reads > 1 && statusFails) throw 'maintenance_transport_timeout';
         return {pending:false, controller_ready:true};
       }
-      if (command === 'updater_install_confirmed') throw 'signed_fixture_acceptance_required';
+      if (command === 'updater_install_confirmed') throw 'verified_update_required';
       if (command === 'updater_prepare') {
-        return {state:'verified',install_enabled:false,candidate_id:1};
+        return {state:'verified',install_enabled:true,candidate_id:1};
       }
       if (command === 'acceptance_install') {
         if (!args.confirmed) throw 'maintenance_confirmation_required';
@@ -443,7 +443,9 @@ const script = fs.readFileSync(0, 'utf8');
                 tar.addfile(info, io.BytesIO(data))
         return output.getvalue()
 
-    def simulated_build(self, root: Path, mutate_source: bool = False) -> argparse.Namespace:
+    def simulated_build(
+        self, root: Path, mutate_source: bool = False, ordinary: bool = False
+    ) -> argparse.Namespace:
         args = argparse.Namespace(
             reviewed_head="a" * 40,
             output=root / "build",
@@ -452,6 +454,7 @@ const script = fs.readFileSync(0, 'utf8');
             candidate_version="0.1.2",
             build_python=sys.executable,
             signing_identity=None,
+            ordinary_apps=ordinary,
         )
 
         def tool(argv: object, **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -477,7 +480,7 @@ const script = fs.readFileSync(0, 'utf8');
                 stdout = json.dumps(
                     {
                         "reason": "compiler-artifact",
-                        "target": {"name": fixture.TARGET},
+                        "target": {"name": "atc" if ordinary else fixture.TARGET},
                         "executable": str(binary),
                     }
                 )
@@ -491,6 +494,24 @@ const script = fs.readFileSync(0, 'utf8');
         self.assertFalse(any("codesign" in str(call) for call in execute.call_args_list))
         self.assertEqual(execute.call_count, 7)
         return args
+
+    def test_ordinary_build_uses_normal_binary_and_refuses_fixture_driver(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as d,
+            patch.object(fixture, "reviewed_source", return_value=self.source_archive()),
+        ):
+            args = self.simulated_build(Path(d), ordinary=True)
+            receipt = fixture.validate_build(args.output, args.reviewed_head)
+            self.assertEqual(receipt["executable_kind"], "ordinary")
+            steps = [s for s in receipt["steps"] if s["name"].endswith("-shell")]
+            for step in steps:
+                argv = step["argv"]
+                self.assertEqual(argv[:4], ["cargo", "build", "--bin", "atc"])
+                self.assertNotIn("--test", argv)
+                self.assertNotIn(fixture.TARGET, argv)
+            args.build_root = args.output
+            with self.assertRaisesRegex(ValueError, "manual production UI acceptance"):
+                fixture.run_fixture(args)
 
     def test_actual_controller_build_chain_and_retained_validation(self) -> None:
         # Only external tool execution is simulated. Real extraction, retention,

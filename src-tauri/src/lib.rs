@@ -344,8 +344,8 @@ fn release_channel(version: &str) -> &'static str {
 fn updater_availability(app: tauri::AppHandle) -> UpdaterAvailability {
     let version = app.package_info().version.to_string();
     UpdaterAvailability {
-        available: false,
-        reason: "Signed update preparation is available; installation awaits signed-fixture and installed-app lifecycle acceptance.",
+        available: signed_update::installation_available(),
+        reason: "Signed installation requires a verified candidate, explicit confirmation and native maintenance admission on macOS.",
         channel: release_channel(&version),
         version,
     }
@@ -456,7 +456,7 @@ fn desktop_builder(session: Option<shell_continuation::Session>) -> tauri::Build
                     app.handle().plugin(tauri_plugin_process::init())?;
                     app.handle().plugin(tauri_plugin_shell::init())?;
                     // Registration is safe without a key/feed. Check-only permission;
-                    // install IPC remains denied until lifecycle/signing acceptance.
+                    // custom install IPC retains explicit consent and native lifecycle admission.
                     app.handle()
                         .plugin(tauri_plugin_updater::Builder::new().build())?;
 

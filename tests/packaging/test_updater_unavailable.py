@@ -31,7 +31,7 @@ class UpdaterUnavailableTests(unittest.TestCase):
 
     def test_native_registration_has_check_permission_only(self):
         native = (ROOT / "src-tauri/src/lib.rs").read_text()
-        self.assertIn("available: false", native)
+        self.assertIn("available: signed_update::installation_available()", native)
         self.assertIn("tauri_plugin_updater::Builder::new().build()", native)
         permissions = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())[
             "permissions"
@@ -88,7 +88,7 @@ class UpdaterUnavailableTests(unittest.TestCase):
         # This protocol is NOT permission to install or restart from IPC.
         self.assertIn("signed_update::updater_install_confirmed", native)
         signed = (ROOT / "src-tauri/src/signed_update.rs").read_text()
-        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = false;", signed)
+        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = true;", signed)
         entry = signed.split("pub(crate) async fn updater_install_confirmed(", 1)[1]
         self.assertLess(entry.index("install_gate(confirmed)"), entry.index("slot.verified.take()"))
         self.assertLess(entry.index("install_gate(confirmed)"), entry.index("spawn_blocking"))

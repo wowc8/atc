@@ -7,7 +7,19 @@ React mounts (the browser origin for same-origin proxy clients). The address is
 not a connectivity assertion; Settings does not display an unconditional Connected
 indicator or select a separate backend endpoint.
 
-## Signed updater confirmation caller (installation still gated)
+## Ordinary signed updater button (draft acceptance pending)
+
+Decision [057](design_logs/057-updater-button.md) supersedes the historical false
+fixture guards described below. Accepted exact-source signed success and
+supervised rollback authorize the macOS fixture prerequisite. Availability,
+prepared permission and install admission share one native predicate. Settings
+Check starts signed download/verification alongside public discovery; only
+explicit candidate-bound confirmation calls the registered production install
+command. All native lifecycle/signature/custody/recovery refusals remain. Matching
+ordinary main.rs artifacts and parent-operated button acceptance are required;
+fixture receipts do not establish UI or release acceptance.
+
+### Earlier integration history (guard statements below are superseded by 057)
 
 The controller keeps prepare admission closed until both cancellation and its
 outstanding download IPC settle, in either order, including cancellation failure.

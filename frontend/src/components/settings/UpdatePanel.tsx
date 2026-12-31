@@ -19,7 +19,7 @@ export function UpdatePanel() {
       <p role="status">
         {updater.error ??
           (busy
-            ? "Checking GitHub releases…"
+            ? "Checking and verifying updates…"
             : updater.updateInfo
               ? `New version available: ${updater.updateInfo.version}`
               : updater.status === "idle"
@@ -28,7 +28,7 @@ export function UpdatePanel() {
       </p>
       <button
         className="btn"
-        disabled={busy || updater.signedInstalling}
+        disabled={busy || updater.signedBusy}
         onClick={() => void updater.checkForUpdates()}
       >
         {busy ? "Checking…" : "Check for updates"}

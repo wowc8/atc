@@ -254,6 +254,8 @@ function useUpdaterController(): UseUpdaterReturn {
     if (
       !desktop ||
       installing.current ||
+      cancelling.current ||
+      preparing.current !== null ||
       native.isFetching ||
       releases.isFetching
     )
@@ -262,7 +264,9 @@ function useUpdaterController(): UseUpdaterReturn {
       const result = await native.refetch();
       if (!result.data) return;
     }
-    await releases.refetch();
+    // Signed preparation is authoritative for Settings and works independently
+    // of public GitHub release discovery (including isolated test feeds).
+    await Promise.all([prepareSignedUpdate(), releases.refetch()]);
   };
   return {
     status: !desktop

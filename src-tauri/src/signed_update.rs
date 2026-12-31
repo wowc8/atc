@@ -7,9 +7,14 @@ use std::sync::Mutex;
 use tauri::Manager;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
-// Deliberately not a feature/env/webview switch. Replace only after the signed
-// disposable installed-app acceptance matrix in the handoff is independently accepted.
-const SIGNED_FIXTURE_ACCEPTED: bool = false;
+// Accepted exact-source 8721b519 success and supervised rollback, including
+// cold restarts and ordinary Quit. See docs/design_logs/057-updater-button.md.
+// This prerequisite is not ordinary shipping UI or final release acceptance.
+const SIGNED_FIXTURE_ACCEPTED: bool = true;
+
+pub(crate) fn installation_available() -> bool {
+    SIGNED_FIXTURE_ACCEPTED && cfg!(target_os = "macos")
+}
 
 #[derive(Default)]
 pub(crate) struct Candidates(pub Mutex<Slot>);
@@ -107,7 +112,7 @@ pub(crate) async fn updater_prepare(app: tauri::AppHandle) -> Result<Prepared, S
         } else {
             "up_to_date"
         },
-        install_enabled: SIGNED_FIXTURE_ACCEPTED && cfg!(target_os = "macos"),
+        install_enabled: installation_available(),
         candidate_id: epoch,
     })
 }
@@ -167,14 +172,6 @@ pub(crate) async fn updater_install_confirmed(
     candidate_id: u64,
 ) -> Result<(), String> {
     install_gate(confirmed).map_err(str::to_string)?;
-    if !confirmed {
-        return Err("maintenance_confirmation_required".into());
-    }
-    // Before journal, fence, drain or shutdown; unavailable acceptance cannot
-    // interrupt a live backend. No frontend-supplied flag can change this gate.
-    if !SIGNED_FIXTURE_ACCEPTED || !cfg!(target_os = "macos") {
-        return Err("signed_fixture_acceptance_required".into());
-    }
     commit_prepared(app, candidate_id).await
 }
 
@@ -390,7 +387,7 @@ fn install_gate(confirmed: bool) -> Result<(), &'static str> {
     if !confirmed {
         return Err("maintenance_confirmation_required");
     }
-    if !SIGNED_FIXTURE_ACCEPTED || !cfg!(target_os = "macos") {
+    if !installation_available() {
         return Err("signed_fixture_acceptance_required");
     }
     Ok(())
@@ -688,20 +685,14 @@ mod tests {
         let journal = home.join("maintenance-intent.json");
         std::fs::write(&resource, b"original bundle").unwrap();
         std::fs::write(&database, b"original database").unwrap();
-        for (confirmed, expected) in [
-            (false, "maintenance_confirmation_required"),
-            (true, "signed_fixture_acceptance_required"),
-        ] {
-            let result = install_gate(confirmed).map(|_| {
-                std::fs::write(&journal, b"intent").unwrap();
-                std::fs::write(&resource, b"mutated").unwrap();
-                std::fs::write(&database, b"mutated").unwrap();
-            });
-            assert_eq!(result, Err(expected));
-            assert!(!journal.exists());
-            assert_eq!(std::fs::read(&resource).unwrap(), b"original bundle");
-            assert_eq!(std::fs::read(&database).unwrap(), b"original database");
-        }
+        assert_eq!(installation_available(), cfg!(target_os = "macos"));
+        assert_eq!(install_gate(false), Err("maintenance_confirmation_required"));
+        assert_eq!(install_gate(true), if installation_available() { Ok(()) } else {
+            Err("signed_fixture_acceptance_required")
+        });
+        assert!(!journal.exists());
+        assert_eq!(std::fs::read(&resource).unwrap(), b"original bundle");
+        assert_eq!(std::fs::read(&database).unwrap(), b"original database");
         std::fs::remove_dir_all(home).unwrap();
     }
     #[test]

@@ -1,6 +1,23 @@
-# Signed in-app updater: candidate artifacts wired, installation guarded
+# Signed in-app updater: ordinary button enabled on draft macOS branch
 
 ## Current delivery state
+
+Decision [057](design_logs/057-updater-button.md) supersedes historical false-gate
+statements below. Exact-source 8721b519 signed success and supervised rollback,
+including operator-attested ordinary Quits/cold restart, are accepted prerequisites.
+The draft now uses one native availability predicate for macOS prepare/install.
+Settings Check downloads/verifies through native IPC; explicit candidate-bound
+consent invokes the normal registered install transaction. There is no runtime
+fixture bypass. All verification, custody, active-work and recovery refusals stay.
+
+`packaged_update_fixture.py build --ordinary-apps` produces exact-source normal
+main.rs apps for parent-operated test-only acceptance. The fixture run command
+refuses these images. New source needs new reviewed artifacts; prior fixture
+results do not prove ordinary UI acceptance. Populated normal restore, baseline
+visuals, independent review, final CI and final notarized downloaded release/feed
+acceptance remain pending. No usable production update or release is claimed.
+
+### Historical integration contract (enablement statements superseded by 057)
 
 A bounded draft now provides native-owned signed preparation/discard and a
 build-checked final `Update::install` lifecycle seam. Installation remains gated
