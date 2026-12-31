@@ -711,7 +711,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if policy is not None and settings is not None:
             raise ValueError("restore_local_policy_override_refused")
         if settings is None:
-            settings = load_settings(lease.home, local_policy=policy)
+            settings = (
+                load_settings(lease.home)
+                if policy is None
+                else load_settings(lease.home, local_policy=policy)
+            )
         db_path = Path(settings.database.path)
         db_path = (lease.home / db_path).resolve()
         # A canonical DB directory has exactly one home lease. Containment alone
