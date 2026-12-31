@@ -782,7 +782,10 @@ mod close_routing_tests {
             label,
             || prevented.set(true),
             || {
-                assert!(prevented.get(), "prevent destruction before requesting exit");
+                assert!(
+                    prevented.get(),
+                    "prevent destruction before requesting exit"
+                );
                 attempt.set(begin_ordinary_quit(state));
             },
         );
@@ -817,7 +820,10 @@ mod close_routing_tests {
         for _ in 0..3 {
             assert_eq!(close(&state, "main"), (true, None));
         }
-        assert_eq!(apply_quit_decision(&state, "retry"), Err("quit_in_progress"));
+        assert_eq!(
+            apply_quit_decision(&state, "retry"),
+            Err("quit_in_progress")
+        );
         // A refused worker publishes error and releases busy, as run_desktop does.
         *state.quit_error.lock().unwrap() = Some("ordinary_quit_resources_pending_retry".into());
         state.quit_busy.store(false, Ordering::SeqCst);
