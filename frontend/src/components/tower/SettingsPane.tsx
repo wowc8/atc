@@ -1,4 +1,5 @@
 import { useAppContext } from "../../context/AppContext";
+import { backendOrigin } from "../../utils/backendEndpoint";
 import { BackupPanel } from "../settings/BackupPanel";
 import { UpdatePanel } from "../settings/UpdatePanel";
 import "./SettingsPane.css";
@@ -30,13 +31,9 @@ export default function SettingsPane({ onClose }: Props) {
             <input
               id="backend-url"
               type="text"
-              value="http://127.0.0.1:8420"
+              value={backendOrigin() || window.location.origin}
               readOnly
             />
-          </div>
-          <div className="settings-pane__status">
-            <span className="settings-pane__dot settings-pane__dot--connected" />
-            Connected
           </div>
         </section>
         <UpdatePanel />

@@ -31,7 +31,7 @@ class UpdaterUnavailableTests(unittest.TestCase):
 
     def test_native_registration_has_check_permission_only(self):
         native = (ROOT / "src-tauri/src/lib.rs").read_text()
-        self.assertIn("available: false", native)
+        self.assertIn("available: signed_update::installation_available()", native)
         self.assertIn("tauri_plugin_updater::Builder::new().build()", native)
         permissions = json.loads((ROOT / "src-tauri/capabilities/default.json").read_text())[
             "permissions"
@@ -88,7 +88,7 @@ class UpdaterUnavailableTests(unittest.TestCase):
         # This protocol is NOT permission to install or restart from IPC.
         self.assertIn("signed_update::updater_install_confirmed", native)
         signed = (ROOT / "src-tauri/src/signed_update.rs").read_text()
-        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = false;", signed)
+        self.assertIn("const SIGNED_FIXTURE_ACCEPTED: bool = true;", signed)
         entry = signed.split("pub(crate) async fn updater_install_confirmed(", 1)[1]
         self.assertLess(entry.index("install_gate(confirmed)"), entry.index("slot.verified.take()"))
         self.assertLess(entry.index("install_gate(confirmed)"), entry.index("spawn_blocking"))
@@ -97,9 +97,14 @@ class UpdaterUnavailableTests(unittest.TestCase):
         self.assertIn("cargo test --manifest-path src-tauri/Cargo.toml --locked --lib", workflow)
         self.assertNotIn("download_and_install", native)
 
-    def test_frontend_cannot_install_or_restart(self):
+    def test_frontend_requires_native_candidate_and_never_restarts(self):
         hook = (ROOT / "frontend/src/hooks/useUpdater.ts").read_text()
-        self.assertIn("canInstall: false", hook)
+        self.assertIn("native.data?.available === true", hook)
+        self.assertIn("result.install_enabled === true", hook)
+        self.assertIn("candidateRef.current !== candidate", hook)
+        self.assertIn('invoke("updater_install_confirmed", {', hook)
+        self.assertIn("confirmed: true", hook)
+        self.assertIn("candidateId: candidate.candidate_id", hook)
         for forbidden in (
             "@tauri-apps/plugin-updater",
             "@tauri-apps/plugin-process",

@@ -1,7 +1,21 @@
 //! Private owned-channel identity and fence/status; mutation stages remain refused.
 //! No capability delivery, maintenance HTTP, webview command or install authority.
+#[path = "destination_activation.rs"]
+mod destination_activation;
+#[cfg(test)]
+#[path = "destination_activation_tests.rs"]
+mod destination_activation_tests;
+#[path = "restored_candidate.rs"]
+mod restored_candidate;
+#[path = "restored_generation.rs"]
+mod restored_generation;
+#[path = "restored_transaction.rs"]
+mod restored_transaction;
+
 use crate::maintenance::{Backend, Generation, Purpose, Readiness, Work};
 use serde::Deserialize;
+#[path = "backend_endpoint.rs"]
+pub mod backend_endpoint;
 use std::{
     io::{Read, Write},
     net::{Ipv4Addr, SocketAddr, SocketAddrV4, TcpStream},
@@ -16,6 +30,8 @@ pub type RuntimeLedger = std::sync::Arc<
         >,
     >,
 >;
+#[path = "installed_shell_stage.rs"]
+mod installed_shell_stage;
 #[path = "normal_replacement.rs"]
 mod normal_replacement;
 #[cfg(test)]
@@ -24,17 +40,31 @@ mod normal_replacement_tests;
 #[cfg(test)]
 #[path = "repeat_update_tests.rs"]
 mod repeat_update_tests;
+#[path = "shell_runtime.rs"]
+mod shell_runtime;
 pub struct NativeAdapter {
     runtime_ledger: Option<RuntimeLedger>,
     normal_command: Option<(std::path::PathBuf, Vec<String>)>,
     replacement: Option<normal_replacement::Replacement>,
+    installed_shell: Option<(Generation, crate::owned_child::OwnedChild)>,
+    shell_channel: Option<installed_shell_stage::ShellChannel>,
+    // Retain unresolved generation groups across IPC errors; never report later
+    // lifecycle success while cleanup remains unverified.
+    generation_worker: Option<crate::owned_child::OwnedChild>,
+    restored_destination: Option<Box<NativeAdapter>>,
+    // Only the exact retained source owner grants private construction authority.
+    restored_source: Option<(std::path::PathBuf, i32, String, String)>,
     purpose: Option<Purpose>,
     managed_child: Option<std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>>,
     current: Generation,
     owned: Option<crate::owned_transport::OwnedTransport>,
     port: u16,
+    explicit_public_port: Option<u16>,
     identity: Option<(String, String)>,
     fenced: bool,
+    ordinary_quit_pending: bool,
+    ordinary_quit_completed: bool,
+    destination_may_be_admitted: bool,
     database: Option<std::path::PathBuf>,
     checkpoint_record: Option<Vec<u8>>,
     stopped_candidate: bool,
@@ -53,6 +83,25 @@ struct Identity {
     instance_id: String,
     generation: String,
 }
+impl Identity {
+    fn validate(&self) -> Result<(), &'static str> {
+        // UUID strings are backend identities, not native integer generations.
+        let valid = |s: &str| {
+            s.len() == 36
+                && s.bytes().enumerate().all(|(i, b)| {
+                    if matches!(i, 8 | 13 | 18 | 23) {
+                        b == b'-'
+                    } else {
+                        b.is_ascii_hexdigit()
+                    }
+                })
+        };
+        if !valid(&self.instance_id) || !valid(&self.generation) {
+            return Err("maintenance_identity_invalid");
+        }
+        Ok(())
+    }
+}
 #[derive(Deserialize)]
 struct Status {
     protocol_version: u32,
@@ -66,6 +115,18 @@ struct Status {
 }
 
 impl NativeAdapter {
+    pub fn bind_public_port(&mut self, port: u16) -> Result<(), &'static str> {
+        if port == 0
+            || self.explicit_public_port.is_some()
+            || self.managed_child.is_some()
+            || self.identity.is_some()
+        {
+            return Err("public_port_binding_invalid");
+        }
+        self.port = port;
+        self.explicit_public_port = Some(port);
+        Ok(())
+    }
     pub fn bind_managed_child(
         &mut self,
         child: std::sync::Arc<std::sync::Mutex<crate::owned_child::OwnedChild>>,
@@ -83,13 +144,22 @@ impl NativeAdapter {
             runtime_ledger: None,
             normal_command: None,
             replacement: None,
+            installed_shell: None,
+            shell_channel: None,
+            generation_worker: None,
+            restored_destination: None,
+            restored_source: None,
             purpose: None,
             managed_child: None,
             current,
             owned: None,
             port: 8420,
+            explicit_public_port: None,
             identity: None,
             fenced: false,
+            ordinary_quit_pending: false,
+            ordinary_quit_completed: false,
+            destination_may_be_admitted: false,
             database: None,
             checkpoint_record: None,
             stopped_candidate: false,
@@ -126,6 +196,14 @@ impl NativeAdapter {
     ) -> Result<Self, &'static str> {
         let mut adapter = Self::provision_journaled(current, path)?;
         adapter.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        let home = adapter
+            .journal
+            .as_ref()
+            .unwrap()
+            .parent()
+            .and_then(|p| p.parent())
+            .ok_or("maintenance_home_invalid")?;
+        adapter.owned.as_mut().unwrap().pin_root(home)?;
         Ok(adapter)
     }
 
@@ -158,14 +236,45 @@ impl NativeAdapter {
         Ok(())
     }
 
+    /// The updater's native-pinned target must be exactly the rollback payload.
+    /// Resolve before intent/fence/shutdown; never checkpoint only a sidecar while
+    /// the installer replaces its enclosing shell and resources.
+    pub(crate) fn validate_signed_install_root(
+        &self,
+        root: &std::path::Path,
+    ) -> Result<(), &'static str> {
+        let (payload, _) = self
+            .checkpoint_sources
+            .as_ref()
+            .ok_or("maintenance_checkpoint_sources_missing")?;
+        if root.extension().is_none_or(|extension| extension != "app")
+            || root
+                .canonicalize()
+                .map_err(|_| "signed_install_root_invalid")?
+                != *payload
+            || payload
+                .canonicalize()
+                .map_err(|_| "signed_install_root_invalid")?
+                != *payload
+        {
+            return Err("signed_install_checkpoint_mismatch");
+        }
+        Ok(())
+    }
+
     /// Read-only private-channel probe. Never accepts public HTTP as ownership.
     pub fn preflight(&mut self) -> Result<serde_json::Value, &'static str> {
         let body = self.owned_request("identity")?;
         let identity: Identity =
             serde_json::from_slice(&body).map_err(|_| "maintenance_identity_invalid")?;
-        Ok(serde_json::json!({"instance_id":identity.instance_id,
+        identity.validate()?;
+        let result = serde_json::json!({"instance_id":identity.instance_id,
             "generation":identity.generation,"mutation_enabled":false,
-            "remaining_gate":"complete_bundle_and_checkpoint"}))
+            "remaining_gate":"complete_bundle_and_checkpoint"});
+        // Cold ordinary Quit needs the same owned-peer binding as maintenance,
+        // without fencing admission or starting a maintenance transaction.
+        self.identity = Some((identity.instance_id, identity.generation));
+        Ok(result)
     }
 
     #[cfg(unix)]
@@ -198,10 +307,76 @@ impl NativeAdapter {
         )
     }
 
-    /// Normal Quit uses the same owned-channel drain, awaited lifespan and lease
-    /// handoff as maintenance. It never substitutes a forced signal for success.
-    /// Retained-runtime inventory remains conservatively refused by the backend.
+    /// Ordinary resource closure never supplies maintenance transfer authority.
     pub fn graceful_quit(&mut self) -> Result<(), &'static str> {
+        self.quit_leaving_work(false)
+    }
+
+    pub fn quit_leaving_work(&mut self, confirmed: bool) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
+        crate::maintenance_journal::ensure_clear(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+        )?;
+        if !self.ordinary_quit_pending {
+            if self.identity.is_none() {
+                self.preflight()?;
+            }
+            let body = self.owned_request(if confirmed {
+                "ordinary_quit_leave_work_running"
+            } else {
+                "ordinary_quit"
+            })?;
+            let reply: serde_json::Value =
+                serde_json::from_slice(&body).map_err(|_| "ordinary_quit_response_invalid")?;
+            let (instance, generation) = self
+                .identity
+                .as_ref()
+                .ok_or("maintenance_identity_missing")?;
+            if reply["protocol_version"] != 1
+                || reply["instance_id"] != *instance
+                || reply["generation"] != *generation
+            {
+                return Err("ordinary_quit_response_invalid");
+            }
+            match reply["ordinary_quit"].as_str() {
+                Some("shutdown_requested") => {}
+                Some("choice_required") => return Err("quit_active_work_choice_required"),
+                Some("busy") => return Err("quit_app_work_busy_retry"),
+                Some("maintenance_recovery_required") => {
+                    return Err("maintenance_recovery_required")
+                }
+                _ => return Err("ordinary_quit_refused"),
+            }
+            self.fenced = true;
+            self.ordinary_quit_pending = true;
+        }
+        if !self.ordinary_quit_completed {
+            self.owned
+                .as_mut()
+                .ok_or("maintenance_owned_transport_unavailable")?
+                .await_ordinary_quit()?;
+            self.ordinary_quit_completed = true;
+        }
+        let status = self
+            .managed_child
+            .as_ref()
+            .ok_or("managed_child_missing")?
+            .lock()
+            .map_err(|_| "managed_child_poisoned")?
+            .wait_natural(Duration::from_secs(2))?;
+        if !status.success() {
+            return Err("managed_child_unclean_exit");
+        }
+        Ok(())
+    }
+
+    /// Internal maintenance cleanup retains its original strict path and intent.
+    /// It never substitutes a forced signal for success. Retained-runtime
+    /// inventory remains conservatively refused by the backend.
+    fn maintenance_quit(&mut self) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         let journal = self
             .journal
             .clone()
@@ -225,8 +400,8 @@ impl NativeAdapter {
     }
 
     pub fn runtime_observation_expected(&self) -> bool {
-        // Fenced shutdown has a separate exact-child waiter and durable intent.
-        !self.fenced
+        // Fenced shutdown has a separate exact-child waiter; only maintenance has an intent.
+        !self.fenced || self.destination_may_be_admitted
     }
 
     pub fn report_runtime_death(&self) -> Result<(), &'static str> {
@@ -247,6 +422,7 @@ impl NativeAdapter {
     }
 
     fn owned_request(&mut self, operation: &str) -> Result<Vec<u8>, &'static str> {
+        self.ensure_generation_cleanup()?;
         let request = serde_json::json!({"protocol_version": 1, "owner": self.current.0,
             "operation": operation, "identity": self.identity});
         self.owned
@@ -256,6 +432,7 @@ impl NativeAdapter {
     }
 
     fn check(&self, generation: Generation) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         if generation != self.current {
             return Err("maintenance_generation_mismatch");
         }
@@ -395,20 +572,7 @@ impl Backend for NativeAdapter {
                 self.request("GET", "/api/readiness", false)?
             })
             .map_err(|_| "maintenance_identity_invalid")?;
-            // UUID strings are backend identities, NOT the native integer generation.
-            let valid = |s: &str| {
-                s.len() == 36
-                    && s.bytes().enumerate().all(|(i, b)| {
-                        if matches!(i, 8 | 13 | 18 | 23) {
-                            b == b'-'
-                        } else {
-                            b.is_ascii_hexdigit()
-                        }
-                    })
-            };
-            if !valid(&identity.instance_id) || !valid(&identity.generation) {
-                return Err("maintenance_identity_invalid");
-            }
+            identity.validate()?;
             self.identity = Some((identity.instance_id, identity.generation));
         }
         let body = if self.owned.is_some() {
@@ -418,6 +582,7 @@ impl Backend for NativeAdapter {
         };
         self.status(&body)?; // Accept only conservative generation-bound status.
         self.fenced = true;
+        self.destination_may_be_admitted = false;
         Ok(())
     }
     fn drain(&mut self, current: Generation) -> Result<Work, &'static str> {
@@ -503,6 +668,7 @@ impl Backend for NativeAdapter {
         self.acquire_home_lease()
     }
     fn acquire_home_lease(&mut self) -> Result<(), &'static str> {
+        self.ensure_generation_cleanup()?;
         self.owned
             .as_ref()
             .ok_or("native_home_lease_unavailable")?
@@ -624,13 +790,61 @@ impl Backend for NativeAdapter {
     }
     fn stop_candidate(&mut self, generation: Generation) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
+        self.stop_installed_shell(generation)?;
+        let source_restart = self.restored_destination.is_some() && self.rolled_back;
+        if source_restart && self.current.0.checked_add(2) != Some(generation.0) {
+            return Err("candidate_generation_mismatch");
+        }
+        if source_restart && self.replacement.is_none() {
+            return Err("restore_source_restart_custody_missing");
+        }
+        if let Some(destination) = self
+            .restored_destination
+            .as_mut()
+            .filter(|_| !source_restart)
+        {
+            // The destination owns a separate lease and the normal replacement.
+            // Keep both authorities until exact child AND whole-group exit prove
+            // cleanup. A stale generation must never signal the candidate.
+            if self.current.0.checked_add(1) != Some(generation.0) {
+                return Err("candidate_generation_mismatch");
+            }
+            destination.stop_candidate(generation)?;
+            self.ready = None;
+            self.stopped_candidate = true;
+            return Ok(());
+        }
         if let Some(replacement) = self.replacement.as_mut() {
             replacement.adapter.check(generation)?;
-            replacement
-                .child
-                .lock()
-                .map_err(|_| "managed_child_poisoned")?
-                .terminate(Duration::from_secs(2))?;
+            if self.ready == Some(generation)
+                && !replacement
+                    .child
+                    .lock()
+                    .map_err(|_| "managed_child_poisoned")?
+                    .exited_without_reaping()?
+            {
+                // A ready normal server has opened the DB. Forced termination
+                // can leave WAL/SHM and cannot authorize checkpoint restoration.
+                // Reuse its canonical private fence/idle/shutdown/lease return
+                // before waiting for exact child and whole-group exit. Failure
+                // retains custody and blocks rollback; never fall back to kill.
+                if self.restored_source.is_some() {
+                    // A staged cross-home destination has no maintenance intent:
+                    // the restore transaction belongs to the source home. Use
+                    // canonical Quit to reserve its own shutdown intent rather
+                    // than asking shutdown to accept an unjournaled transition.
+                    replacement.adapter.maintenance_quit()?;
+                } else {
+                    replacement.adapter.fence(generation)?;
+                    replacement.adapter.stop_owned(generation)?;
+                }
+            } else {
+                replacement
+                    .child
+                    .lock()
+                    .map_err(|_| "managed_child_poisoned")?
+                    .terminate(Duration::from_secs(2))?;
+            }
             replacement
                 .group
                 .as_ref()
@@ -668,7 +882,14 @@ impl Backend for NativeAdapter {
     }
     fn rollback(&mut self) -> Result<(), &'static str> {
         self.acquire_home_lease()?;
-        if !self.stopped_candidate || self.candidate.is_some() {
+        if !self.stopped_candidate
+            || self.installed_shell.is_some()
+            || self.candidate.is_some()
+            || self.replacement.is_some()
+            || self.restored_destination.is_some()
+        {
+            // Cross-home abort preserves the untouched source; never run the
+            // same-home destructive rollback against a restored transaction.
             return Err("rollback_candidate_not_stopped");
         }
         let parent = self
@@ -724,6 +945,9 @@ impl Backend for NativeAdapter {
         transaction_files::phase(parent, "rollback_restored")
     }
     fn finish(&mut self, generation: Generation, purpose: Purpose) -> Result<(), &'static str> {
+        if self.shell_channel.is_some() {
+            return self.commit_installed_shell(generation);
+        }
         if purpose == Purpose::SignedUpdate && self.normal_command.is_some() {
             return self.finish_normal(generation);
         }

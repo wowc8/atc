@@ -185,6 +185,38 @@ async def plan_archive(body: PlanRequest) -> dict[str, Any]:
     return await _run(_plan, body)
 
 
+class ActivationPlanRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+    operation_id: str = Field(pattern=OPERATION)
+
+
+class ActivationPrepareRequest(ActivationPlanRequest):
+    confirmed: Literal[True]
+    document: dict[str, Any]
+
+
+def _activation_plan(body: ActivationPlanRequest) -> dict[str, Any]:
+    from atc.backup.activation import activation_plan
+
+    return activation_plan(_destination(body.operation_id))
+
+
+def _activation_prepare(body: ActivationPrepareRequest) -> dict[str, Any]:
+    from atc.backup.activation import prepare_activation
+
+    return prepare_activation(_destination(body.operation_id), body.document)
+
+
+@router.post("/activation/plan")
+async def plan_activation(body: ActivationPlanRequest) -> dict[str, Any]:
+    return await _run(_activation_plan, body)
+
+
+@router.post("/activation/prepare")
+async def reserve_activation(body: ActivationPrepareRequest) -> dict[str, Any]:
+    return await _run(_activation_prepare, body)
+
+
 @router.post("/stage")
 async def stage_archive(body: StageRequest) -> dict[str, Any]:
     return await _run(_stage, body)

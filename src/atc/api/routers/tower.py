@@ -110,7 +110,11 @@ async def tower_status(request: Request) -> TowerStatusResponse:
 
     return TowerStatusResponse(
         auto_start_allowed=(
-            request.app.state.settings.tower.enabled and request.app.state.settings.tower.auto_start
+            request.app.state.settings.tower.enabled
+            and request.app.state.settings.tower.auto_start
+            # Durable recovery/replacement pause overrides automatic startup only.
+            # Explicit POST /start remains a user action, not automatic resume.
+            and not getattr(request.app.state, "agents_paused", False)
         ),
         status="running",
         active_projects=active_projects,
@@ -145,6 +149,9 @@ async def start_tower(body: StartRequest, request: Request) -> dict:
 
     try:
         session_id = await tower.start_session(body.project_id)
+        services = getattr(request.app.state, "background_services", None)
+        if services is not None:
+            await services.authorized_work()
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 

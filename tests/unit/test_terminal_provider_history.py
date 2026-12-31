@@ -13,7 +13,7 @@ async def test_codex_roles_preserve_scrollback(role) -> None:
         patch("atc.providers.codex.runtime.ensure_tmux_session", new_callable=AsyncMock),
         patch("atc.providers.codex.runtime.spawn_window_pane", new_callable=AsyncMock) as spawn,
     ):
-        spawn.return_value = "%10"
+        spawn.return_value = "/synthetic/tmux|123|456|$1|456|%10|789|0"
         await CodexRuntime().start_role(
             StartRoleRequest(
                 session_id="history-test",

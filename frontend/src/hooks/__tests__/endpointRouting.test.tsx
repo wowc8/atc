@@ -1,0 +1,27 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { renderHook, cleanup } from "@testing-library/react";
+import { initializeBackendEndpoint, backendOrigin } from "../../utils/backendEndpoint";
+import { useWebSocket } from "../useWebSocket";
+const invoke = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__; });
+it("keeps clients closed while IPC is pending and routes the real WS hook after selection", async () => {
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  let resolve!: (port: number) => void;
+  invoke.mockImplementation(() => new Promise<number>((done) => { resolve = done; }));
+  const pending = initializeBackendEndpoint();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalled());
+  expect(() => backendOrigin()).toThrow();
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const { api } = await import("../../utils/api");
+  await expect(api.get("/health")).rejects.toThrow();
+  await expect(api.postBlob("/backup")).rejects.toThrow();
+  expect(fetcher).not.toHaveBeenCalled();
+  resolve(18427);
+  await pending;
+  const ws = vi.fn(function () { return { close: vi.fn(), send: vi.fn(), readyState: 0 }; });
+  vi.stubGlobal("WebSocket", ws);
+  renderHook(() => useWebSocket({}));
+  expect(ws).toHaveBeenCalledWith("ws://127.0.0.1:18427/ws");
+});

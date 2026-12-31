@@ -1,0 +1,10 @@
+unformatted: File would be reformatted
+  --> tests/packaging/test_signed_acceptance_boundary.py:39:13
+   |
+38 |             'tell application "System Events" to tell '
+   -             '(first application process whose unix id is 33372) '
+39 +             "(first application process whose unix id is 33372) "
+40 |             'to click menu item "Quit ATC" of menu 1 of menu bar item "ATC" of menu bar 1',
+   |
+
+1 file would be reformatted, 1 file already formatted

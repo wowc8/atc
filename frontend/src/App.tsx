@@ -13,6 +13,7 @@ import TowerBar from "./components/tower/TowerBar";
 import TowerPanel from "./components/tower/TowerPanel";
 import { TerminalWorkspaceProvider } from "./components/terminal/TerminalWorkspace";
 import UpdateBanner from "./components/common/UpdateBanner";
+import { RecoveryTransactionStatus } from "./components/settings/RecoveryTransactionStatus";
 import { UpdaterProvider, useUpdater } from "./hooks/useUpdater";
 import {
   clampTowerWidth,
@@ -26,14 +27,14 @@ import ProjectView from "./pages/ProjectView";
 import UsagePage from "./pages/UsagePage";
 import ContextPage from "./pages/ContextPage";
 import "./App.css";
+import { OrdinaryQuit } from "./components/common/OrdinaryQuit";
 
-const isTauri =
-  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+import { isTauri } from "@tauri-apps/api/core";
 
-function StartupGate({ children }: { children: React.ReactNode }) {
-  const { backendReady, backendError } = useAppContext();
+export function StartupGate({ children }: { children: React.ReactNode }) {
+  const { backendReady, backendError, recheckBackend } = useAppContext();
 
-  if (!isTauri || backendReady) {
+  if (!isTauri() || backendReady) {
     return <>{children}</>;
   }
 
@@ -52,6 +53,8 @@ function StartupGate({ children }: { children: React.ReactNode }) {
       >
         <span style={{ fontSize: 16 }}>Failed to connect to ATC backend</span>
         <span style={{ fontSize: 13, color: "#9ca3af" }}>{backendError}</span>
+        <RecoveryTransactionStatus />
+        <button onClick={recheckBackend}>Recheck backend connection</button>
       </div>
     );
   }
@@ -131,12 +134,16 @@ function Layout() {
         (updater.status === "available" || updater.status === "downloading") &&
         updater.updateInfo && (
           <UpdateBanner
+            key={updater.signedCandidateId ?? "unprepared"}
             updateInfo={updater.updateInfo}
             status={updater.status}
             progress={updater.progress}
             onInstall={updater.downloadAndInstall}
             onDismiss={updater.dismissUpdate}
-            canInstall={updater.canInstall}
+            canInstall={
+              updater.canInstall &&
+              updater.signedVersion === updater.updateInfo.version
+            }
             installBlocker={updater.installBlocker}
           />
         )}
@@ -172,6 +179,7 @@ export default function App() {
   return (
     <AppProvider>
       <UpdaterProvider>
+        <OrdinaryQuit />
         <StartupGate>
           <BrowserRouter>
             <Routes>

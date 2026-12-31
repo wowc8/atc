@@ -1,0 +1,30 @@
+warning: function `replace` is never used
+  --> src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.21s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/atc_lib-3b1b3957d9d7fec4)
+
+running 2 tests
+test native_adapter::normal_replacement_tests::public_port_spawn_binding_is_explicit_not_readiness_default ... ok
+
+thread 'native_adapter::normal_replacement_tests::selected_normal_runtime_transfers_ledger_and_quits' (3702559) panicked at src/normal_replacement_tests.rs:438:13:
+assertion failed: failure.rolled_back
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+initial managed child stderr (retained at /private/tmp/atc-sol-continuation-1148/tmp/atc-normal-replacement-76687-false/initial-child.stderr.log):
+
+test native_adapter::normal_replacement_tests::selected_normal_runtime_transfers_ledger_and_quits ... FAILED
+
+failures:
+
+failures:
+    native_adapter::normal_replacement_tests::selected_normal_runtime_transfers_ledger_and_quits
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 129 filtered out; finished in 11.46s
+
+error: test failed, to rerun pass `--lib`

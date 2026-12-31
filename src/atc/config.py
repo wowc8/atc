@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
@@ -139,11 +140,17 @@ def _load_yaml(path: Path) -> dict[str, Any]:
     return {}
 
 
-def load_settings(config_dir: Path | None = None) -> Settings:
-    """Load settings from config.yaml with config.local.yaml overrides."""
+def load_settings(
+    config_dir: Path | None = None, *, local_policy: dict[str, Any] | None = None
+) -> Settings:
+    """Load ordinary YAML or an already validated restored local policy.
+
+    A bound policy replaces YAML inputs entirely, including an empty policy.
+    Desktop endpoint overrides apply equally to both paths.
+    """
     base_dir = config_dir or Path.cwd()
-    base = _load_yaml(base_dir / "config.yaml")
-    local = _load_yaml(base_dir / "config.local.yaml")
+    base = _load_yaml(base_dir / "config.yaml") if local_policy is None else local_policy
+    local = _load_yaml(base_dir / "config.local.yaml") if local_policy is None else {}
 
     # Merge local overrides into base (shallow per top-level key)
     for key, value in local.items():
@@ -158,4 +165,10 @@ def load_settings(config_dir: Path | None = None) -> Settings:
     # Removed UI-only controls had no runtime consumers. Ignore old local keys
     # without changing native provider subagents, helper audit, or token tracking.
     base.pop("provider_helpers", None)
+    # Desktop freezes this public loopback endpoint for every owned generation.
+    port = os.environ.get("ATC_SERVER_PORT")
+    if port is not None:
+        if not port or not port.isascii() or not port.isdecimal() or not 1 <= int(port) <= 65535:
+            raise ValueError("invalid_ATC_SERVER_PORT")
+        base.setdefault("server", {}).update(host="127.0.0.1", port=int(port))
     return Settings(**base)

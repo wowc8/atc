@@ -17,15 +17,15 @@ it("explains disabled installation concisely and handles browser checking", asyn
   expect(
     screen.getByRole("button", { name: "Download and install" }),
   ).toBeDisabled();
-  expect(
-    screen.getByText(/signed-fixture acceptance/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/signed-fixture acceptance/)).toBeInTheDocument();
   await userEvent.click(
     screen.getByRole("button", { name: "Check for updates" }),
   );
   expect(screen.getByRole("status")).toHaveTextContent("desktop app");
   expect(
-    screen.getByText("ATC will not install updates or restart automatically."),
+    screen.getByText(
+      "Installation requires your confirmation and relaunches ATC. Agents remain paused.",
+    ),
   ).toBeInTheDocument();
 });
 it("requires explicit install/restart confirmation and supports cancelling", async () => {
@@ -41,7 +41,7 @@ it("requires explicit install/restart confirmation and supports cancelling", asy
     screen.getByRole("button", { name: "Download and install" }),
   );
   await userEvent.click(
-    screen.getByRole("button", { name: "Install and restart" }),
+    screen.getByRole("button", { name: "Install verified update" }),
   );
   expect(install).toHaveBeenCalledTimes(1);
 });

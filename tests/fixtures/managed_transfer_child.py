@@ -1,4 +1,5 @@
 """Disposable real managed server for native-controller acceptance."""
+
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,6 +20,8 @@ async def resources(app):
     async with aiosqlite.connect(home / ("atc.db" if mode == "transaction" else "state.db")) as db:
         if mode != "transaction":
             await db.execute("CREATE TABLE sessions(status,id,provider,host,tmux_pane)")
+            # Strict shutdown needs both retained-runtime inventories, even empty.
+            await db.execute("CREATE TABLE provider_helper_runs(status)")
         if mode != "transaction":
             await db.execute("CREATE TABLE payload(value)")
             await db.execute("INSERT INTO payload VALUES ('retained')")

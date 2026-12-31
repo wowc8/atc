@@ -13,6 +13,69 @@ pub(super) struct Replacement {
     pub group: Result<crate::process_group::OwnedProcessGroup, &'static str>,
 }
 impl NativeAdapter {
+    /// Production updater continuation, not backend-only completion. This runs
+    /// inside Lifecycle's reversible window with the canonical lease retained.
+    /// No disk receipt or executable probe can substitute for desktop custody.
+    pub(crate) fn continue_installed_shell(
+        &mut self,
+        generation: Generation,
+    ) -> Result<(), &'static str> {
+        self.validate_installed_shell_transaction(generation)?;
+        if self.shell_channel.is_none() {
+            return Err("installed_shell_continuation_unavailable");
+        }
+        // Child wait ownership cannot move to a sibling shell. The new shell
+        // must spawn its own backend only after this warm candidate is reaped.
+        let shell = self.installed_shell.take();
+        let channel = self.shell_channel.take();
+        let stopped = self.stop_candidate(generation);
+        self.installed_shell = shell;
+        self.shell_channel = channel;
+        stopped?;
+        let session = self.shell_channel.as_mut().unwrap();
+        session
+            .channel
+            .set_read_timeout(Some(Duration::from_secs(45)))
+            .map_err(|_| "shell_stage_channel_invalid")?;
+        session.started = true;
+        crate::update_shell_stage::send(&mut session.channel, &"start")?;
+        let receipt: crate::shell_continuation::Ready =
+            crate::update_shell_stage::receive(&mut session.channel)?;
+        receipt.validate(&session.continuation)?;
+        crate::update_shell_stage::persist(
+            &session
+                .continuation
+                .home
+                .join(format!(".atc/installed-shell-{}-ready.json", generation.0)),
+            &receipt,
+        )?;
+        session.ready = true;
+        Ok(())
+    }
+
+    pub(super) fn validate_installed_shell_transaction(
+        &mut self,
+        generation: Generation,
+    ) -> Result<(), &'static str> {
+        if self.purpose != Some(Purpose::SignedUpdate)
+            || self.rolled_back
+            || self.current.0.checked_add(1) != Some(generation.0)
+            || self.ready != Some(generation)
+            || self.replacement.is_none()
+        {
+            return Err("installed_shell_transaction_mismatch");
+        }
+        self.acquire_home_lease()?;
+        crate::maintenance_journal::validate_update(
+            self.journal
+                .as_ref()
+                .ok_or("maintenance_journal_unavailable")?,
+            self.current,
+            generation,
+        )?;
+        Ok(())
+    }
+
     pub fn bind_runtime_ledger(&mut self, ledger: RuntimeLedger) {
         self.runtime_ledger = Some(ledger);
     }
@@ -56,11 +119,40 @@ impl NativeAdapter {
             .ok_or("normal_command_missing")?;
         let lease = self.owned.as_ref().unwrap().retained_fd()?;
         let mut next = NativeAdapter::provision(generation)?;
+        next.port = self.port;
+        next.explicit_public_port = self.explicit_public_port;
         next.journal = self.journal.clone();
         next.owned = Some(crate::owned_transport::OwnedTransport::create()?);
+        next.owned
+            .as_mut()
+            .unwrap()
+            .inherit_root(self.owned.as_ref().unwrap())?;
         next.owned.as_mut().unwrap().inherit_retained(lease)?;
         let fd = next.owned.as_ref().unwrap().retained_fd()?;
         let mut command = Command::new(program);
+        // Only an explicit desktop selection overrides YAML. Unbound fixtures
+        // intentionally retain server.port=0; readiness defaults are not selection.
+        command.env_remove("ATC_SERVER_PORT");
+        if let Some(port) = self.explicit_public_port {
+            command.env("ATC_SERVER_PORT", port.to_string());
+        }
+        // Never inherit caller-supplied source authority into ordinary replacements.
+        for key in [
+            "ATC_RESTORED_SOURCE_HOME",
+            "ATC_RESTORED_SOURCE_LEASE",
+            "ATC_RESTORED_SOURCE_CHECKPOINT",
+            "ATC_RESTORED_SOURCE_MANIFEST",
+        ] {
+            command.env_remove(key);
+        }
+        let source_fd = self.restored_source.as_ref().map(|binding| binding.1);
+        if let Some((source, source_fd, checkpoint, manifest)) = &self.restored_source {
+            command
+                .env("ATC_RESTORED_SOURCE_HOME", source)
+                .env("ATC_RESTORED_SOURCE_LEASE", source_fd.to_string())
+                .env("ATC_RESTORED_SOURCE_CHECKPOINT", checkpoint)
+                .env("ATC_RESTORED_SOURCE_MANIFEST", manifest);
+        }
         command
             .args(args)
             .current_dir(home)
@@ -81,6 +173,11 @@ impl NativeAdapter {
             ));
         unsafe {
             command.pre_exec(move || {
+                if let Some(source_fd) = source_fd {
+                    if libc::fcntl(source_fd, libc::F_SETFD, 0) < 0 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                }
                 if libc::fcntl(fd, libc::F_SETFD, 0) < 0 {
                     return Err(std::io::Error::last_os_error());
                 }
@@ -173,15 +270,31 @@ impl NativeAdapter {
         generation: Generation,
         boundary: impl Fn(&str) -> Result<(), &'static str>,
     ) -> Result<(), &'static str> {
+        self.finish_normal_bound(generation, None, boundary)
+    }
+    pub(super) fn finish_normal_bound(
+        &mut self,
+        generation: Generation,
+        restore: Option<serde_json::Value>,
+        boundary: impl Fn(&str) -> Result<(), &'static str>,
+    ) -> Result<(), &'static str> {
         if self.ready != Some(generation) {
             return Err("finish_candidate_not_ready");
         }
         self.normal_readiness(generation)?;
-        crate::maintenance_journal::validate_update(
-            self.journal.as_ref().unwrap(),
-            self.current,
-            generation,
-        )?;
+        if restore.is_some() {
+            crate::maintenance_journal::validate_restore_rollback(
+                self.journal.as_ref().unwrap(),
+                self.current,
+                generation,
+            )?;
+        } else {
+            crate::maintenance_journal::validate_update(
+                self.journal.as_ref().unwrap(),
+                self.current,
+                generation,
+            )?;
+        }
         let ledger = self
             .runtime_ledger
             .as_ref()
@@ -201,19 +314,36 @@ impl NativeAdapter {
             .replace_stopped(self.current, generation, replacement.child.clone(), group)
             .map_err(|_| "ownership_mismatch")?;
         let old = self.current;
-        let replacement = self.replacement.take().unwrap();
+        let mut replacement = self.replacement.take().unwrap();
         self.managed_child = Some(replacement.child);
-        self.owned = replacement.adapter.owned;
-        self.identity = replacement.adapter.identity;
+        self.owned = replacement.adapter.owned.take();
+        self.identity = replacement.adapter.identity.take();
         self.current = generation;
         self.ready = None;
         // The intent remains a crash blocker THROUGH activation. A durable commit
         // receipt follows ledger transfer; only then may the private peer unfence.
         let journal = self.journal.as_ref().unwrap().clone();
         boundary("after_transfer")?;
+        if let Some(receipt) = restore.as_ref() {
+            super::restored_transaction::write_receipt(
+                &journal
+                    .parent()
+                    .unwrap()
+                    .join("restored-source-rollback-commit.json"),
+                &serde_json::to_vec(receipt).map_err(|_| "restore_commit_invalid")?,
+            )?;
+        }
         transaction_files::phase(
             journal.parent().unwrap(),
-            &format!("normal_handoff_committed_{}", generation.0),
+            &format!(
+                "{}_{}",
+                if restore.is_some() {
+                    "restore_source_handoff_committed"
+                } else {
+                    "normal_handoff_committed"
+                },
+                generation.0
+            ),
         )?;
         boundary("after_commit")?;
         let response: serde_json::Value =
@@ -228,7 +358,29 @@ impl NativeAdapter {
         // history slot before clearing intent. No checkpoint is deleted/reused.
         payload_checkpoint::retain_completed(journal.parent().unwrap(), old, generation)?;
         boundary("after_activation")?;
-        crate::maintenance_journal::finish_update(&journal, old, generation)?;
+        if let Some(receipt) = restore.as_ref() {
+            // Rebind final cleanup to immutable in-process checkpoint and the
+            // exact runtime just transferred, not only mutually coherent disk JSON.
+            let parent = journal.parent().unwrap();
+            let history = parent.join(format!("native-history-{}-{}", old.0, generation.0));
+            super::checkpoint_integrity::verify(
+                &history,
+                self.checkpoint_record
+                    .as_deref()
+                    .ok_or("restore_source_not_checkpointed")?,
+            )?;
+            let disk: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(parent.join("restored-source-rollback-commit.json"))
+                    .map_err(|_| "restore_commit_invalid")?,
+            )
+            .map_err(|_| "restore_commit_invalid")?;
+            if disk != *receipt || receipt["identity"] != serde_json::json!(self.identity) {
+                return Err("restore_commit_invalid");
+            }
+            crate::maintenance_journal::finish_restore_rollback(&journal, old, generation)?;
+        } else {
+            crate::maintenance_journal::finish_update(&journal, old, generation)?;
+        }
         self.fenced = false;
         Ok(())
     }

@@ -125,6 +125,22 @@ impl Lifecycle {
         purpose: Purpose,
         operation: impl FnOnce() -> Result<(), &'static str>,
     ) -> Result<Generation, Failure> {
+        self.execute_with_continuation(backend, purpose, operation, |_, _| Ok(()))
+    }
+
+    /// Run a transaction-bound, still-reversible continuation after candidate
+    /// readiness and BEFORE finish can transfer custody. The continuation must
+    /// retain any spawned child in Backend's stop_candidate custody before a
+    /// fallible step; it must not commit/activate or release the source owner.
+    /// Failure stops that exact candidate before checkpoint rollback. A rollback
+    /// restart never replays the new-image continuation.
+    pub(crate) fn execute_with_continuation<B: Backend>(
+        &mut self,
+        backend: &mut B,
+        purpose: Purpose,
+        operation: impl FnOnce() -> Result<(), &'static str>,
+        continuation: impl FnOnce(&mut B, Generation) -> Result<(), &'static str>,
+    ) -> Result<Generation, Failure> {
         if self.phase != Phase::Running {
             return Err(Failure {
                 reason: "maintenance_already_started",
@@ -153,7 +169,7 @@ impl Lifecycle {
             if !backend.readiness(next)?.accepts(next, purpose) {
                 return Err("readiness_mismatch");
             }
-            Ok(())
+            continuation(backend, next)
         });
         if let Err(reason) = attempt {
             return self.recover(backend, purpose, next, rollback, reason);
@@ -283,6 +299,11 @@ impl<C> Default for OwnedBackend<C> {
     }
 }
 impl<C> OwnedBackend<C> {
+    /// Fresh recovery may relaunch only before this desktop has reserved any child.
+    pub fn is_vacant(&self) -> bool {
+        self.reserved.is_none() && self.child.is_none() && self.process_group.is_none()
+    }
+
     pub fn replace_stopped(
         &mut self,
         old: Generation,
@@ -305,11 +326,23 @@ impl<C> OwnedBackend<C> {
         Ok(())
     }
     pub fn reserve(&mut self) -> Result<Generation, &'static str> {
+        self.reserve_continuation(Generation(
+            self.last.checked_add(1).ok_or("generation_exhausted")?,
+        ))
+    }
+
+    /// Trusted live-channel startup only. Does not adopt a child or grant a lease.
+    pub(crate) fn reserve_continuation(
+        &mut self,
+        generation: Generation,
+    ) -> Result<Generation, &'static str> {
         if self.reserved.is_some() || self.child.is_some() {
             return Err("backend_already_owned");
         }
-        self.last = self.last.checked_add(1).ok_or("generation_exhausted")?;
-        let generation = Generation(self.last);
+        if generation.0 <= self.last {
+            return Err("generation_exhausted");
+        }
+        self.last = generation.0;
         self.reserved = Some(generation);
         Ok(generation)
     }
@@ -355,6 +388,36 @@ impl<C> OwnedBackend<C> {
             .as_ref()
             .ok_or("owned_process_group_missing")?
             .wait_absent(budget)
+    }
+
+    /// Read-only coherence check before any restore materialization or source stop.
+    /// The caller supplies exact handle identity, not a PID inferred from transport.
+    pub fn verify_child_identity(
+        &self,
+        generation: Generation,
+        matches: impl FnOnce(&C) -> bool,
+    ) -> Result<(), &'static str> {
+        if !self.owns(generation) {
+            return Err("ownership_mismatch");
+        }
+        if !self.child.as_ref().is_some_and(matches) {
+            return Err("owned_child_mismatch");
+        }
+        if self.process_group.is_none() {
+            return Err("owned_process_group_missing");
+        }
+        Ok(())
+    }
+
+    pub fn verify_child_group_leader(&self, pid: u32) -> Result<(), &'static str> {
+        if !self
+            .process_group
+            .as_ref()
+            .is_some_and(|group| group.matches_leader(pid))
+        {
+            return Err("owned_process_group_mismatch");
+        }
+        Ok(())
     }
 
     pub fn owns(&self, generation: Generation) -> bool {

@@ -76,6 +76,7 @@ impl ReviewSession {
             .ok_or("review_home_invalid")?;
         for blocker in [
             destination.join(".atc-staging-incomplete.json"),
+            destination.join(".atc-activation-pending.json"),
             parent.join(format!(".atc-stage-{name}.json")),
             destination.join(".atc/maintenance-intent.json"),
         ] {
@@ -101,6 +102,12 @@ impl ReviewSession {
             || unsafe { libc::flock(lease.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0
         {
             return Err("review_home_busy");
+        }
+        // Recheck under the same canonical destination lease used by preparation.
+        // A reservation may be published between the initial check and flock.
+        match std::fs::symlink_metadata(destination.join(".atc-activation-pending.json")) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            _ => return Err("review_home_blocked"),
         }
         let open = |name: &str| -> Result<File, &'static str> {
             let path = destination.join(name);

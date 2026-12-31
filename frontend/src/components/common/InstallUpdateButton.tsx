@@ -24,8 +24,8 @@ export default function InstallUpdateButton({
     );
   return (
     <ConfirmPopover
-      message="Download and install this update, then restart ATC? Save your work first. Active work must finish before installation."
-      confirmLabel="Install and restart"
+      message="Install the prepared, signature-verified update? Save your work first. Native maintenance must admit the update; active or unknown work blocks installation. ATC will relaunch after installation. Agents remain paused."
+      confirmLabel="Install verified update"
       onConfirm={onInstall}
     >
       <button className="btn">Download and install</button>

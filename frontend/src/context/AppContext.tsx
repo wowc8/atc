@@ -417,6 +417,7 @@ interface AppContextValue {
   fetchAll: () => Promise<void>;
   backendReady: boolean;
   backendError: string | null;
+  recheckBackend: () => void;
 }
 
 export const AppContext = createContext<AppContextValue | null>(null);
@@ -436,7 +437,7 @@ interface AppProviderProps {
 
 export function AppProvider({ children }: AppProviderProps) {
   const [state, dispatch] = useReducer(reducer, initialState);
-  const { ready: backendReady, error: backendError } = useBackendReady(isTauri);
+  const { ready: backendReady, error: backendError, recheck: recheckBackend } = useBackendReady(isTauri);
 
   const fetchAll = useCallback(async () => {
     try {
@@ -666,7 +667,7 @@ export function AppProvider({ children }: AppProviderProps) {
 
   return (
     <AppContext.Provider
-      value={{ state, dispatch, fetchAll, backendReady, backendError }}
+      value={{ state, dispatch, fetchAll, backendReady, backendError, recheckBackend }}
     >
       {children}
     </AppContext.Provider>

@@ -275,7 +275,9 @@ export function BackupPanel() {
           className="settings-page__description"
           data-testid="backup-restore-unavailable"
         >
-          Restore is currently unavailable for safety.
+          In-place restore is disabled. Use the staged restore workflow below;
+          desktop activation requires explicit consent and native ownership
+          checks.
         </p>
         <details>
           <summary>Restore details</summary>
@@ -283,11 +285,18 @@ export function BackupPanel() {
             className="settings-page__description"
             data-testid="backup-restore-details"
           >
-            Safe portable restore is not available. Live restore is disabled
-            until coordinated shutdown/restart is implemented. Backups do not
-            recreate external files or running sessions on another computer.
-            Offline recovery is limited to a new, unused database path; never
-            overwrite a running database.
+            The staged workflow prepares a separate home for review before
+            consented desktop activation; never overwrite a running database.
+            Agents remain paused after activation. Backups do not recreate
+            external files or running sessions on another computer. General
+            lost-custody crash recovery is not available; retained-owner
+            rollback requires exact live custody. Restricted fresh-source
+            recovery can prepare a data-only paused home through the desktop
+            recovery controls or operator CLI, with exclusive leases and no
+            session/helper rows. Desktop preparation requires an empty native
+            child ledger and a store disjoint from both original homes; a
+            whole-user-home source is refused. Launch requires separate consent.
+            Never remove recovery blockers.
           </p>
         </details>
         <button
@@ -296,7 +305,7 @@ export function BackupPanel() {
           aria-describedby="backup-restore-unavailable"
           data-testid="backup-restore-btn"
         >
-          Restore unavailable
+          In-place restore unavailable
         </button>
         <RestoreInventory />
         <RestoreWizard />

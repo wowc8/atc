@@ -17,24 +17,27 @@ export function UpdatePanel() {
         </p>
       )}
       <p role="status">
-        {updater.error ??
-          (busy
-            ? "Checking GitHub releases…"
-            : updater.updateInfo
-              ? `New version available: ${updater.updateInfo.version}`
-              : updater.status === "idle"
-                ? "You’re up to date on your release channel."
-                : "Check GitHub for a newer release.")}
+        {updater.signedVersion
+          ? `Signature verified update available: ${updater.signedVersion}`
+          : (updater.error ??
+            (busy
+              ? "Checking and verifying updates…"
+              : updater.updateInfo
+                ? `New version available: ${updater.updateInfo.version}`
+                : updater.status === "idle"
+                  ? "You’re up to date on your release channel."
+                  : "Check GitHub for a newer release."))}
       </p>
       <button
         className="btn"
-        disabled={busy}
+        disabled={busy || updater.signedBusy}
         onClick={() => void updater.checkForUpdates()}
       >
         {busy ? "Checking…" : "Check for updates"}
       </button>
       <InstallUpdateButton
-        canInstall={updater.canInstall && !!updater.updateInfo}
+        key={updater.signedCandidateId ?? "unprepared"}
+        canInstall={updater.canInstall}
         blocker={updater.installBlocker}
         onInstall={() => void updater.downloadAndInstall()}
       />
@@ -48,13 +51,16 @@ export function UpdatePanel() {
       </button>
       <button
         className="btn"
-        disabled={!updater.version}
+        disabled={!updater.version || updater.signedInstalling}
         onClick={() => void updater.cancelSignedUpdate()}
       >
         Discard signed candidate
       </button>
       <p aria-live="polite">{updater.signedState}</p>
-      <p>ATC will not install updates or restart automatically.</p>
+      <p>
+        Installation requires your confirmation and relaunches ATC. Agents
+        remain paused.
+      </p>
     </section>
   );
 }

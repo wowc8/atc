@@ -67,8 +67,24 @@ describe("BackupPanel safety contract", () => {
     expect(screen.getByTestId("backup-security-warning")).toBeVisible();
     await user.click(screen.getByText("Restore details"));
     expect(screen.getByTestId("backup-restore-details")).toBeVisible();
-    expect(screen.getByTestId("backup-restore-details")).toHaveTextContent(
-      "coordinated shutdown/restart",
+    const details = screen.getByTestId("backup-restore-details");
+    expect(details).toHaveTextContent("never overwrite a running database");
+    expect(details).toHaveTextContent("Agents remain paused after activation");
+    expect(details).toHaveTextContent(
+      "General lost-custody crash recovery is not available",
+    );
+    expect(details).toHaveTextContent(
+      "Backups do not recreate external files or running sessions on another computer",
+    );
+    expect(details).toHaveTextContent("desktop recovery controls or operator CLI");
+    expect(details).toHaveTextContent("whole-user-home source is refused");
+    expect(details).toHaveTextContent("Launch requires separate consent");
+    expect(details).not.toHaveTextContent("not a Settings recovery action");
+    expect(details).not.toHaveTextContent(
+      "Safe portable restore is not available",
+    );
+    expect(details).not.toHaveTextContent(
+      "until coordinated shutdown/restart is implemented",
     );
     expect(screen.getByTestId("backup-coverage")).toHaveTextContent(
       "complete SQLite database snapshot",
@@ -94,10 +110,12 @@ describe("BackupPanel safety contract", () => {
     const user = userEvent.setup();
     renderPanel();
     await screen.findByTestId("backup-log-entry");
-    const restore = screen.getByRole("button", { name: "Restore unavailable" });
+    const restore = screen.getByRole("button", {
+      name: "In-place restore unavailable",
+    });
     expect(restore).toBeDisabled();
     expect(restore).toHaveAccessibleDescription(
-      "Restore is currently unavailable for safety.",
+      "In-place restore is disabled. Use the staged restore workflow below; desktop activation requires explicit consent and native ownership checks.",
     );
     expect(screen.queryByTestId("backup-restore-path")).not.toBeInTheDocument();
     await user.click(restore);
@@ -168,7 +186,7 @@ describe("BackupPanel safety contract", () => {
     );
     expect(screen.getByTestId("backup-restore-btn")).toBeDisabled();
     expect(screen.getByTestId("backup-restore-unavailable")).toHaveTextContent(
-      "Restore is currently unavailable for safety.",
+      "In-place restore is disabled. Use the staged restore workflow below; desktop activation requires explicit consent and native ownership checks.",
     );
   });
 });

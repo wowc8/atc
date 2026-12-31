@@ -34,8 +34,27 @@ point invokes maintenance and no update/restore action is enabled. Existing adap
 stop, universal lease, real checkpoint, paused startup/readiness, rollback and
 handoff methods continue to refuse. `Backend::begin` defaults to a no-op for existing
 synthetic/protocol adapters; only the production native adapter enforces this
-filesystem record. Alternate Python/CLI starters do **not** consume it yet. Thus it
-is not a universal durable admission fence and cannot authorize mutation.
+filesystem record. Python/CLI server starters consume it through the existing
+pre-settings recovery gate (see below). This is still not a universal durable
+admission fence and cannot authorize mutation.
+
+## Python/CLI startup consumption
+
+`atc.backup.review.review_home()` checks the user's `~/.atc/maintenance-intent.json`
+(the native location) and `<ATC_HOME or cwd>/.atc/maintenance-intent.json` before
+settings or normal resources. Changing cwd/ATC_HOME cannot evade the native marker.
+Every entry refuses, without parsing, adoption, repair or removal; IO uncertainty
+fails closed. Supported starters are `atc-server` (`api.app.main`), `python -m atc`,
+uvicorn `atc.api.app:create_app --factory` (also explicit-settings calls), and the
+packaged / `python -m atc.server_main` sidecar. The sidecar checks before uvicorn.
+The `atc` CLI is an HTTP client, not a local backend starter.
+
+Owned native transport provisioning does not reserve intent; lifecycle begin does.
+Therefore ordinary owned-child bootstrap passes when the marker is absent.
+Inherited socket/owner environment never exempts unresolved intent. There is no
+new owner, lease or activation authority. This closes the supported alternate
+starter bypass, not concurrent-writer exclusion or check-to-start races. Trusted
+home/filesystem identity remains an assumption.
 
 PR369 universal ownership and PR374 quiescence are deliberately not imported.
 Before enabling operations, reconcile the universal canonical DB/home owner with

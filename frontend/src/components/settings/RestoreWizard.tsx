@@ -3,6 +3,8 @@ import { useMutation } from "@tanstack/react-query";
 import { api } from "../../utils/api";
 import { validateInventory, type Inventory } from "./RestoreInventory";
 import { RecoveryActivation } from "./RecoveryActivation";
+import { RestoreActivation } from "./RestoreActivation";
+import { RecoveryTransactionStatus } from "./RecoveryTransactionStatus";
 import "./RestoreWizard.css";
 
 interface Plan {
@@ -141,6 +143,7 @@ export function RestoreWizard() {
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [destinations, setDestinations] = useState<Record<string, string>>({});
   const [confirmed, setConfirmed] = useState(false);
+  const [activationBusy, setActivationBusy] = useState(false);
   const [operationId, setOperationId] = useState(() => crypto.randomUUID());
   const inspect = useMutation({
     mutationFn: async () =>
@@ -187,7 +190,8 @@ export function RestoreWizard() {
     },
     retry: false,
   });
-  const busy = inspect.isPending || plan.isPending || stage.isPending;
+  const busy =
+    inspect.isPending || plan.isPending || stage.isPending || activationBusy;
   const error = inspect.error ?? plan.error ?? stage.error;
   const complete = inspect.data?.projects.every(
     ({ project_id }) =>
@@ -208,9 +212,12 @@ export function RestoreWizard() {
   }
   if (!open)
     return (
-      <button className="btn" onClick={() => setOpen(true)}>
-        Prepare review-only restore
-      </button>
+      <>
+        <RecoveryTransactionStatus />
+        <button className="btn" onClick={() => setOpen(true)}>
+          Prepare review-only restore
+        </button>
+      </>
     );
   return (
     <div
@@ -218,6 +225,7 @@ export function RestoreWizard() {
       data-testid="restore-wizard"
       className="restore-wizard"
     >
+      <RecoveryTransactionStatus />
       <p>
         Prepare a separate review home. Your current data and running agents
         stay unchanged.
@@ -410,9 +418,14 @@ export function RestoreWizard() {
             Verified {stage.data.project_count} projects in the staged database.
           </p>
           <RecoveryActivation home={stage.data.home} />
-          <p>
-            Your current installation is unchanged. Activation is not available.
-          </p>
+          <RestoreActivation
+            operation={operationId}
+            home={stage.data.home}
+            identity={stage.data.identity}
+            archiveSha256={inspect.data!.archive_sha256}
+            mappingApprovalSha256={plan.data!.document.approval.approval_sha256}
+            onBusy={setActivationBusy}
+          />
           <p>
             For offline review, use the portable recovery CLI with this home and
             an unused port (not 8420). See the recovery guide.

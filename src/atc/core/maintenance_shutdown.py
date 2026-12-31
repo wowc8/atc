@@ -5,12 +5,38 @@ from __future__ import annotations
 import array
 import os
 import socket
+import sqlite3
 from typing import Any
 
 from atc.core.maintenance import MaintenanceRefused
 
 
+async def require_empty_inventory(db: Any) -> None:
+    """Establish only the empty case, never provider/process closure.
+
+    One SQLite statement observes both retained identity tables in the same
+    snapshot. Include orphaned helpers and terminal history: neither status nor
+    a missing parent/PID grants closure authority. Missing tables also refuse.
+    Populated shutdown needs a provider-owned cleanup capability, not a relaxed
+    predicate here. This function must run under the existing admission fence.
+    """
+    try:
+        async with db.execute(
+            "SELECT EXISTS(SELECT 1 FROM sessions), EXISTS(SELECT 1 FROM provider_helper_runs)"
+        ) as cursor:
+            row = await cursor.fetchone()
+    except sqlite3.Error as error:
+        raise MaintenanceRefused("retained_runtime_inventory_unavailable") from error
+    if row is None or tuple(row) != (0, 0):
+        raise MaintenanceRefused("retained_runtime_shutdown_unavailable")
+
+
 async def prepare(app: Any, gate: Any, transport: Any) -> dict[str, object]:
+    """Strict maintenance transfer boundary; refusal keeps the fence.
+
+    Helper-only legacy/corrupt inventories must also refuse until provider-owned
+    cleanup exists. The native caller retains its intent on channel refusal.
+    """
     callback = getattr(app.state, "maintenance_shutdown", None)
     lease = getattr(app.state, "home_lease", None)
     if callback is None or lease is None or lease.fd < 0:
@@ -18,10 +44,9 @@ async def prepare(app: Any, gate: Any, transport: Any) -> dict[str, object]:
     status = await gate.drain(app.state.db)
     # Idle provider evidence is not process closure. Initial operational path is
     # strictly an authoritative EMPTY retained-runtime inventory.
-    async with app.state.db.execute("SELECT COUNT(*) FROM sessions") as cursor:
-        row = await cursor.fetchone()
-    if status["work"] != "idle" or row is None or row[0] != 0:
+    if status["work"] != "idle":
         raise MaintenanceRefused("retained_runtime_shutdown_unavailable")
+    await require_empty_inventory(app.state.db)
     if not (lease.home / ".atc" / f"database-checkpoint-{lease.generation}.sqlite3").is_file():
         raise MaintenanceRefused("database_checkpoint_required")
     if not (lease.home / ".atc" / "maintenance-intent.json").is_file():

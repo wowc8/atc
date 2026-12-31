@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from atc.core.maintenance import runtime_admission
 from atc.providers.registry import create_provider_runtime, runtime_kwargs_for_provider
+from atc.runtime import creation
 from atc.runtime.errors import RuntimeInvocationError
 from atc.runtime.models import (
     BlockerReason,
@@ -390,9 +391,12 @@ class RuntimeService:
         await self._stop_role(self.handle_from_session_record(session), request)
 
     async def inspect_session_record(self, session: object) -> RuntimeInspection:
-        """Inspect a DB-backed session via the provider-neutral runtime boundary."""
+        """Inspect a row, resolving only an already retained original creation."""
 
-        return await self.inspect_session(self.handle_from_session_record(session))
+        candidate = self.handle_from_session_record(session)
+        owner = creation.active
+        original = owner.resolve_for_inspection(candidate) if owner is not None else None
+        return await self.inspect_session(original if original is not None else candidate)
 
     @runtime_admission
     async def submit_pending_prompt(

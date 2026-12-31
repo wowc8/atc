@@ -25,6 +25,8 @@ from atc.terminal.pty_stream import PtyStreamPool
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
+    from atc.core.home_ownership import HomeLease
+
 logger = logging.getLogger(__name__)
 
 
@@ -33,6 +35,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """Application lifespan — startup and shutdown sequence."""
     settings: Settings = app.state.settings
     db_path = settings.database.path
+    # Paused/replacement generations expose UI and owned maintenance
+    # transport, but must not consume historical rows as live runtime inputs.
+    background_enabled = not (
+        getattr(app.state, "replacement_pending", False)
+        or getattr(app.state, "agents_paused", False)
+    )
     import time as _time
 
     logger.info("ATC v%s starting up (db=%s)", __version__, db_path)
@@ -216,8 +224,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         check_interval=hb_cfg.check_interval_seconds,
         stale_threshold=hb_cfg.stale_threshold_seconds,
     )
-    if hb_cfg.enabled:
-        await heartbeat_monitor.start()
     app.state.heartbeat_monitor = heartbeat_monitor
 
     # Auto-register heartbeat when sessions are created
@@ -245,8 +251,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.core.cleanup import run_startup_cleanup
 
     try:
-        cleanup_totals = await run_startup_cleanup(db)
-        logger.info("Startup cleanup: %s", cleanup_totals)
+        if background_enabled:
+            cleanup_totals = await run_startup_cleanup(db)
+            logger.info("Startup cleanup: %s", cleanup_totals)
     except Exception:
         logger.exception("Startup cleanup failed — continuing")
 
@@ -258,7 +265,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.core.health import run_startup_smoke_test
 
     try:
-        if getattr(app.state, "replacement_pending", False):
+        if getattr(app.state, "replacement_pending", False) or getattr(
+            app.state, "agents_paused", False
+        ):
             health = _HealthResult(
                 ok=True,
                 message="replacement startup: agent smoke intentionally paused",
@@ -288,7 +297,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         results = await asyncio.wait_for(
             reconnect_all(db, event_bus=event_bus)
-            if not getattr(app.state, "replacement_pending", False)
+            if not (
+                getattr(app.state, "replacement_pending", False)
+                or getattr(app.state, "agents_paused", False)
+            )
             else asyncio.sleep(0, result={}),
             timeout=20.0,
         )
@@ -305,7 +317,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.session.ace import _pane_is_alive
 
     try:
-        all_sessions = await db_ops.list_active_sessions(db)
+        all_sessions = await db_ops.list_active_sessions(db) if background_enabled else []
         for sess in all_sessions:
             if sess.tmux_pane and pty_pool.get_reader(sess.id) is None:
                 # Verify the pane is actually alive before attaching a PTY reader.
@@ -336,7 +348,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         # include_system=True so the 'Tower Workspace' sentinel project is
         # included — the tower session lives there and would be missed otherwise.
-        projects = await db_ops.list_projects(db, include_system=True)
+        projects = await db_ops.list_projects(db, include_system=True) if background_enabled else []
         restored = False
         for proj in projects:
             if restored:
@@ -485,7 +497,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from atc.tracking.resources import ResourceMonitor
 
     resource_monitor = ResourceMonitor(db, event_bus, ws_hub=ws_hub)
-    await resource_monitor.start()
     app.state.resource_monitor = resource_monitor
 
     # 10. Start token trackers
@@ -498,7 +509,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         ws_hub=ws_hub,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    await token_tracker.start()
     app.state.token_tracker = token_tracker
 
     from atc.providers.codex.usage import CodexUsageSyncService
@@ -510,17 +520,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessions_glob=token_cfg.codex_sessions_glob,
         poll_interval=token_cfg.poll_interval_seconds,
     )
-    if token_cfg.codex_enabled:
-        await codex_usage_sync.start()
-    else:
-        logger.info("Codex usage sync disabled by config")
     app.state.codex_usage_sync = codex_usage_sync
 
     # 11. Start GitHub tracker
     from atc.tracking.github import GitHubTracker
 
     github_tracker = GitHubTracker(db, event_bus, ws_hub=ws_hub)
-    await github_tracker.start()
     app.state.github_tracker = github_tracker
 
     # 13. Start memory consolidation cron
@@ -528,11 +533,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     memory_cron = MemoryCron(db_path, event_bus, ws_hub=ws_hub)
     app.state.memory_cron = memory_cron
-
-    # Startup DB-heavy background jobs only after init work is complete.
-    await memory_cron.start()
-    if not getattr(app.state, "replacement_pending", False):
-        asyncio.create_task(_auto_start_tower())
 
     # 14. Start backup service
     from pathlib import Path as _Path
@@ -547,10 +547,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         keep_last_n=backup_cfg.keep_last_n,
     )
     app.state.backup_service = backup_service
-    if backup_cfg.auto_backup_enabled:
-        await backup_service.schedule_auto_backup(
-            interval_hours=backup_cfg.auto_backup_interval_hours
-        )
 
     # Log auth mode warning
     from atc.agents.auth import get_auth_mode
@@ -591,25 +587,39 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # settings so provider runtime registry lookups pick up the absolute path.
     _resolve_claude_binary(settings)
 
-    logger.info("ATC startup complete")
-    yield
+    from atc.core.background_services import BackgroundServices
 
-    # Shutdown
-    logger.info("ATC shutting down")
-    await backup_service.stop_auto_backup()
-    await memory_cron.stop()
-    await github_tracker.stop()
-    await codex_usage_sync.stop()
-    await token_tracker.stop()
-    await resource_monitor.stop()
-    await heartbeat_monitor.stop()
-    await pty_pool.stop()
-    from atc.runtime.tmux.bootstrap import close_owned_bootstraps
+    background_services = BackgroundServices(app.state)
+    app.state.background_services = background_services
+    auto_start_task = None
+    try:
+        if background_enabled:
+            await background_services.authorized_work(ordinary=True)
+            auto_start_task = asyncio.create_task(_auto_start_tower())
+        logger.info("ATC startup complete")
+        yield
+    finally:
+        logger.info("ATC shutting down")
+        if auto_start_task is not None:
+            auto_start_task.cancel()
+            from contextlib import suppress
 
-    await close_owned_bootstraps()
-    await event_bus.stop()
-    clear_connection_app_state(db)
-    await db.close()
+            with suppress(asyncio.CancelledError):
+                await auto_start_task
+        await background_services.stop()
+        if getattr(app.state, "ordinary_quit_peer", None) is not None:
+            await pty_pool.stop(strict=True)
+        else:
+            await pty_pool.stop()
+        from atc.runtime.tmux.bootstrap import close_owned_bootstraps
+
+        # Ordinary Quit does not authorize terminating even a bootstrap shell's
+        # commands. Maintenance retains its existing stricter finalization path.
+        if getattr(app.state, "ordinary_quit_peer", None) is None:
+            await close_owned_bootstraps()
+        await event_bus.stop()
+        clear_connection_app_state(db)
+        await db.close()
 
 
 def _resolve_claude_binary(settings: Settings) -> None:
@@ -680,23 +690,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     from atc.backup.review import create_review_app, review_home
     from atc.core.home_ownership import HomeLease, own_app
 
-    home = review_home()
-    if home is not None:
-        return create_review_app(home)
     home_path = Path(os.environ.get("ATC_HOME", os.getcwd()))
     inherited = os.environ.pop("ATC_REPLACEMENT_LEASE", None)
-    lease = (
-        HomeLease.inherited_replacement(
+    if inherited is None:
+        home = review_home()
+        if home is not None:
+            return create_review_app(home)
+        lease = HomeLease(home_path)
+    else:
+        lease = HomeLease.inherited_replacement(
             home_path, int(inherited), int(os.environ["ATC_REPLACEMENT_GENERATION"])
         )
-        if inherited is not None
-        else HomeLease(home_path)
-    )
+    replacement = lease if inherited is not None else None
     try:
-        if review_home() is not None:
+        if review_home(replacement=replacement) is not None:
             raise ValueError("Backend home changed to review mode during startup")
+        from atc.backup.local_policy import restored_policy
+
+        policy = restored_policy(lease.home)
+        if policy is not None and settings is not None:
+            raise ValueError("restore_local_policy_override_refused")
         if settings is None:
-            settings = load_settings(lease.home)
+            settings = (
+                load_settings(lease.home)
+                if policy is None
+                else load_settings(lease.home, local_policy=policy)
+            )
         db_path = Path(settings.database.path)
         db_path = (lease.home / db_path).resolve()
         # A canonical DB directory has exactly one home lease. Containment alone
@@ -706,17 +725,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise ValueError("Database must be directly inside the owned backend home")
         settings = settings.model_copy(deep=True)
         settings.database.path = str(db_path)
-        return own_app(_create_app(settings), lease, mode="normal")
+        return own_app(_create_app(settings, replacement=replacement), lease, mode="normal")
     except BaseException:
         lease.close()
         raise
 
 
-def _create_app(settings: Settings | None = None) -> FastAPI:
+def _create_app(
+    settings: Settings | None = None, *, replacement: HomeLease | None = None
+) -> FastAPI:
     """Create and configure the FastAPI application."""
     from atc.backup.review import create_review_app, review_home
 
-    home = review_home()
+    home = review_home(replacement=replacement)
     if home is not None:
         return create_review_app(home)
 
@@ -857,7 +878,11 @@ def main() -> None:
     """Entry point for the ATC server."""
     import sys
 
-    from atc.backup.review import create_review_app, review_home
+    if sys.argv[1:2] == ["--maintenance-restored-candidate"]:
+        from atc.backup.restored_runtime import main as restored_worker
+
+        restored_worker()
+        return
 
     if sys.argv[1:2] == ["--maintenance-review-worker"]:
         from atc.core.paused_candidate import main as review_worker
@@ -866,13 +891,12 @@ def main() -> None:
         review_worker()
         return
 
-    home = review_home()
-    if home is not None:
+    app = create_app()
+    if not hasattr(app.state, "settings"):
         # Review transport uses safe fixed defaults, never restored source settings.
-        uvicorn.run(create_review_app(home), host="127.0.0.1", port=8420)
+        uvicorn.run(app, host="127.0.0.1", port=8420)
         return
 
-    app = create_app()
     settings = app.state.settings
     logging.basicConfig(level=getattr(logging, settings.logging.level))
 

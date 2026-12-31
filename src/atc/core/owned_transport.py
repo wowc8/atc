@@ -17,8 +17,64 @@ from typing import Any
 from atc.core.maintenance import Admission, MaintenanceRefused
 
 
+async def activate_replacement(app: Any, gate: Admission, owner: int) -> None:
+    """Enable services only after validating the retained native commit binding."""
+    lease = app.state.home_lease
+    commit = json.loads((lease.home / ".atc/transaction-state.json").read_bytes())
+    intent = json.loads((lease.home / ".atc/maintenance-intent.json").read_bytes())
+    signed = (
+        commit.get("phase") == f"normal_handoff_committed_{owner}"
+        and intent.get("purpose") == "signed_update"
+        and owner
+        in (
+            intent.get("candidate_generation"),
+            intent.get("rollback_generation"),
+        )
+    )
+    restored = False
+    if intent.get("purpose") == "restore_activation":
+        receipt = json.loads(
+            (lease.home / ".atc/restored-source-rollback-commit.json").read_bytes()
+        )
+        checkpoint = json.loads((lease.home / ".atc/restored-source-checkpoint.json").read_bytes())
+        old = intent.get("current_generation")
+        restored = (
+            type(old) is int
+            and type(intent.get("rollback_generation")) is int
+            and type(intent.get("candidate_generation")) is int
+            and owner == old + 2 == intent["rollback_generation"]
+            and intent["candidate_generation"] == old + 1
+            and commit.get("phase") == f"restore_source_handoff_committed_{owner}"
+            and receipt.get("state") == "source_rollback_committed"
+            and receipt.get("identity") == [gate.instance_id, gate.generation]
+            and type(receipt.get("native_generation")) is int
+            and type(receipt.get("source_generation")) is int
+            and type(checkpoint.get("source_generation")) is int
+            and receipt.get("native_generation") == owner
+            and receipt.get("source_generation") == old
+            and receipt.get("agents_paused") is True
+            and receipt.get("auto_resume") is False
+            and checkpoint.get("state") == "source_checkpointed"
+            and checkpoint.get("source_generation") == old
+            and all(
+                receipt.get(key) == checkpoint.get(key) and receipt.get(key) is not None
+                for key in ("operation_id", "transaction_id", "destination")
+            )
+        )
+    if not (signed or restored):
+        raise MaintenanceRefused("replacement_commit_missing")
+    services = getattr(app.state, "background_services", None)
+    if services is not None:
+        await services.authorized_work(
+            ordinary=signed and not getattr(app.state, "agents_paused", False)
+        )
+    gate.fenced = False
+    app.state.replacement_pending = False
+
+
 async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
     writer = None
+    response: dict[str, Any]
     try:
         info = os.stat(os.path.dirname(path), follow_symlinks=False)
         if (
@@ -53,7 +109,10 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                 ):
                     return
                 operation = request["operation"]
-                if operation == "identity" and request["identity"] is None:
+                if operation == "identity" and request["identity"] in (
+                    None,
+                    [gate.instance_id, gate.generation],
+                ):
                     response = {"instance_id": gate.instance_id, "generation": gate.generation}
                 else:
                     if request["identity"] != [gate.instance_id, gate.generation]:
@@ -62,13 +121,44 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         gate.fence(gate.instance_id, gate.generation)
                     elif operation not in {
                         "status",
+                        "admission_state",
                         "checkpoint_database",
                         "shutdown",
                         "replacement_ready",
                         "replacement_activate",
+                        "destination_activate",
+                        "ordinary_quit",
+                        "ordinary_quit_leave_work_running",
                     }:
                         return
-                    if operation in {"replacement_ready", "replacement_activate"}:
+                    if operation in {"ordinary_quit", "ordinary_quit_leave_work_running"}:
+                        from atc.core.ordinary_quit import prepare as prepare_quit
+
+                        try:
+                            outcome = await prepare_quit(
+                                app,
+                                gate,
+                                writer.get_extra_info("socket"),
+                                leave_work_running=operation == "ordinary_quit_leave_work_running",
+                            )
+                        except MaintenanceRefused as error:
+                            outcome = str(error)
+                        response = {
+                            "protocol_version": 1,
+                            "instance_id": gate.instance_id,
+                            "generation": gate.generation,
+                            "ordinary_quit": outcome,
+                        }
+                    elif operation == "admission_state":
+                        response = {"admission_fenced": gate.fenced}
+                    elif operation == "destination_activate":
+                        from atc.backup.destination_activation import activate
+
+                        status = await gate.drain(getattr(app.state, "db", None))
+                        if status["work"] != "idle":
+                            raise MaintenanceRefused("destination_not_ready")
+                        response = activate(app, owner)
+                    elif operation in {"replacement_ready", "replacement_activate"}:
                         lease = app.state.home_lease
                         status = await gate.drain(getattr(app.state, "db", None))
                         if (
@@ -87,23 +177,7 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                         if operation == "replacement_activate":
                             # A crash at any earlier boundary keeps the intent and
                             # admission fence. Native commits ownership before this receipt.
-                            commit = json.loads(
-                                (lease.home / ".atc/transaction-state.json").read_bytes()
-                            )
-                            intent = json.loads(
-                                (lease.home / ".atc/maintenance-intent.json").read_bytes()
-                            )
-                            if (
-                                commit.get("phase") != f"normal_handoff_committed_{owner}"
-                                or intent.get("purpose") != "signed_update"
-                                or owner not in (
-                                    intent.get("candidate_generation"),
-                                    intent.get("rollback_generation"),
-                                )
-                            ):
-                                raise MaintenanceRefused("replacement_commit_missing")
-                            gate.fenced = False
-                            app.state.replacement_pending = False
+                            await activate_replacement(app, gate, owner)
                             response = {"activated": True}
                     elif operation == "shutdown":
                         from atc.core.maintenance_shutdown import prepare
@@ -121,6 +195,9 @@ async def serve(path: str, owner: int, gate: Admission, app: Any) -> None:
                 writer.write(payload)
                 await writer.drain()
                 if operation == "shutdown":
+                    app.state.maintenance_shutdown()
+                    return
+                if response.get("ordinary_quit") == "shutdown_requested":
                     app.state.maintenance_shutdown()
                     return
     except (OSError, ValueError, TimeoutError, MaintenanceRefused):

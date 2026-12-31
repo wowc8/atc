@@ -2,16 +2,51 @@ use super::*;
 use crate::maintenance::{Backend, Generation, Lifecycle, Phase, Purpose};
 
 fn directory() -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "atc-journal-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir(&path).unwrap();
-    path
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    // Clock resolution does not guarantee uniqueness between parallel tests.
+    // Never adopt a stale directory: retry only exclusive-create collisions.
+    for _ in 0..128 {
+        let path = std::env::temp_dir().join(format!(
+            "atc-journal-{}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
+            NEXT.fetch_add(1, Ordering::Relaxed),
+        ));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return path,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => panic!("journal fixture directory: {error}"),
+        }
+    }
+    panic!("journal fixture directory collision retry exhausted")
+}
+
+#[test]
+fn parallel_journal_fixture_directories_are_exclusive() {
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(32));
+    let workers: Vec<_> = (0..32)
+        .map(|_| {
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                barrier.wait();
+                directory()
+            })
+        })
+        .collect();
+    let paths: Vec<_> = workers
+        .into_iter()
+        .map(|worker| worker.join().unwrap())
+        .collect();
+    let unique: std::collections::HashSet<_> = paths.iter().collect();
+    assert_eq!(unique.len(), 32);
+    for path in paths {
+        assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
+        std::fs::remove_dir(path).unwrap();
+    }
 }
 
 #[test]
@@ -77,8 +112,11 @@ fn malformed_directory_symlink_and_overflow_fail_closed() {
 
 #[test]
 fn actual_native_lifecycle_journals_before_unavailable_transport() {
-    let dir = directory();
-    let path = dir.join("intent.json");
+    // Provisioning pins the canonical home above .atc, not the temp parent.
+    let dir = directory().canonicalize().unwrap();
+    let journal_dir = dir.join(".atc");
+    std::fs::create_dir(&journal_dir).unwrap();
+    let path = journal_dir.join("intent.json");
     let mut adapter = crate::native_adapter::NativeAdapter::provision_owned_journaled(
         Generation(1),
         path.clone(),

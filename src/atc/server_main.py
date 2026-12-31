@@ -27,6 +27,7 @@ _EXTRA_PATHS = [
 
 # Resolve glob patterns (e.g. nvm node versions)
 import glob
+
 expanded = []
 for p in _EXTRA_PATHS:
     if "*" in p:
@@ -46,7 +47,20 @@ if __name__ == "__main__":
         from atc.core.paused_candidate import main
 
         del sys.argv[1]
+    elif sys.argv[1:2] == ["--maintenance-generation-worker"]:
+        from atc.backup.generation_worker import main
+
+        del sys.argv[1]
+    elif sys.argv[1:2] == ["--recovery-fresh-source"]:
+        from atc.backup.fresh_recovery import main
+
+        del sys.argv[1]
+    elif sys.argv[1:2] == ["--maintenance-restored-candidate"]:
+        from atc.backup.restored_runtime import main
+
     else:
+        # The factory authenticates inherited replacement admission before any
+        # settings/resources; ordinary startup still refuses unresolved intent.
         from atc.api.app import main
 
     main()

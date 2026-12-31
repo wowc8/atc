@@ -269,6 +269,27 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     {
         return Err(invalid());
     }
+    // ditto deliberately leaves existing directory metadata unchanged. The root
+    // was exclusively reserved above, so copy its metadata through the supported
+    // OS API as well. OS denial and any nonportable metadata still fail closed;
+    // the caller must compare the complete graphs after this copy.
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let from = std::ffi::CString::new(source.as_os_str().as_bytes()).map_err(|_| invalid())?;
+        let to = std::ffi::CString::new(target.as_os_str().as_bytes()).map_err(|_| invalid())?;
+        if unsafe {
+            libc::copyfile(
+                from.as_ptr(),
+                to.as_ptr(),
+                std::ptr::null_mut(),
+                libc::COPYFILE_METADATA | libc::COPYFILE_NOFOLLOW,
+            )
+        } != 0
+        {
+            return Err(io::Error::last_os_error());
+        }
+    }
     fn sync(path: &Path) -> io::Result<()> {
         let m = fs::symlink_metadata(path)?;
         if !m.file_type().is_symlink() {
@@ -317,16 +338,26 @@ fn copy(source: &Path, target: &Path) -> io::Result<()> {
     }
     File::open(target.parent().ok_or_else(invalid)?)?.sync_all()
 }
-pub(super) fn save(source: &Path, target: &Path) -> io::Result<Value> {
-    signature(source)?;
-    let before = graph(source)?;
-    copy(source, target)?;
-    if graph(source)? != before || graph(target)? != before {
-        return Err(invalid());
-    }
-    signature(target)?;
+// Keep the failing stage while exposing only fixed reason codes. Metadata and
+// signature equality remain mandatory; diagnostic classification is no fallback.
+pub(super) fn save(source: &Path, target: &Path) -> Result<Value, &'static str> {
+    signature(source).map_err(|_| "maintenance_checkpoint_bundle_source_signature")?;
+    let before = graph(source).map_err(|_| "maintenance_checkpoint_bundle_source_graph")?;
+    copy(source, target).map_err(|_| "maintenance_checkpoint_bundle_copy")?;
+    verify_graphs(source, target, &before)?;
+    signature(target).map_err(|_| "maintenance_checkpoint_bundle_saved_signature")?;
     Ok(before)
 }
+fn verify_graphs(source: &Path, target: &Path, before: &Value) -> Result<(), &'static str> {
+    if graph(source).map_err(|_| "maintenance_checkpoint_bundle_source_recheck")? != *before {
+        return Err("maintenance_checkpoint_bundle_source_changed");
+    }
+    if graph(target).map_err(|_| "maintenance_checkpoint_bundle_saved_graph")? != *before {
+        return Err("maintenance_checkpoint_bundle_saved_graph_mismatch");
+    }
+    Ok(())
+}
+
 pub(super) fn verify(source: &Path, expected: &Value) -> io::Result<()> {
     if graph(source)? != *expected {
         return Err(invalid());
@@ -340,13 +371,24 @@ pub(super) fn stage(
     target: &Path,
     expected: &Value,
 ) -> io::Result<std::path::PathBuf> {
-    verify(source, expected)?;
+    stage_with_verifier(source, target, expected, verify)
+}
+fn stage_with_verifier(
+    source: &Path,
+    target: &Path,
+    expected: &Value,
+    mut verify_bundle: impl FnMut(&Path, &Value) -> io::Result<()>,
+) -> io::Result<std::path::PathBuf> {
+    verify_bundle(source, expected)?;
     if target.canonicalize()? != target {
         return Err(invalid());
     }
     let staged = target.with_extension("atc-restore-pending");
     copy(source, &staged)?;
-    verify(&staged, expected)?;
+    // Reobserve the actual saved source, including its signature, after copying.
+    // The destination must independently match the original retained graph too.
+    verify_bundle(source, expected)?;
+    verify_bundle(&staged, expected)?;
     Ok(staged)
 }
 pub(super) fn commit(staged: &Path, target: &Path) -> io::Result<()> {
@@ -382,6 +424,209 @@ mod tests {
         fs::create_dir(&p).unwrap();
         p.canonicalize().unwrap()
     }
+    #[test]
+    fn restore_stage_rechecks_actual_source_and_destination_before_return() {
+        // Exercise the real copier/graph with an unsigned benign fixture. The
+        // verifier seam replaces only signature verification; production uses verify.
+        for refusal in [None, Some(2), Some(3)] {
+            let p = fixture();
+            let source = p.join("saved");
+            let target = p.join("installed");
+            fs::create_dir(&source).unwrap();
+            fs::create_dir(&target).unwrap();
+            fs::write(source.join("resource"), b"checkpoint").unwrap();
+            fs::write(target.join("resource"), b"live candidate").unwrap();
+            fs::write(p.join("config"), b"live config").unwrap();
+            fs::write(p.join("database"), b"live database").unwrap();
+            let before = graph(&source).unwrap();
+            let live = graph(&target).unwrap();
+            let mut checked = Vec::new();
+            let result = stage_with_verifier(&source, &target, &before, |path, expected| {
+                checked.push(path.to_path_buf());
+                assert_eq!(graph(path)?, *expected);
+                if refusal == Some(checked.len()) {
+                    return Err(invalid());
+                }
+                Ok(())
+            });
+            let pending = target.with_extension("atc-restore-pending");
+            assert_eq!(checked[0], source);
+            assert_eq!(checked[1], source);
+            if refusal != Some(2) {
+                assert_eq!(checked[2], pending);
+            }
+            assert_eq!(result.is_err(), refusal.is_some());
+            assert!(pending.exists());
+            assert_eq!(graph(&source).unwrap(), before);
+            assert_eq!(graph(&pending).unwrap(), before);
+            assert_eq!(graph(&target).unwrap(), live);
+            assert_eq!(fs::read(p.join("config")).unwrap(), b"live config");
+            assert_eq!(fs::read(p.join("database")).unwrap(), b"live database");
+            // Pending evidence remains an exclusive-create blocker, even on error.
+            assert!(
+                stage_with_verifier(&source, &target, &before, |path, expected| {
+                    if graph(path)? != *expected {
+                        return Err(invalid());
+                    }
+                    Ok(())
+                })
+                .is_err()
+            );
+            fs::remove_dir_all(p).unwrap();
+        }
+    }
+    #[test]
+    fn restore_stage_refuses_postcopy_metadata_mismatch_and_retains_pending() {
+        for changed_source in [true, false] {
+            let p = fixture();
+            let source = p.join("saved");
+            let target = p.join("installed");
+            fs::create_dir(&source).unwrap();
+            fs::create_dir(&target).unwrap();
+            fs::write(source.join("resource"), b"checkpoint").unwrap();
+            fs::write(target.join("resource"), b"live candidate").unwrap();
+            let expected = graph(&source).unwrap();
+            let live = graph(&target).unwrap();
+            let mut checks = 0;
+            let result = stage_with_verifier(&source, &target, &expected, |path, before| {
+                checks += 1;
+                // Benign deterministic metadata fixture at the postcopy verifier
+                // boundary: independently reject source and destination mismatch.
+                if (changed_source && checks == 2) || (!changed_source && checks == 3) {
+                    let resource = path.join("resource");
+                    let mode = fs::metadata(&resource)?.permissions().mode() ^ 0o100;
+                    fs::set_permissions(resource, fs::Permissions::from_mode(mode))?;
+                }
+                if graph(path)? != *before {
+                    return Err(invalid());
+                }
+                Ok(())
+            });
+            assert!(result.is_err());
+            assert_eq!(checks, if changed_source { 2 } else { 3 });
+            assert_eq!(graph(&target).unwrap(), live);
+            let staged = target.with_extension("atc-restore-pending");
+            assert!(staged.exists());
+            assert_eq!(graph(&source).unwrap() != expected, changed_source);
+            assert_eq!(graph(&staged).unwrap() != expected, !changed_source);
+            fs::remove_dir_all(p).unwrap();
+        }
+    }
+    #[test]
+    fn reserved_root_metadata_roundtrip_and_refusal() {
+        let p = fixture();
+        let source = p.join("Synthetic.app");
+        let saved = p.join("Saved.app");
+        fs::create_dir_all(source.join("Contents")).unwrap();
+        fs::write(source.join("Contents/resource"), b"synthetic resource").unwrap();
+        symlink("resource", source.join("Contents/link")).unwrap();
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "com.atc.synthetic.root", "root metadata"])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success());
+        assert!(Command::new("/bin/chmod")
+            .args(["+a", "everyone allow readattr"])
+            .arg(&source)
+            .status()
+            .unwrap()
+            .success());
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o750)).unwrap();
+        // Preflight the actual native no-follow observer, including missing-node refusal.
+        assert_eq!(fs::symlink_metadata(&source).unwrap().uid(), unsafe {
+            libc::geteuid()
+        });
+        let before = graph(&source).unwrap();
+        assert!(!before[0]["metadata"]["xattrs"]
+            .as_array()
+            .unwrap()
+            .is_empty());
+        assert!(!before[0]["metadata"]["acl"].as_array().unwrap().is_empty());
+        assert!(before.as_array().unwrap().iter().any(|e| {
+            e["path"] == "Contents/link" && e["kind"] == "symlink" && e["link"] == "resource"
+        }));
+        assert!(graph(&p.join("missing")).is_err());
+        copy(&source, &saved).unwrap();
+        let after = graph(&source).unwrap();
+        let copied = graph(&saved).unwrap();
+        // Opt-in evidence contains only synthetic graph metadata and digests.
+        if let Some(out) = std::env::var_os("ATC_SYNTHETIC_GRAPH_EVIDENCE") {
+            let out = std::path::PathBuf::from(out);
+            fs::create_dir(&out).unwrap();
+            for (name, value) in [
+                ("source-before", &before),
+                ("source-after", &after),
+                ("saved", &copied),
+            ] {
+                fs::write(
+                    out.join(format!("{name}.json")),
+                    serde_json::to_vec_pretty(value).unwrap(),
+                )
+                .unwrap();
+            }
+            fs::write(out.join("fixture-path.txt"), p.to_string_lossy().as_bytes()).unwrap();
+        }
+        assert_eq!(after, before, "copy changed source");
+        assert_eq!(copied, before, "reserved destination root lost metadata");
+        assert_eq!(verify_graphs(&source, &saved, &before), Ok(()));
+        assert!(copy(&source, &saved).is_err(), "existing graph must refuse");
+        assert!(Command::new("/usr/bin/xattr")
+            .args(["-w", "com.atc.synthetic.root", "damaged"])
+            .arg(&saved)
+            .status()
+            .unwrap()
+            .success());
+        assert_eq!(
+            verify_graphs(&source, &saved, &before),
+            Err("maintenance_checkpoint_bundle_saved_graph_mismatch")
+        );
+        assert_eq!(graph(&source).unwrap(), before);
+        if let Some(out) = std::env::var_os("ATC_SYNTHETIC_GRAPH_EVIDENCE") {
+            let out = std::path::PathBuf::from(out);
+            fs::write(
+                out.join("saved-after-damage.json"),
+                serde_json::to_vec_pretty(&graph(&saved).unwrap()).unwrap(),
+            )
+            .unwrap();
+            fs::write(
+                out.join("refusal.txt"),
+                "maintenance_checkpoint_bundle_saved_graph_mismatch\nsource unchanged\nexisting target refused\n",
+            )
+            .unwrap();
+        }
+        fs::remove_dir_all(p).unwrap();
+    }
+    #[test]
+    fn checkpoint_diagnostics_distinguish_copy_and_graph_failures_without_relaxing_equality() {
+        let p = fixture();
+        let source = p.join("source");
+        let target = p.join("saved");
+        fs::create_dir(&source).unwrap();
+        fs::write(source.join("resource"), b"preserved").unwrap();
+        let before = graph(&source).unwrap();
+        copy(&source, &target).unwrap();
+        assert_eq!(verify_graphs(&source, &target, &before), Ok(()));
+        // A metadata-only change must still refuse, even when all bytes match.
+        fs::set_permissions(target.join("resource"), fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &before),
+            Err("maintenance_checkpoint_bundle_saved_graph_mismatch")
+        );
+        fs::write(source.join("resource"), b"changed").unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &before),
+            Err("maintenance_checkpoint_bundle_source_changed")
+        );
+        let changed = graph(&source).unwrap();
+        fs::remove_dir_all(&target).unwrap();
+        assert_eq!(
+            verify_graphs(&source, &target, &changed),
+            Err("maintenance_checkpoint_bundle_saved_graph")
+        );
+        fs::remove_dir_all(p).unwrap();
+    }
+
     #[test]
     fn resource_caps_fail_closed() {
         let p = fixture();

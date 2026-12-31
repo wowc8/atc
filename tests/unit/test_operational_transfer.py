@@ -25,6 +25,9 @@ home = Path(os.environ['ATC_HOME'])
 async def resources(app):
     async with aiosqlite.connect(home / 'state.db') as db:
         await db.execute('CREATE TABLE sessions(status,id,provider,host,tmux_pane)')
+        await db.execute(
+            'CREATE TABLE provider_helper_runs(id,provider,helper_id,parent_session_id,status)'
+        )
         await db.execute('CREATE TABLE payload(value)')
         await db.execute("INSERT INTO payload VALUES ('retained')")
         await db.commit()

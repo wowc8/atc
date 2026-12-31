@@ -1,0 +1,45 @@
+   Compiling atc v0.1.0 (/Users/mcole_studio/AI_Stack/agents/stack_overflow/atc-feedback-integrated-0627-sol/src-tauri)
+warning: function `replace` is never used
+  --> src/transaction_files.rs:26:8
+   |
+26 | pub fn replace(source: &Path, target: &Path) -> Result<(), &'static str> {
+   |        ^^^^^^^
+   |
+   = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: `atc` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 9.57s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/atc_lib-3b1b3957d9d7fec4)
+
+running 24 tests
+test maintenance::tests::continuation_is_not_called_when_install_or_readiness_fails ... ok
+
+thread 'maintenance::tests::panic_leaves_transaction_fenced_and_not_reusable' (3702527) panicked at src/maintenance_tests.rs:575:13:
+installer panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test maintenance::tests::failed_spawn_releases_reservation_but_never_reuses_generation ... ok
+test maintenance::tests::active_and_unknown_work_never_stop_or_apply ... ok
+test maintenance::tests::generations_must_not_wrap ... ok
+test maintenance::tests::owned_process_never_adopts_external_or_duplicate_children ... ok
+test maintenance::tests::partial_candidate_start_recovers_only_after_confirmed_stop ... ok
+test maintenance::tests::candidate_must_be_stopped_before_rollback_can_write ... ok
+test maintenance::tests::coordinator_is_single_use_even_after_failure ... ok
+test maintenance::tests::failed_candidate_readiness_recovers_only_with_a_new_verified_generation ... ok
+test maintenance::tests::old_receiver_cannot_remove_new_child ... ok
+test maintenance::tests::installed_payload_acceptance_failure_rolls_back_before_candidate_start ... ok
+test maintenance::tests::finish_failure_never_reports_success ... ok
+test maintenance::tests::operation_failure_rolls_back_before_starting_a_fresh_paused_generation ... ok
+test maintenance::tests::continuation_is_generation_bound_after_readiness_before_finish ... ok
+test maintenance::tests::continuation_failure_stops_candidate_before_rollback_without_replay ... ok
+test maintenance::tests::partial_start_is_stopped_before_rollback ... ok
+test maintenance::tests::prerequisites_fail_closed_before_operation ... ok
+test maintenance::tests::readiness_must_be_paused_fenced_and_generation_bound ... ok
+test maintenance::tests::restore_requires_persistent_review_mode ... ok
+test maintenance::tests::rollback_write_failure_never_restarts ... ok
+test maintenance::tests::stale_readiness_cannot_commit_or_report_successful_rollback ... ok
+test maintenance::tests::success_orders_fence_drain_exit_lease_checkpoint_apply_paused_restart_ready ... ok
+test maintenance::tests::unavailable_never_calls_operation ... ok
+test maintenance::tests::panic_leaves_transaction_fenced_and_not_reusable ... ok
+
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 107 filtered out; finished in 0.00s
+

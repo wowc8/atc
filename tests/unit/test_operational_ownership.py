@@ -1,6 +1,8 @@
 """Combined production ownership/admission seam, with disposable homes only."""
 
+import os
 from contextlib import asynccontextmanager
+from unittest.mock import Mock
 
 import pytest
 from fastapi import FastAPI
@@ -84,9 +86,23 @@ def test_unresolved_native_intent_blocks_app_factory_before_settings(monkeypatch
         marker.symlink_to(tmp_path / "missing")
     calls = []
     monkeypatch.setattr(module, "load_settings", lambda *args: calls.append("settings"))
-    with pytest.raises(ValueError, match="maintenance_intent_unresolved"):
+    before = marker.lstat()
+    # The universal pre-settings gate now refuses before HomeLease is constructed.
+    with pytest.raises(ValueError, match="maintenance_recovery_required"):
         module.create_app()
     assert calls == []
+    assert marker.lstat() == before
+
+    # Independently preserve the deeper ownership refusal and descriptor cleanup.
+    close = Mock(wraps=os.close)
+    with monkeypatch.context() as probe:
+        probe.setattr(os, "close", close)
+        with pytest.raises(ValueError, match="maintenance_intent_unresolved"):
+            HomeLease(tmp_path)
+    close.assert_called_once()
+    with pytest.raises(OSError):
+        os.fstat(close.call_args.args[0])
+    assert marker.lstat() == before
     # Failed startup released only its own descriptor; unresolved intent remains.
     marker.unlink() if kind != "directory" else marker.rmdir()
     lease = HomeLease(tmp_path)
