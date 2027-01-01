@@ -386,12 +386,17 @@ def test_workflow_gate_and_env_only_secret_transport() -> None:
     config = yaml.safe_load(workflow)
     for step in config["jobs"]["build"]["steps"]:
         assert "secrets." not in step.get("run", "")
-    # The manifest job may use Ubuntu, but shipped builds are Apple Silicon only.
+    # Only Intel Macs are excluded; Linux remains a shipped build.
     builds = config["jobs"]["build"]["strategy"]["matrix"]["include"]
     assert builds == [{
         "platform": "macos-15",
         "args": "--target aarch64-apple-darwin --bundles app,dmg",
         "rust_target": "aarch64-apple-darwin",
+    }, {
+        "platform": "ubuntu-22.04",
+        "args": "--bundles deb,appimage",
+        "rust_target": "x86_64-unknown-linux-gnu",
     }]
     assert "macos-15-intel" not in workflow
-    assert "--bundles deb,appimage" not in workflow
+    assert "Install Linux system deps" in workflow
+    assert "--pattern '*.AppImage*'" in workflow

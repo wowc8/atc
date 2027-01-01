@@ -25,8 +25,9 @@ def client():
     return TestClient(app)
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def disposable_home(tmp_path, monkeypatch):
+    # Plugin registration is global: only explicit consumers may change HOME.
     home = tmp_path / "os-home"
     home.mkdir()
     monkeypatch.setenv("HOME", str(home))
