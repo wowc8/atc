@@ -101,6 +101,61 @@ const codexProject: Project = {
 };
 
 describe("LeaderConsole", () => {
+  it("does not launch while Leader inventory is still unresolved", async () => {
+    const { rerender } = render(
+      <LeaderConsole
+        projectId="proj-1"
+        project={codexProject}
+        leader={undefined}
+        onRefresh={vi.fn()}
+      />,
+    );
+    await Promise.resolve();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    rerender(
+      <LeaderConsole
+        projectId="proj-1"
+        project={codexProject}
+        leader={{
+          ...idleLeader,
+          agents_paused: true,
+          runtime_status: "unavailable",
+        }}
+        onRefresh={vi.fn()}
+      />,
+    );
+    await Promise.resolve();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeEnabled();
+  });
+  it.each([true, false])(
+    "shows Start without auto-resuming a historical Leader (paused=%s)",
+    async (paused) => {
+      render(
+        <LeaderConsole
+          projectId="proj-1"
+          project={codexProject}
+          leader={{
+            ...managingLeader,
+            status: "idle",
+            persisted_status: "managing",
+            runtime_status: "unavailable",
+            agents_paused: paused,
+          }}
+          onRefresh={vi.fn()}
+        />,
+      );
+      expect(
+        screen.getByRole("button", { name: /start/i }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: /stop/i }),
+      ).not.toBeInTheDocument();
+      await Promise.resolve();
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it("hides GitHub without issuing PR requests", () => {
     render(
       <LeaderConsole

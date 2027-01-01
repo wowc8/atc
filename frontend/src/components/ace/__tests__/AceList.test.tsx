@@ -62,6 +62,48 @@ const baseSessions: Session[] = [
 ];
 
 describe("AceList", () => {
+  it.each([
+    ["unavailable", "disconnected", "Recovery required"],
+    ["unknown", "error", "Inspect runtime"],
+  ] as const)(
+    "does not show stale Stop for %s runtime",
+    (runtime_status, status, label) => {
+      renderWithProviders(
+        <AceList
+          projectId="proj-1"
+          sessions={[
+            {
+              ...baseSessions[0]!,
+              status,
+              runtime_status,
+              persisted_status: "working",
+              agents_paused: true,
+            },
+          ]}
+          onRefresh={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTitle("Stop")).not.toBeInTheDocument();
+      expect(screen.getByText(label)).toBeDisabled();
+    },
+  );
+
+  it("retains Stop for a verified live Ace during paused recovery", () => {
+    renderWithProviders(
+      <AceList
+        projectId="proj-1"
+        sessions={[
+          {
+            ...baseSessions[0]!,
+            runtime_status: "available",
+            agents_paused: true,
+          },
+        ]}
+        onRefresh={vi.fn()}
+      />,
+    );
+    expect(screen.getByTitle("Stop")).toBeEnabled();
+  });
   it("renders the ace list", () => {
     renderWithProviders(
       <AceList projectId="proj-1" sessions={[]} onRefresh={vi.fn()} />,
@@ -73,19 +115,29 @@ describe("AceList", () => {
     renderWithProviders(
       <AceList projectId="proj-1" sessions={[]} onRefresh={vi.fn()} />,
     );
-    expect(screen.getByText("No aces yet. Create one above.")).toBeInTheDocument();
+    expect(
+      screen.getByText("No aces yet. Create one above."),
+    ).toBeInTheDocument();
   });
 
   it("shows session count", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+      />,
     );
     expect(screen.getByText("2")).toBeInTheDocument();
   });
 
   it("shows session names in tabs", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+      />,
     );
     expect(screen.getByText("alpha")).toBeInTheDocument();
     expect(screen.getByText("bravo")).toBeInTheDocument();
@@ -116,14 +168,22 @@ describe("AceList", () => {
 
   it("shows Stop button for running sessions", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+      />,
     );
     expect(screen.getAllByTitle("Stop").length).toBe(1);
   });
 
   it("shows Start button for idle sessions", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+      />,
     );
     expect(screen.getAllByTitle("Start").length).toBe(1);
   });
@@ -131,7 +191,12 @@ describe("AceList", () => {
   // Compact mode tests
   it("renders compact mode", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} compact />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+        compact
+      />,
     );
     const list = screen.getByTestId("ace-list");
     expect(list).toHaveClass("ace-list--compact");
@@ -139,21 +204,35 @@ describe("AceList", () => {
 
   it("shows Aces heading in compact mode", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} compact />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+        compact
+      />,
     );
     expect(screen.getByText("Aces")).toBeInTheDocument();
   });
 
   it("shows Aces heading in default mode", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+      />,
     );
     expect(screen.getByText("Aces")).toBeInTheDocument();
   });
 
   it("shows mini cards in compact mode", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} compact />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+        compact
+      />,
     );
     expect(screen.getByText("alpha")).toBeInTheDocument();
     expect(screen.getByText("bravo")).toBeInTheDocument();
@@ -177,7 +256,12 @@ describe("AceList", () => {
 
   it("shows session count in compact mode", () => {
     renderWithProviders(
-      <AceList projectId="proj-1" sessions={baseSessions} onRefresh={vi.fn()} compact />,
+      <AceList
+        projectId="proj-1"
+        sessions={baseSessions}
+        onRefresh={vi.fn()}
+        compact
+      />,
     );
     expect(screen.getByText("2")).toBeInTheDocument();
   });

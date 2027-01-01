@@ -21,6 +21,35 @@ lease admission. Historical markers still block ordinary startup. See the
 [startup reconciliation runbook](startup-reconciliation.md) for consent, refusal,
 interruption and outstanding real-reboot/packaged acceptance gates.
 
+## Leader runtime status after paused recovery
+
+The manager detail API projects historical planning/managing state through bounded,
+read-only provider inspection even when `agents_paused` skips reconnect/cleanup.
+Unavailable bindings display idle (Start); inspection uncertainty displays error,
+not a false running claim. `persisted_status`, `runtime_status`, and `agents_paused`
+retain the distinction. An unowned Codex pane is unknown, not a current-generation
+Leader. Neither a missing binding nor a stale pane ID proves historical process
+exit. No records or recovery markers are repaired/deleted by this projection.
+The console suppresses automatic start for paused/historical unavailable Leaders.
+It also requires a resolved Leader inventory with explicit `agents_paused=false`:
+project metadata arrives before the bounded manager inspection, so an undefined
+Leader cannot authorize automatic work. A new/missing Leader still has manual Start.
+Explicit Start rechecks availability before reusing an active DB session, preserves
+historical rows, and refuses replacement when inspection is unknown. Kickoff
+acknowledgment semantics are unchanged.
+
+Ace lists use the same read-only provider-bound inspection (at most eight concurrent
+inspections, each bounded to three seconds). Historical status is returned separately
+as `persisted_status`; unavailable active bindings project `disconnected`, uncertainty
+projects `error`. The list and console show Recovery required / Inspect runtime rather
+than false Stop or unsafe Start controls. Verified live Aces retain their controls,
+including while automatic agents are paused. Ace Start is instruction delivery to an
+existing runtime, not a respawn operation: it freshly verifies availability before any
+status write and refuses unavailable/unknown bindings without spawning or resuming.
+No polling intermediate state is emitted. Leader Start also inspects error/disconnected
+rows and previous-provider bindings; unknown bindings or a still-live old provider
+cannot trigger replacement. This is availability, not proof of historical process exit.
+
 ## Ordinary signed updater button (draft acceptance pending)
 
 Decision [057](design_logs/057-updater-button.md) supersedes the historical false
