@@ -15,6 +15,8 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from fastapi import FastAPI, Request  # noqa: TC002 -- endpoint annotation runtime resolution
 from fastapi.responses import JSONResponse
 
+from atc.core.home_lock import lock_path
+
 
 class HomeLease:
     """Nonblocking, kernel-released lease over a canonical existing backend home."""
@@ -27,7 +29,7 @@ class HomeLease:
         if not self.home.is_dir():
             raise ValueError("Backend home must be a directory")
         # Outside the home: review homes remain byte-for-byte unchanged.
-        path = self.home.parent / (".atc-backend-" + self.home.name + ".lock")
+        path = lock_path(self.home, create=True)
         self.fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         try:
             info = os.fstat(self.fd)
@@ -84,7 +86,7 @@ class HomeLease:
 
         if not getattr(self, "replacement", False) or self.fd < 0:
             raise ValueError("replacement_lease_mismatch")
-        path = self.home.parent / (".atc-backend-" + self.home.name + ".lock")
+        path = lock_path(self.home)
         actual, expected = os.fstat(self.fd), path.stat(follow_symlinks=False)
         if (
             not stat.S_ISREG(actual.st_mode)

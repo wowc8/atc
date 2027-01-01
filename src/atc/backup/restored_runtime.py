@@ -47,7 +47,9 @@ def validate(home: Path, fd: int, transaction: str) -> dict[str, Any]:
 
     if home.resolve(strict=True) != home:
         raise ValueError("restore_home_not_canonical")
-    lock = home.parent / (".atc-backend-" + home.name + ".lock")
+    from atc.core.home_lock import lock_path
+
+    lock = lock_path(home)
     actual, expected = os.fstat(fd), lock.stat(follow_symlinks=False)
     if (
         not stat.S_ISREG(actual.st_mode)

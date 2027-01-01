@@ -228,16 +228,7 @@ pub(crate) fn validate_lease(
     {
         return Err("shell_stage_home_invalid");
     }
-    let name = continuation
-        .home
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("shell_stage_home_invalid")?;
-    let lock = continuation
-        .home
-        .parent()
-        .ok_or("shell_stage_home_invalid")?
-        .join(format!(".atc-backend-{name}.lock"));
+    let lock = crate::owned_transport::home_lock::lock_path(&continuation.home, false)?;
     let held = lease.metadata().map_err(|_| "shell_stage_lease_invalid")?;
     let actual = fs::symlink_metadata(lock).map_err(|_| "shell_stage_lease_invalid")?;
     if !held.is_file()

@@ -17,7 +17,9 @@ from atc.backup.activation import _read
 def retained(home: Path, fd: int) -> None:
     if home.resolve(strict=True) != home:
         raise ValueError("restore_source_not_canonical")
-    path = home.parent / (".atc-backend-" + home.name + ".lock")
+    from atc.core.home_lock import lock_path
+
+    path = lock_path(home)
     actual, expected = os.fstat(fd), path.stat(follow_symlinks=False)
     if (
         not stat.S_ISREG(actual.st_mode)

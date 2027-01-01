@@ -16,12 +16,7 @@ fn acquire(home: &Path) -> Result<std::fs::File, &'static str> {
     if home.canonicalize().map_err(|_| "restore_home_invalid")? != home {
         return Err("restore_home_invalid");
     }
-    let lock = home.parent().ok_or("restore_home_invalid")?.join(format!(
-        ".atc-backend-{}.lock",
-        home.file_name()
-            .and_then(|s| s.to_str())
-            .ok_or("restore_home_invalid")?
-    ));
+    let lock = crate::owned_transport::home_lock::lock_path(home, false)?;
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
