@@ -107,23 +107,32 @@ async def start_leader(
             SessionStatus.DISCONNECTED.value,
         ):
             if existing.provider == provider:
-                return leader.session_id
-            logger.warning(
-                "Leader session %s provider mismatch on reuse "
-                "(session=%s current=%s) — refusing reuse",
-                leader.session_id,
-                existing.provider,
-                provider,
-            )
-            await db_ops.update_session_status(
-                conn, leader.session_id, SessionStatus.DISCONNECTED.value
-            )
-            await conn.execute(
-                "UPDATE leaders SET session_id = NULL, status = 'idle',"
-                " updated_at = datetime('now') WHERE id = ?",
-                (leader.id,),
-            )
-            await conn.commit()
+                from atc.leader.runtime_status import leader_runtime_status
+
+                availability = await leader_runtime_status(existing)
+                if availability == "available":
+                    return leader.session_id
+                if availability == "unknown":
+                    raise RuntimeError("Leader runtime status unknown; inspect before restarting")
+                # No usable binding: explicit Start creates a new session below.
+                # Preserve the historical row; this is not proof of process exit.
+            else:
+                logger.warning(
+                    "Leader session %s provider mismatch on reuse "
+                    "(session=%s current=%s) — refusing reuse",
+                    leader.session_id,
+                    existing.provider,
+                    provider,
+                )
+                await db_ops.update_session_status(
+                    conn, leader.session_id, SessionStatus.DISCONNECTED.value
+                )
+                await conn.execute(
+                    "UPDATE leaders SET session_id = NULL, status = 'idle',"
+                    " updated_at = datetime('now') WHERE id = ?",
+                    (leader.id,),
+                )
+                await conn.commit()
 
     # Create manager session (DB-first)
 

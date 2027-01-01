@@ -61,6 +61,12 @@ export default function LeaderConsole({
     if (
       isTerminalProvider &&
       isIdle &&
+      !leader?.agents_paused &&
+      !(
+        leader?.runtime_status === "unavailable" &&
+        (leader.persisted_status === "planning" ||
+          leader.persisted_status === "managing")
+      ) &&
       !loading &&
       !autoStarted.current &&
       !userStopped.current
@@ -68,7 +74,15 @@ export default function LeaderConsole({
       autoStarted.current = true;
       void handleStart();
     }
-  }, [isTerminalProvider, isIdle, loading, projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [
+    isTerminalProvider,
+    isIdle,
+    loading,
+    projectId,
+    leader?.agents_paused,
+    leader?.runtime_status,
+    leader?.persisted_status,
+  ]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function handleStart() {
     userStopped.current = false;

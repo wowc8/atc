@@ -64,6 +64,9 @@ class LeaderResponse(BaseModel):
     id: str
     project_id: str
     status: str
+    persisted_status: str | None = None
+    runtime_status: str = "unknown"
+    agents_paused: bool = False
     session_id: str | None = None
     goal: str | None = None
     created_at: str
@@ -330,10 +333,24 @@ async def get_leader(project_id: str, request: Request) -> LeaderResponse:
     leader = await db_ops.get_leader_by_project(db, project_id)
     if leader is None:
         raise HTTPException(status_code=404, detail="No leader for this project")
+    from atc.leader.runtime_status import leader_runtime_status
+
+    session = await db_ops.get_session(db, leader.session_id) if leader.session_id else None
+    availability = await leader_runtime_status(session)
+    # Project historical workflow state without rewriting recovery evidence.
+    status = leader.status
+    if status in {"planning", "managing"}:
+        if availability == "unavailable":
+            status = "idle"
+        elif availability == "unknown":
+            status = "error"
     return LeaderResponse(
         id=leader.id,
         project_id=leader.project_id,
-        status=leader.status,
+        status=status,
+        persisted_status=leader.status,
+        runtime_status=availability,
+        agents_paused=bool(getattr(request.app.state, "agents_paused", False)),
         session_id=leader.session_id,
         goal=leader.goal,
         created_at=leader.created_at,

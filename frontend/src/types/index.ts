@@ -36,6 +36,9 @@ export interface Leader {
   context: Record<string, unknown> | null;
   goal: string | null;
   status: "idle" | "planning" | "managing" | "paused" | "error";
+  persisted_status?: string | null;
+  runtime_status?: "available" | "unavailable" | "unknown";
+  agents_paused?: boolean;
   created_at: string;
   updated_at: string;
 }
