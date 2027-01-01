@@ -182,6 +182,15 @@ class TestDBFirstCreation:
 class TestAtomicInstructionSending:
     """Verify that start_ace uses atomic instruction sending."""
 
+    @pytest.fixture(autouse=True)
+    def available_mock_runtime(self):
+        # Spawn is mocked below, so explicitly supply fresh binding evidence.
+        with patch(
+            "atc.runtime.availability.runtime_availability",
+            new=AsyncMock(return_value="available"),
+        ):
+            yield
+
     @pytest.mark.asyncio
     @patch("atc.session.ace._send_session_instruction", new_callable=AsyncMock)
     @patch(

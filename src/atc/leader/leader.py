@@ -98,41 +98,23 @@ async def start_leader(
     provider_cfg = _current_provider_config(conn)
     provider = provider_cfg.default
 
-    # If leader already has an active session, only reuse it when the stamped
-    # provider still matches the current desired provider.
+    # Inspect every linked row using its stamped provider, even historical
+    # error/disconnected rows and provider switches. DB state is not exit proof.
     if leader.session_id:
         existing = await db_ops.get_session(conn, leader.session_id)
-        if existing and existing.status not in (
-            SessionStatus.ERROR.value,
-            SessionStatus.DISCONNECTED.value,
-        ):
-            if existing.provider == provider:
-                from atc.leader.runtime_status import leader_runtime_status
+        if existing:
+            from atc.leader.runtime_status import leader_runtime_status
 
-                availability = await leader_runtime_status(existing)
-                if availability == "available":
-                    return leader.session_id
-                if availability == "unknown":
-                    raise RuntimeError("Leader runtime status unknown; inspect before restarting")
-                # No usable binding: explicit Start creates a new session below.
-                # Preserve the historical row; this is not proof of process exit.
-            else:
-                logger.warning(
-                    "Leader session %s provider mismatch on reuse "
-                    "(session=%s current=%s) — refusing reuse",
-                    leader.session_id,
-                    existing.provider,
-                    provider,
-                )
-                await db_ops.update_session_status(
-                    conn, leader.session_id, SessionStatus.DISCONNECTED.value
-                )
-                await conn.execute(
-                    "UPDATE leaders SET session_id = NULL, status = 'idle',"
-                    " updated_at = datetime('now') WHERE id = ?",
-                    (leader.id,),
-                )
-                await conn.commit()
+            availability = await leader_runtime_status(existing)
+            if availability == "unknown":
+                raise RuntimeError("Leader runtime status unknown; inspect before restarting")
+            if availability == "available":
+                if existing.provider != provider:
+                    raise RuntimeError(
+                        "Leader runtime still available with previous provider; stop first"
+                    )
+                return leader.session_id
+            # Explicit Start may create a new binding; preserve historical rows.
 
     # Create manager session (DB-first)
 

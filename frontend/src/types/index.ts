@@ -44,6 +44,9 @@ export interface Leader {
 }
 
 export interface Session {
+  persisted_status?: string | null;
+  runtime_status?: "available" | "unavailable" | "unknown";
+  agents_paused?: boolean;
   id: string;
   project_id: string;
   session_type: "ace" | "manager" | "tower";

@@ -584,6 +584,14 @@ async def start_ace(
     if session is None:
         raise ValueError(f"Session {session_id} not found")
 
+    from atc.runtime.availability import runtime_availability
+
+    availability = await runtime_availability(session)
+    if availability != "available":
+        raise RuntimeError(
+            f"Ace runtime {availability}; inspect/recover explicitly before Start. "
+            "No runtime was spawned or resumed."
+        )
     current = SessionStatus(session.status)
     await transition(session_id, current, SessionStatus.WORKING, event_bus)
     await db_ops.update_session_status(conn, session_id, SessionStatus.WORKING.value)

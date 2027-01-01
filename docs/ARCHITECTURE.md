@@ -35,6 +35,18 @@ explicit Start rechecks availability before reusing an active DB session, preser
 historical rows, and refuses replacement when inspection is unknown. Kickoff
 acknowledgment semantics are unchanged.
 
+Ace lists use the same read-only provider-bound inspection (at most eight concurrent
+inspections, each bounded to three seconds). Historical status is returned separately
+as `persisted_status`; unavailable active bindings project `disconnected`, uncertainty
+projects `error`. The list and console show Recovery required / Inspect runtime rather
+than false Stop or unsafe Start controls. Verified live Aces retain their controls,
+including while automatic agents are paused. Ace Start is instruction delivery to an
+existing runtime, not a respawn operation: it freshly verifies availability before any
+status write and refuses unavailable/unknown bindings without spawning or resuming.
+No polling intermediate state is emitted. Leader Start also inspects error/disconnected
+rows and previous-provider bindings; unknown bindings or a still-live old provider
+cannot trigger replacement. This is availability, not proof of historical process exit.
+
 ## Ordinary signed updater button (draft acceptance pending)
 
 Decision [057](design_logs/057-updater-button.md) supersedes the historical false

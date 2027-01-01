@@ -129,7 +129,18 @@ export default function AceConsole({
               )}
             </div>
             <div className="ace-console__controls">
-              {!isRunning(activeSession) ? (
+              {activeSession.runtime_status === "unknown" ||
+              activeSession.runtime_status === "unavailable" ? (
+                <button
+                  className="btn btn-sm"
+                  disabled
+                  title="Inspect Ace runtime before recovery"
+                >
+                  {activeSession.runtime_status === "unknown"
+                    ? "Inspect runtime"
+                    : "Recovery required"}
+                </button>
+              ) : !isRunning(activeSession) ? (
                 <button
                   className="btn btn-sm btn-primary"
                   onClick={() => handleStart(activeSession.id)}

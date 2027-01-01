@@ -255,7 +255,18 @@ export default function AceList({
                 />
               </button>
               <div className="ace-list__tab-actions">
-                {!isRunning(session) ? (
+                {session.runtime_status === "unknown" ||
+                session.runtime_status === "unavailable" ? (
+                  <button
+                    className="btn btn-sm"
+                    disabled
+                    title="Inspect Ace runtime before recovery"
+                  >
+                    {session.runtime_status === "unknown"
+                      ? "Inspect runtime"
+                      : "Recovery required"}
+                  </button>
+                ) : !isRunning(session) ? (
                   <button
                     className="btn btn-sm"
                     onClick={() => handleStart(session.id)}

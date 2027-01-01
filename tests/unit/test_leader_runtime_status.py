@@ -36,7 +36,7 @@ async def test_manager_projects_live_status_without_repair(paused, alive, expect
         state = SimpleNamespace(db=conn, agents_paused=paused)
         request = Request({"type": "http", "app": SimpleNamespace(state=state)})
         with patch(
-            "atc.leader.runtime_status.RuntimeService.inspect_session_record",
+            "atc.runtime.availability.RuntimeService.inspect_session_record",
             new=AsyncMock(return_value=SimpleNamespace(alive=alive)),
         ):
             response = await get_leader(project.id, request)
@@ -56,7 +56,7 @@ async def test_inspection_error_is_unknown_not_exit():
     from atc.leader.runtime_status import leader_runtime_status
 
     with patch(
-        "atc.leader.runtime_status.RuntimeService.inspect_session_record",
+        "atc.runtime.availability.RuntimeService.inspect_session_record",
         new=AsyncMock(side_effect=RuntimeError("unavailable")),
     ):
         assert await leader_runtime_status(SimpleNamespace(tmux_pane="%old")) == "unknown"
@@ -67,7 +67,7 @@ async def test_unowned_live_pane_is_not_current_generation_truth():
     from atc.leader.runtime_status import leader_runtime_status
 
     with patch(
-        "atc.leader.runtime_status.RuntimeService.inspect_session_record",
+        "atc.runtime.availability.RuntimeService.inspect_session_record",
         new=AsyncMock(
             return_value=SimpleNamespace(alive=True, details={"creation_provenance": "unowned"})
         ),
@@ -77,11 +77,15 @@ async def test_unowned_live_pane_is_not_current_generation_truth():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("availability", ["available", "unavailable", "unknown"])
-async def test_explicit_start_reuse_checks_runtime_not_db_status(availability):
+@pytest.mark.parametrize("historical_status", ["working", "error", "disconnected"])
+@pytest.mark.parametrize("existing_provider", ["codex", "claude_code"])
+async def test_explicit_start_reuse_checks_runtime_not_db_status(
+    availability, historical_status, existing_provider
+):
     from atc.leader.leader import start_leader
 
     conn = SimpleNamespace(execute=AsyncMock(), commit=AsyncMock())
-    session = SimpleNamespace(id="historical", status="working", provider="codex")
+    session = SimpleNamespace(id="historical", status=historical_status, provider=existing_provider)
     with (
         patch(
             "atc.leader.leader.db_ops.get_leader_by_project",
@@ -102,11 +106,17 @@ async def test_explicit_start_reuse_checks_runtime_not_db_status(availability):
             new=AsyncMock(side_effect=RuntimeError("new session boundary")),
         ) as create,
     ):
-        if availability == "available":
+        if availability == "available" and existing_provider == "codex":
             assert await start_leader(conn, "project") == "historical"
             create.assert_not_awaited()
         else:
-            match = "new session boundary" if availability == "unavailable" else "status unknown"
+            match = (
+                "new session boundary"
+                if availability == "unavailable"
+                else "previous provider"
+                if availability == "available"
+                else "status unknown"
+            )
             with pytest.raises(RuntimeError, match=match):
                 await start_leader(conn, "project")
             assert create.await_count == (1 if availability == "unavailable" else 0)

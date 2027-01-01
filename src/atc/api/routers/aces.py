@@ -13,6 +13,7 @@ Routes:
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any
 
@@ -22,6 +23,7 @@ from pydantic import BaseModel
 from atc.api.delivery import delivery_response
 from atc.core.errors import CreationFailedError, SessionNotFoundError, SessionStaleError
 from atc.orchestration.boundaries import enforce_boundary
+from atc.runtime.availability import runtime_availability
 from atc.runtime.health import ace_health, apply_recovery_plan, build_recovery_plan
 from atc.session import ace as ace_ops
 from atc.session.state_machine import InvalidTransitionError
@@ -91,6 +93,9 @@ class SessionResponse(BaseModel):
     session_type: str
     name: str
     status: str
+    persisted_status: str | None = None
+    runtime_status: str = "unknown"
+    agents_paused: bool = False
     task_id: str | None = None
     host: str | None = None
     tmux_session: str | None = None
@@ -139,7 +144,24 @@ def _session_to_response(s: Any) -> SessionResponse:
 async def list_aces(project_id: str, request: Request) -> list[SessionResponse]:
     db = await _get_db(request)
     sessions = await db_ops.list_sessions(db, project_id=project_id, session_type="ace")
-    return [_session_to_response(s) for s in sessions]
+    # Bound concurrency rather than adding a three-second serial wait per Ace.
+    limit = asyncio.Semaphore(8)
+
+    async def project_session(session: Any) -> SessionResponse:
+        async with limit:
+            availability = await runtime_availability(session)
+        response = _session_to_response(session)
+        response.persisted_status = session.status
+        response.runtime_status = availability
+        response.agents_paused = bool(getattr(request.app.state, "agents_paused", False))
+        if session.status in {"working", "waiting", "idle", "connecting"}:
+            if availability == "unavailable":
+                response.status = "disconnected"
+            elif availability == "unknown":
+                response.status = "error"
+        return response
+
+    return list(await asyncio.gather(*(project_session(s) for s in sessions)))
 
 
 @router.post("/projects/{project_id}/aces", response_model=SessionResponse, status_code=201)
