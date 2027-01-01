@@ -216,6 +216,10 @@ def paused_policy(home: Path) -> bool:
     if (home / ".atc").is_symlink():
         raise ValueError("fresh_recovery_policy_invalid")
     value = _document(home, POLICY)
+    if value.get("state") == "startup_reconciled_paused":
+        from atc.core.startup_reconciliation import paused_policy as startup_paused_policy
+
+        return startup_paused_policy(home)
     if (
         value.get("version") != 1
         or value.get("state") != "fresh_source_prepared"

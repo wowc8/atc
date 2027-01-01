@@ -481,6 +481,12 @@ fn desktop_builder(session: Option<shell_continuation::Session>) -> tauri::Build
                         let journal = home.join(".atc").join("maintenance-intent.json");
                         maintenance_journal::ensure_clear(&journal)
                             .map_err(std::io::Error::other)?;
+                        // Trusted lifecycle fact: no child/reservation exists yet.
+                        // A lock permission failure here is a startup error, not
+                        // runtime death. This probe never substitutes for admission.
+                        #[cfg(unix)]
+                        owned_transport::home_lock::preflight(&home)
+                            .map_err(std::io::Error::other)?;
                         let logs = home.join(".atc").join("logs");
                         std::fs::create_dir_all(&logs)?;
                         let log_path = logs.join("desktop-backend.log");

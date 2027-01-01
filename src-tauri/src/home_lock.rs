@@ -7,6 +7,36 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// Catch lock-location/open failures before the desktop creates any child.
+/// This probe is NOT backend admission or old-process exit evidence. The backend
+/// must still acquire and retain the canonical lease itself after native spawn.
+pub fn preflight(home: &Path) -> Result<(), &'static str> {
+    use std::os::{fd::AsRawFd, unix::fs::OpenOptionsExt};
+    let path = lock_path(home, true)?;
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .mode(0o600)
+        .open(&path)
+        .map_err(|_| "backend_pre_admission_lock_open_failed")?;
+    let actual = file
+        .metadata()
+        .map_err(|_| "backend_pre_admission_lock_invalid")?;
+    let named = fs::symlink_metadata(&path).map_err(|_| "backend_pre_admission_lock_invalid")?;
+    if !actual.is_file()
+        || actual.nlink() != 1
+        || (actual.dev(), actual.ino()) != (named.dev(), named.ino())
+    {
+        return Err("backend_pre_admission_lock_invalid");
+    }
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err("backend_pre_admission_lock_busy_or_unavailable");
+    }
+    Ok(())
+}
+
 pub fn lock_path(home: &Path, create: bool) -> Result<PathBuf, &'static str> {
     resolve(home, create, Path::new("/var/tmp"), None)
 }
@@ -74,6 +104,44 @@ mod tests {
     use super::*;
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::{symlink, PermissionsExt};
+
+    #[test]
+    fn startup_probe_refuses_before_spawn_and_never_owns_admission() {
+        let root = std::env::temp_dir().join(format!("atc-lock-preflight-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let root = root.canonicalize().unwrap();
+        let home = root.join("Madison");
+        fs::create_dir(&home).unwrap();
+        let lock = lock_path(&home, true).unwrap();
+        // Native startup must not reserve a child or write a death intent on
+        // these failures. No production subprocess is launched by this test.
+        symlink(root.join("missing"), &lock).unwrap();
+        assert_eq!(
+            preflight(&home),
+            Err("backend_pre_admission_lock_open_failed")
+        );
+        assert!(!home.join(".atc/maintenance-intent.json").exists());
+        fs::remove_file(&lock).unwrap();
+        preflight(&home).unwrap();
+        let owner = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&lock)
+            .unwrap();
+        assert_eq!(
+            unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+            0
+        );
+        assert_eq!(
+            preflight(&home),
+            Err("backend_pre_admission_lock_busy_or_unavailable")
+        );
+        drop(owner);
+        preflight(&home).unwrap();
+        // The probe did not retain a second owner or change the home.
+        assert_eq!(fs::read_dir(&home).unwrap().count(), 0);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn python_and_rust_registry_identity_and_exclusion_agree() {
