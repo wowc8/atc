@@ -25,6 +25,26 @@ verify Start with no live Codex, no auto-resume, explicit Start creates one live
 Leader, subsequent refresh/relaunch behavior, and live Leader is not disrupted.
 Do not reboot or launch against the working user's home to collect acceptance.
 
+## Independent review: inventory-loading race
+Review of `92469f0..6eac3bf` found that projects publish before manager inspection
+finishes. Rendering the project while `leader` was undefined satisfied `isIdle`
+and `!leader?.agents_paused`, issuing an automatic Start before recovery pause
+information arrived. A red regression reproduced the unexpected POST. Automatic
+Start now requires an existing Leader with explicit `agents_paused=false`;
+unresolved/new Leaders retain manual Start. This does not change manual lifecycle
+or recovery policy. The regression also resolves the pending inventory to a paused
+Leader and verifies no automatic POST across that transition.
+
+Review evidence is retained at `/tmp/atc411-review`: focused backend tests (51),
+Leader/Ace frontend tests (37), TypeScript compilation, and a Chromium fixture of
+real LeaderConsole/AceList/AceConsole controls for unresolved, absent, live and
+unknown bindings. The browser uses no production backend and observes zero
+automatic POSTs. Provider inspection against a separate disposable tmux socket
+checks absent versus unowned-live Codex bindings and rejects Leader Start before
+new DB/pane creation. This is not signed native-app or live-provider acceptance;
+those gates remain separate. The changed head requires subsequent independent
+review before merge.
+
 ## Ace extension and Leader review
 Ace lists had the same direct historical-status projection. Shared provider-bound
 availability now drives their projected status and controls without DB repair.

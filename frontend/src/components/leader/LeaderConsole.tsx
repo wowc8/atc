@@ -54,14 +54,17 @@ export default function LeaderConsole({
     userStopped.current = false;
   }, [projectId]);
 
-  // Auto-start for claude_code provider when viewing a project.
-  // Respects userStopped ref to prevent re-starting after manual Stop.
-  // Note: does NOT require `leader` to exist — handleStart() creates one if needed.
+  // Auto-start only after an explicitly unpaused Leader inventory arrives.
+  // A missing/unresolved Leader requires explicit Start; project metadata alone
+  // cannot authorize work while recovery pause information is still loading.
   useEffect(() => {
     if (
+      // Missing inventory is not proof of an unpaused, empty runtime. Project
+      // metadata can render before the slower manager inspection completes.
+      leader !== undefined &&
+      leader.agents_paused === false &&
       isTerminalProvider &&
       isIdle &&
-      !leader?.agents_paused &&
       !(
         leader?.runtime_status === "unavailable" &&
         (leader.persisted_status === "planning" ||

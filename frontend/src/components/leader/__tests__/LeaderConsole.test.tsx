@@ -101,6 +101,33 @@ const codexProject: Project = {
 };
 
 describe("LeaderConsole", () => {
+  it("does not launch while Leader inventory is still unresolved", async () => {
+    const { rerender } = render(
+      <LeaderConsole
+        projectId="proj-1"
+        project={codexProject}
+        leader={undefined}
+        onRefresh={vi.fn()}
+      />,
+    );
+    await Promise.resolve();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    rerender(
+      <LeaderConsole
+        projectId="proj-1"
+        project={codexProject}
+        leader={{
+          ...idleLeader,
+          agents_paused: true,
+          runtime_status: "unavailable",
+        }}
+        onRefresh={vi.fn()}
+      />,
+    );
+    await Promise.resolve();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /^start$/i })).toBeEnabled();
+  });
   it.each([true, false])(
     "shows Start without auto-resuming a historical Leader (paused=%s)",
     async (paused) => {

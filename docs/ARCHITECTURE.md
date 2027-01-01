@@ -30,8 +30,11 @@ not a false running claim. `persisted_status`, `runtime_status`, and `agents_pau
 retain the distinction. An unowned Codex pane is unknown, not a current-generation
 Leader. Neither a missing binding nor a stale pane ID proves historical process
 exit. No records or recovery markers are repaired/deleted by this projection.
-The console suppresses automatic start for paused/historical unavailable Leaders;
-explicit Start rechecks availability before reusing an active DB session, preserves
+The console suppresses automatic start for paused/historical unavailable Leaders.
+It also requires a resolved Leader inventory with explicit `agents_paused=false`:
+project metadata arrives before the bounded manager inspection, so an undefined
+Leader cannot authorize automatic work. A new/missing Leader still has manual Start.
+Explicit Start rechecks availability before reusing an active DB session, preserves
 historical rows, and refuses replacement when inspection is unknown. Kickoff
 acknowledgment semantics are unchanged.
 
