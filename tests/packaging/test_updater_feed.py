@@ -56,10 +56,10 @@ class UpdaterFeedTests(unittest.TestCase):
                 manifest = feed.build_manifest(
                     "v1.0.0-rc.10", root, "2026-12-26T08:00:00Z", "notes"
                 )
-            self.assertEqual(verify.call_count, 3)
+            self.assertEqual(verify.call_count, 1)
             self.assertEqual(manifest["version"], "1.0.0-rc.10")
             self.assertEqual(
-                set(manifest["platforms"]), {"darwin-aarch64", "darwin-x86_64", "linux-x86_64"}
+                set(manifest["platforms"]), {"darwin-aarch64"}
             )
             for item in manifest["platforms"].values():
                 self.assertTrue(

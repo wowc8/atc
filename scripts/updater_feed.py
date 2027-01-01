@@ -49,8 +49,6 @@ def asset_names(version: str) -> dict[str, str]:
     # Explicit tauri-action assetNamePattern, including native architecture.
     return {
         "darwin-aarch64": f"ATC_{version}_darwin_aarch64.app.tar.gz",
-        "darwin-x86_64": f"ATC_{version}_darwin_x64.app.tar.gz",
-        "linux-x86_64": f"ATC_{version}_linux_amd64.AppImage",
     }
 
 
