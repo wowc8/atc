@@ -84,7 +84,7 @@ impl ReviewSession {
                 return Err("review_home_blocked");
             }
         }
-        let lock = parent.join(format!(".atc-backend-{name}.lock"));
+        let lock = crate::owned_transport::home_lock::lock_path(destination, true)?;
         let lease = OpenOptions::new()
             .read(true)
             .write(true)

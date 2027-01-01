@@ -15,7 +15,9 @@ from atc.backup.review import _create_review_app, _marker
 
 async def serve(home: Path, lease_fd: int, channel_fd: int, expected: dict[str, object]) -> None:
     home = home.resolve(strict=True)
-    lock = home.parent / (".atc-backend-" + home.name + ".lock")
+    from atc.core.home_lock import lock_path
+
+    lock = lock_path(home)
     info = os.fstat(lease_fd)
     canonical = lock.lstat()
     if (

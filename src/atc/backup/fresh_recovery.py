@@ -34,7 +34,9 @@ POLICY = ".atc/fresh-source-recovery.json"
 def _offline(home: Path) -> Iterator[RootIdentity]:
     """Fresh exclusion, NOT inherited child or startup authority; ignore no lock."""
     root = RootIdentity(home)
-    path = home.parent / (".atc-backend-" + home.name + ".lock")
+    from atc.core.home_lock import lock_path
+
+    path = lock_path(home)
     # Recovery requires an established lock, not a newly manufactured proof.
     fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK)
     try:

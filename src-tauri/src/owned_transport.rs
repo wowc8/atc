@@ -3,6 +3,9 @@
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 #[cfg(unix)]
+#[path = "home_lock.rs"]
+pub mod home_lock;
+#[cfg(unix)]
 use std::{
     os::unix::{
         fs::DirBuilderExt,
@@ -310,16 +313,7 @@ impl OwnedTransport {
                 if canonical != home {
                     return Err("maintenance_home_invalid");
                 }
-                let lock = home
-                    .parent()
-                    .ok_or("maintenance_home_invalid")?
-                    .join(format!(
-                        ".atc-backend-{}.lock",
-                        home.file_name()
-                            .ok_or("maintenance_home_invalid")?
-                            .to_str()
-                            .ok_or("maintenance_home_invalid")?
-                    ));
+                let lock = home_lock::lock_path(home, false)?;
                 let path_info =
                     std::fs::symlink_metadata(lock).map_err(|_| "maintenance_lock_invalid")?;
                 if !info.is_file()
