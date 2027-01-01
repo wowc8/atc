@@ -878,6 +878,13 @@ def main() -> None:
     """Entry point for the ATC server."""
     import sys
 
+    if sys.argv[1:2] == ["--startup-reconciliation"]:
+        from atc.core.startup_reconciliation import main as startup_recovery
+
+        del sys.argv[1]
+        startup_recovery()
+        return
+
     if sys.argv[1:2] == ["--maintenance-restored-candidate"]:
         from atc.backup.restored_runtime import main as restored_worker
 

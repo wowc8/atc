@@ -1,4 +1,5 @@
 """Sidecar entry point — starts uvicorn server."""
+import glob
 import multiprocessing
 import os
 import sys
@@ -26,8 +27,6 @@ _EXTRA_PATHS = [
 ]
 
 # Resolve glob patterns (e.g. nvm node versions)
-import glob
-
 expanded = []
 for p in _EXTRA_PATHS:
     if "*" in p:
@@ -43,7 +42,11 @@ if __name__ == "__main__":
     multiprocessing.freeze_support()
     # Dispatch before constructing normal settings, services, or database state.
     # The frozen executable is also the native-selected maintenance worker.
-    if sys.argv[1:2] == ["--maintenance-review-worker"]:
+    if sys.argv[1:2] == ["--startup-reconciliation"]:
+        from atc.core.startup_reconciliation import main
+
+        del sys.argv[1]
+    elif sys.argv[1:2] == ["--maintenance-review-worker"]:
         from atc.core.paused_candidate import main
 
         del sys.argv[1]

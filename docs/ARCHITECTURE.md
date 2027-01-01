@@ -7,6 +7,20 @@ React mounts (the browser origin for same-origin proxy clients). The address is
 not a connectivity assertion; Settings does not display an unconditional Connected
 indicator or select a separate backend endpoint.
 
+## Explicit startup reconciliation (review and packaged acceptance pending)
+
+The macOS-only startup reconciliation CLI adds explicit arm → OS reboot →
+reconcile for the exact protocol-1 runtime-death intent with generation 1 and
+unavailable checkpoint. An unchanged host, positively changed OS boot-session
+UUID, exact home/intent binding and a freshly exclusive canonical lease are all
+required. Logs, marker contents and an available lease alone never prove exit.
+It archives the original intent and durably pauses automatic agents before
+second-blocker cleanup; no DB repair, process adoption or automatic replay occurs.
+Native lock preflight runs before child reservation but never replaces backend
+lease admission. Historical markers still block ordinary startup. See the
+[startup reconciliation runbook](startup-reconciliation.md) for consent, refusal,
+interruption and outstanding real-reboot/packaged acceptance gates.
+
 ## Ordinary signed updater button (draft acceptance pending)
 
 Decision [057](design_logs/057-updater-button.md) supersedes the historical false
